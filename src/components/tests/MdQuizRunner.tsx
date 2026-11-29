@@ -1,0 +1,290 @@
+import React, { useMemo, useState } from 'react';
+import { ParsedMdQuestion, isQuestionCorrect } from '../../utils/mdQuizParser';
+import { MarkdownRenderer } from '../common/MarkdownRenderer';
+import { CheckCircle2, XCircle, RotateCcw, Send, HelpCircle } from 'lucide-react';
+
+interface MdQuizRunnerProps {
+  questions: ParsedMdQuestion[];
+  onComplete?: (score: { correct: number; total: number }) => void;
+}
+
+export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplete }) => {
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [submitted, setSubmitted] = useState(false);
+
+  const stats = useMemo(() => {
+    let correct = 0;
+    let attempted = 0;
+    for (const q of questions) {
+      const ans = answers[q.id];
+      if (ans && ans.trim()) {
+        attempted += 1;
+        if (isQuestionCorrect(q, ans)) correct += 1;
+      }
+    }
+    return { correct, attempted, total: questions.length };
+  }, [questions, answers]);
+
+  const handleMcqSelect = (qId: string, key: string) => {
+    if (submitted) return;
+    setAnswers((prev) => ({ ...prev, [qId]: key }));
+  };
+
+  const handleMsqToggle = (qId: string, key: string) => {
+    if (submitted) return;
+    setAnswers((prev) => {
+      const current = (prev[qId] || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const next = current.includes(key)
+        ? current.filter((k) => k !== key)
+        : [...current, key].sort();
+      return { ...prev, [qId]: next.join(',') };
+    });
+  };
+
+  const handleNatChange = (qId: string, val: string) => {
+    if (submitted) return;
+    setAnswers((prev) => ({ ...prev, [qId]: val }));
+  };
+
+  const handleSubmit = () => {
+    setSubmitted(true);
+    onComplete?.({ correct: stats.correct, total: stats.total });
+  };
+
+  const handleReset = () => {
+    setAnswers({});
+    setSubmitted(false);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Score Summary Banner after Submit */}
+      {submitted && (
+        <div className="p-4 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+              Test Submitted
+            </div>
+            <div className="text-lg font-extrabold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+              Score: {stats.correct} / {stats.total} (
+              {stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0}%)
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              Attempted: {stats.attempted}/{stats.total}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Retake</span>
+          </button>
+        </div>
+      )}
+
+      {/* Question Cards */}
+      {questions.map((q) => {
+        const userAns = answers[q.id] || '';
+        const isCorrect = submitted && isQuestionCorrect(q, userAns);
+        const isAttempted = Boolean(userAns.trim());
+
+        return (
+          <div
+            key={q.id}
+            className={`p-4 rounded-xl border space-y-3 ${
+              submitted
+                ? isCorrect
+                  ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/30 dark:bg-emerald-950/20'
+                  : isAttempted
+                    ? 'border-rose-300 dark:border-rose-800 bg-rose-50/30 dark:bg-rose-950/20'
+                    : 'border-amber-300 dark:border-amber-800 bg-amber-50/20 dark:bg-amber-950/10'
+                : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60'
+            }`}
+          >
+            {/* Question Header */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-slate-800 text-[11px] font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+                  Q{q.number}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${
+                    q.type === 'NAT'
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : q.type === 'MSQ'
+                        ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
+                        : 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                  }`}
+                >
+                  {q.type}
+                </span>
+              </div>
+
+              {submitted && (
+                <span
+                  className={`inline-flex items-center gap-1 text-xs font-bold ${
+                    isCorrect
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : isAttempted
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {isCorrect ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Correct</span>
+                    </>
+                  ) : isAttempted ? (
+                    <>
+                      <XCircle className="w-4 h-4" />
+                      <span>Incorrect</span>
+                    </>
+                  ) : (
+                    <>
+                      <HelpCircle className="w-4 h-4" />
+                      <span>Unattempted</span>
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+
+            {/* Question Stem */}
+            <div className="text-xs text-slate-900 dark:text-slate-100 overflow-x-auto">
+              <MarkdownRenderer text={q.prompt} />
+            </div>
+
+            {/* Answer Input: NAT vs MCQ/MSQ */}
+            {q.type === 'NAT' ? (
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  Enter Numerical Answer (NAT):
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  disabled={submitted}
+                  value={userAns}
+                  onChange={(e) => handleNatChange(q.id, e.target.value)}
+                  placeholder="Type numeric value (e.g. 42 or 3.14)..."
+                  className="w-full sm:w-64 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono font-semibold tabular-nums outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-80"
+                />
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {q.type === 'MSQ' && (
+                  <p className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">
+                    Multiple Select (MSQ): Select all correct options
+                  </p>
+                )}
+                {q.options.map((opt) => {
+                  const selectedList = userAns
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  const isSelected = selectedList.includes(opt.key);
+                  const correctList = q.correctAnswer
+                    .split(',')
+                    .map((s) => s.trim().toUpperCase())
+                    .filter(Boolean);
+                  const isOptCorrect = correctList.includes(opt.key);
+
+                  let optStyle =
+                    'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200';
+                  if (submitted) {
+                    if (isOptCorrect) {
+                      optStyle =
+                        'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-100';
+                    } else if (isSelected && !isOptCorrect) {
+                      optStyle =
+                        'border-rose-500 bg-rose-50 dark:bg-rose-950/50 text-rose-900 dark:text-rose-100';
+                    }
+                  } else if (isSelected) {
+                    optStyle =
+                      'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-100';
+                  }
+
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      disabled={submitted}
+                      onClick={() =>
+                        q.type === 'MSQ'
+                          ? handleMsqToggle(q.id, opt.key)
+                          : handleMcqSelect(q.id, opt.key)
+                      }
+                      className={`w-full flex items-start gap-2.5 p-3 rounded-xl border text-left text-xs transition-all ${optStyle}`}
+                    >
+                      <span
+                        className={`w-5 h-5 ${
+                          q.type === 'MSQ' ? 'rounded-md' : 'rounded-full'
+                        } border flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5 ${
+                          isSelected
+                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                            : 'border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {opt.key}
+                      </span>
+                      <div className="min-w-0 flex-1 overflow-x-auto">
+                        <MarkdownRenderer text={opt.text} />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Revealed Answer & Explanation ONLY after Submit */}
+            {submitted && (
+              <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5 text-xs">
+                <div className="flex flex-wrap items-center gap-3 font-semibold">
+                  <span className="text-emerald-700 dark:text-emerald-300">
+                    Correct Answer: <code className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60">{q.correctAnswer || 'N/A'}</code>
+                  </span>
+                  {isAttempted && (
+                    <span className="text-slate-600 dark:text-slate-300">
+                      Your Answer: <code className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800">{userAns}</code>
+                    </span>
+                  )}
+                </div>
+                {q.explanation && (
+                  <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-x-auto">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      Explanation
+                    </div>
+                    <MarkdownRenderer text={q.explanation} />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {/* Submit Button */}
+      {!submitted && questions.length > 0 && (
+        <div className="flex items-center justify-between pt-2">
+          <span className="text-xs text-slate-500 tabular-nums">
+            {stats.attempted} of {stats.total} answered
+          </span>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm"
+          >
+            <Send className="w-4 h-4" />
+            <span>Submit &amp; Show Answers</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

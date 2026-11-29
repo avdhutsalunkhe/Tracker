@@ -5,6 +5,8 @@ import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { MdQuizRunner } from './MdQuizRunner';
+import { parseMdQuestions } from '../../utils/mdQuizParser';
 import {
   StudyDocument,
   StudyDocCategory,
@@ -63,6 +65,8 @@ export const MdQuestionBank: React.FC = () => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [mdContentMap, setMdContentMap] = useState<Record<string, string>>({});
   const [loadingMdId, setLoadingMdId] = useState<string | null>(null);
+  const [rawViewMap, setRawViewMap] = useState<Record<string, boolean>>({});
+  const [showFormatGuide, setShowFormatGuide] = useState(false);
   const [docToDelete, setDocToDelete] = useState<StudyDocument | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -321,6 +325,42 @@ export const MdQuestionBank: React.FC = () => {
         </div>
       </div>
 
+      {/* Collapsible .md Quiz Format Guide */}
+      <div className="text-xs">
+        <button
+          type="button"
+          onClick={() => setShowFormatGuide((v) => !v)}
+          className="text-indigo-600 dark:text-indigo-400 font-semibold hover:underline"
+        >
+          {showFormatGuide ? 'Hide .md Quiz Format Example' : 'How to format .md for MCQ / MSQ / NAT?'}
+        </button>
+        {showFormatGuide && (
+          <pre className="mt-2 p-3 rounded-xl bg-slate-950 text-slate-100 text-[11px] font-mono overflow-x-auto leading-relaxed border border-slate-800">
+{`### Q1. [MCQ] Time complexity of binary search?
+A) O(n)
+B) O(log n)
+C) O(n log n)
+D) O(1)
+Answer: B
+Explanation: Halves search space each step.
+
+---
+
+### Q2. [MSQ] Which data structures allow O(1) average lookup?
+A) Hash Table
+B) Binary Search Tree
+C) Python dict
+D) Linked List
+Answer: A, C
+
+---
+
+### Q3. [NAT] What is 15 & 7 in bitwise AND?
+Answer: 7`}
+          </pre>
+        )}
+      </div>
+
       {/* Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="relative flex-1 max-w-md">
@@ -442,15 +482,51 @@ export const MdQuestionBank: React.FC = () => {
                 </div>
 
                 {isExpanded && isMarkdown && (
-                  <div className="p-4 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+                  <div className="p-4 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto space-y-3">
                     {loadingMdId === doc.id ? (
                       <div className="flex items-center gap-2 text-xs text-slate-400 py-2">
                         <Loader2 className="w-4 h-4 animate-spin" />
                         <span>Loading from Supabase Storage...</span>
                       </div>
-                    ) : (
-                      <MarkdownRenderer text={mdContentMap[doc.id] || ''} />
-                    )}
+                    ) : (() => {
+                      const rawMd = mdContentMap[doc.id] || '';
+                      const parsedQuestions = parseMdQuestions(rawMd);
+                      const isRaw = Boolean(rawViewMap[doc.id]);
+
+                      if (parsedQuestions.length === 0) {
+                        return <MarkdownRenderer text={rawMd} />;
+                      }
+
+                      return (
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                              Interactive Quiz ({parsedQuestions.length} Question{parsedQuestions.length === 1 ? '' : 's'})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRawViewMap((prev) => ({ ...prev, [doc.id]: !isRaw }))
+                              }
+                              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                            >
+                              {isRaw ? 'Solve Interactive Quiz' : 'View Raw .md'}
+                            </button>
+                          </div>
+
+                          {isRaw ? (
+                            <MarkdownRenderer text={rawMd} />
+                          ) : (
+                            <MdQuizRunner
+                              questions={parsedQuestions}
+                              onComplete={() => {
+                                if (!doc.solved) handleToggleSolved(doc);
+                              }}
+                            />
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
