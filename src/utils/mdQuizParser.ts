@@ -35,7 +35,7 @@ export function parseMdQuestions(mdText: string): ParsedMdQuestion[] {
     if (!block) continue;
 
     // Must look like a question (has an Answer line or Options)
-    const hasAnswerLine = /(?:^|\n)\s*(?:\*\*|__)?(?:Answer|Ans|Correct\s*Answer)(?:\*\*|__)?\s*[:\-]/i.test(
+    const hasAnswerLine = /(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*|__)?(?:Answer|Ans|Correct\s*Answer)(?:\*\*|__)?\s*[:\-]/i.test(
       block
     );
     const hasOptionLine = /(?:^|\n)\s*(?:[-*]\s*)?(?:\*\*)?(?:\([A-Ea-e]\)|[A-Ea-e][\)\.])(?:\*\*)?\s+/m.test(
@@ -69,19 +69,19 @@ export function parseMdQuestions(mdText: string): ParsedMdQuestion[] {
           if (/^\s*(?:\*\*)?Type(?:\*\*)?\s*:/i.test(line)) continue;
         }
 
-        // Detect Answer line
+        // Detect Answer line (supports "### Answer: ...", "**Answer:** ...", "Ans: ...")
         const ansMatch = line.match(
-          /^\s*(?:[-*]\s*)?(?:\*\*|__)?(?:Answer|Ans|Correct\s*Answer)(?:\*\*|__)?\s*[:\-]\s*(.+)$/i
+          /^\s*(?:#{1,6}\s*)?(?:[-*]\s*)?(?:\*\*|__)?(?:Answer|Ans|Correct\s*Answer)(?:\*\*|__)?\s*[:\-]\s*(.+)$/i
         );
         if (ansMatch) {
-          correctAnswer = ansMatch[1].replace(/\*\*/g, '').trim();
+          correctAnswer = ansMatch[1].replace(/[*_`]/g, '').trim();
           inExplanation = true;
           continue;
         }
 
         // Detect Explanation / Solution header
         const expMatch = line.match(
-          /^\s*(?:[-*]\s*)?(?:\*\*|__)?(?:Explanation|Solution|Sol)(?:\*\*|__)?\s*[:\-]\s*(.*)$/i
+          /^\s*(?:#{1,6}\s*)?(?:[-*]\s*)?(?:\*\*|__)?(?:Explanation|Solution|Sol)(?:\*\*|__)?\s*[:\-]\s*(.*)$/i
         );
         if (expMatch) {
           inExplanation = true;
@@ -124,13 +124,17 @@ export function parseMdQuestions(mdText: string): ParsedMdQuestion[] {
 
     if (options.length === 0) {
       inferredType = explicitType || 'NAT';
+      normalizedAns = correctAnswer.replace(/[`*_]/g, '').trim();
     } else {
-      // Extract option letters if answer is e.g. "B) O(n)" or "A, C" or "A & C"
-      const lettersOnly = correctAnswer
-        .replace(/\)[ \S]*/g, '')
-        .split(/[\s,&+/]+/)
-        .map((s) => s.replace(/[^A-Ea-e]/g, '').toUpperCase())
-        .filter((s) => s.length === 1 && /[A-E]/.test(s));
+      // Extract option letters if answer is e.g. "(B) a=16 b=1024", "B) O(n)", or "A, C"
+      const parenMatch = correctAnswer.match(/\(([A-Ea-e])\)/g);
+      const lettersOnly = parenMatch
+        ? parenMatch.map((m) => m.replace(/[^A-Ea-e]/g, '').toUpperCase())
+        : correctAnswer
+            .replace(/\)[ \S]*/g, '')
+            .split(/[\s,&+/]+/)
+            .map((s) => s.replace(/[^A-Ea-e]/g, '').toUpperCase())
+            .filter((s) => s.length === 1 && /[A-E]/.test(s));
 
       if (lettersOnly.length > 1) {
         inferredType = explicitType || 'MSQ';
