@@ -26,22 +26,6 @@ export interface StudyDocument {
 const BUCKET = 'study-files';
 const CACHE_PREFIX = 'avdhut_study_docs_cache_';
 
-export const DEFAULT_DPP_DOC: StudyDocument = {
-  id: 'dpp-pw-data-types-operators',
-  user_id: 'default',
-  paper: 'CS',
-  subject_id: null,
-  topic_id: null,
-  category: 'DPP',
-  title: 'C Programming: Data Types and Operators (DPP & Discussion Notes)',
-  file_name: 'data_types_and_operators_dpp_solutions.md',
-  file_type: 'md',
-  file_size: 7270,
-  storage_path: 'dpp/data_types_and_operators_dpp_solutions.md',
-  solved: false,
-  created_at: '2026-11-30T12:00:00.000Z',
-};
-
 export function getCachedStudyDocuments(userId: string): StudyDocument[] {
   const effectiveId = userId || 'local_guest_user';
   let docs: StudyDocument[] = [];
@@ -54,17 +38,6 @@ export function getCachedStudyDocuments(userId: string): StudyDocument[] {
   } catch {
     docs = [];
   }
-
-  // Ensure default PW DPP document is always in the list
-  if (!docs.some((d) => d.id === DEFAULT_DPP_DOC.id || d.file_name === DEFAULT_DPP_DOC.file_name)) {
-    docs = [DEFAULT_DPP_DOC, ...docs];
-    try {
-      localStorage.setItem(`${CACHE_PREFIX}${effectiveId}`, JSON.stringify(docs));
-    } catch {
-      // Ignore quota errors
-    }
-  }
-
   return docs;
 }
 
@@ -92,14 +65,8 @@ export async function fetchStudyDocuments(userId: string): Promise<StudyDocument
 
     if (error) throw error;
     const cloudDocs = (data || []) as StudyDocument[];
-
-    // Merge cloud docs with default docs
-    const merged = [...cloudDocs];
-    if (!merged.some((d) => d.id === DEFAULT_DPP_DOC.id || d.file_name === DEFAULT_DPP_DOC.file_name)) {
-      merged.push(DEFAULT_DPP_DOC);
-    }
-    setCachedStudyDocuments(effectiveId, merged);
-    return merged;
+    setCachedStudyDocuments(effectiveId, cloudDocs);
+    return cloudDocs;
   } catch {
     return getCachedStudyDocuments(effectiveId);
   }
@@ -210,11 +177,8 @@ export async function getStudyDocumentUrl(storagePath: string): Promise<string> 
 }
 
 export async function fetchStudyDocumentText(storagePath: string, docId?: string): Promise<string> {
-  // 1. Check if it's the built-in or public DPP file
-  if (
-    storagePath.includes('data_types_and_operators') ||
-    docId === DEFAULT_DPP_DOC.id
-  ) {
+  // 1. Check if it's the public DPP file
+  if (storagePath.includes('data_types_and_operators')) {
     try {
       const res = await fetch('/dpp/data_types_and_operators_dpp_solutions.md');
       if (res.ok) {

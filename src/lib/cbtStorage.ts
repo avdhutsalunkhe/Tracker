@@ -1,5 +1,4 @@
 import { CbtQuestion } from '../pages/CbtSetupPage';
-import { PW_DPP_QUESTIONS } from './pwDppQuestions';
 
 export interface SavedCbtTest {
   id: string;
@@ -14,41 +13,14 @@ export interface SavedCbtTest {
 
 const CBT_TESTS_KEY = 'avdhut_cbt_saved_tests_v1';
 
-export function getDefaultCbtTests(): SavedCbtTest[] {
-  return [
-    {
-      id: 'pw-dpp-operators',
-      testTitle: 'PW DPP: Data Types & Operators',
-      questions: PW_DPP_QUESTIONS,
-      totalMinutes: 25,
-      attemptCount: 0,
-    },
-  ];
-}
-
 export function getSavedCbtTests(): SavedCbtTest[] {
   try {
     const raw = localStorage.getItem(CBT_TESTS_KEY);
-    if (!raw) {
-      const defaults = getDefaultCbtTests();
-      localStorage.setItem(CBT_TESTS_KEY, JSON.stringify(defaults));
-      return defaults;
-    }
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      // Ensure PW DPP is present if no tests match it
-      const hasPwDpp = parsed.some((t) => t.id === 'pw-dpp-operators' || t.testTitle.includes('PW DPP'));
-      if (!hasPwDpp) {
-        parsed.unshift(getDefaultCbtTests()[0]);
-        localStorage.setItem(CBT_TESTS_KEY, JSON.stringify(parsed));
-      }
-      return parsed;
-    }
-    const defaults = getDefaultCbtTests();
-    localStorage.setItem(CBT_TESTS_KEY, JSON.stringify(defaults));
-    return defaults;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return getDefaultCbtTests();
+    return [];
   }
 }
 

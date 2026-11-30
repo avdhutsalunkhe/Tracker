@@ -3,10 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import {
   PlayCircle, Upload, FileText, Plus, Trash2, AlertCircle,
   Clock, Hash, Shuffle, BookOpen, RotateCcw, CheckCircle, Save,
-  Calendar, Award
+  Award
 } from 'lucide-react';
 import { parseMdQuestions } from '../utils/mdQuizParser';
-import { PW_DPP_QUESTIONS } from '../lib/pwDppQuestions';
 import {
   getSavedCbtTests,
   deleteSavedCbtTest,
@@ -61,9 +60,9 @@ export const CbtSetupPage: React.FC = () => {
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const [testTitle, setTestTitle] = useState('PW DPP: Data Types & Operators');
-  const [totalMinutes, setTotalMinutes] = useState(25);
-  const [questions, setQuestions] = useState<CbtQuestion[]>(PW_DPP_QUESTIONS);
+  const [testTitle, setTestTitle] = useState('');
+  const [totalMinutes, setTotalMinutes] = useState(60);
+  const [questions, setQuestions] = useState<CbtQuestion[]>([]);
   const [mdText, setMdText] = useState('');
   const [parseError, setParseError] = useState('');
   const [showManual, setShowManual] = useState(false);
@@ -102,12 +101,6 @@ export const CbtSetupPage: React.FC = () => {
   const msqCount = questions.filter((q) => q.type === 'MSQ').length;
   const natCount = questions.filter((q) => q.type === 'NAT').length;
 
-  const loadPwDpp = () => {
-    setQuestions(PW_DPP_QUESTIONS);
-    setTestTitle('PW DPP: Data Types & Operators (8 Qs)');
-    setTotalMinutes(25);
-  };
-
   // Launch any saved test directly into the CBT Exam
   const launchSavedTest = (test: SavedCbtTest) => {
     let qs = [...test.questions];
@@ -132,9 +125,10 @@ export const CbtSetupPage: React.FC = () => {
   // Handle saving the current configured questions as a reusable test
   const handleSaveCurrentTest = () => {
     if (questions.length === 0) return;
+    const finalTitle = testTitle.trim() || `Test (${questions.length} Qs)`;
     const newTest: SavedCbtTest = {
       id: `test-${Date.now()}`,
-      testTitle: testTitle.trim() || 'Untitled Test',
+      testTitle: finalTitle,
       questions,
       totalMinutes,
       attemptCount: 0,
@@ -159,6 +153,10 @@ export const CbtSetupPage: React.FC = () => {
         return;
       }
       setQuestions(parsed);
+      if (!testTitle.trim()) {
+        const firstSub = parsed.find((q) => q.subject)?.subject;
+        setTestTitle(firstSub ? `${firstSub} Test` : `Practice Test (${parsed.length} Qs)`);
+      }
       setShowMd(false);
     } catch (e) {
       setParseError('Parse error: ' + (e as Error).message);
@@ -168,11 +166,23 @@ export const CbtSetupPage: React.FC = () => {
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const fileNameWithoutExt = file.name.replace(/\.[^/.]+$/, '');
     const reader = new FileReader();
     reader.onload = (ev) => {
       const text = ev.target?.result as string;
       setMdText(text);
-      setShowMd(true);
+      try {
+        const parsed = parseMdToCbtQuestions(text);
+        if (parsed.length > 0) {
+          setQuestions(parsed);
+          setTestTitle(fileNameWithoutExt);
+          setParseError('');
+        } else {
+          setShowMd(true);
+        }
+      } catch {
+        setShowMd(true);
+      }
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -196,6 +206,9 @@ export const CbtSetupPage: React.FC = () => {
     setQuestions((prev) => [...prev, q]);
     setManualPrompt('');
     setManualCorrect('');
+    if (!testTitle.trim()) {
+      setTestTitle(manualSubject ? `${manualSubject} Test` : 'Custom Test');
+    }
   };
 
   const removeQuestion = (id: string) => {
@@ -210,7 +223,8 @@ export const CbtSetupPage: React.FC = () => {
     if (shuffle) {
       qs = qs.sort(() => Math.random() - 0.5).map((q, i) => ({ ...q, number: i + 1 }));
     }
-    const session: CbtSession = { testTitle, questions: qs, totalMinutes };
+    const finalTitle = testTitle.trim() || `GATE Test (${questions.length} Qs)`;
+    const session: CbtSession = { testTitle: finalTitle, questions: qs, totalMinutes };
     navigate('/cbt/exam', { state: { session } });
   };
 
@@ -235,85 +249,85 @@ export const CbtSetupPage: React.FC = () => {
       )}
 
       {/* ─── SAVED & RETAKE TESTS SECTION ───────────────────────────────────── */}
-      <div className="bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-              <RotateCcw className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              Saved Tests — Give or Retake Test
+      {savedTests.length > 0 && (
+        <div className="bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                Saved Tests — Give or Retake Test
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Re-attempt any previously saved test with a fresh timer and clean question palette.
+              </p>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Click &quot;Give Test Again&quot; to re-attempt any test with a clean timer and fresh answers.
-            </p>
+            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400">
+              {savedTests.length} Saved
+            </span>
           </div>
-          <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400">
-            {savedTests.length} Available
-          </span>
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {savedTests.map((t) => {
-            const tMarks = t.questions.reduce((sum, q) => sum + (q.marks || 1), 0);
-            return (
-              <div
-                key={t.id}
-                className="flex flex-col justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all space-y-3"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 line-clamp-1">
-                      {t.testTitle}
-                    </h3>
-                    {t.attemptCount > 0 ? (
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
-                        Attempted ({t.attemptCount}x)
-                      </span>
-                    ) : (
-                      <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                        Not attempted
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 flex-wrap">
-                    <span>{t.questions.length} Questions</span>
-                    <span>•</span>
-                    <span>{tMarks} Marks</span>
-                    <span>•</span>
-                    <span>{t.totalMinutes} min</span>
-                  </div>
-
-                  {t.lastScore !== undefined && (
-                    <div className="mt-2 text-xs flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-semibold">
-                      <Award className="w-3.5 h-3.5" />
-                      <span>
-                        Last Score: {t.lastScore.toFixed(1)} / {t.totalMarks ?? tMarks}
-                      </span>
-                      {t.lastAttemptDate && (
-                        <span className="text-[10px] text-slate-400 font-normal">
-                          ({new Date(t.lastAttemptDate).toLocaleDateString()})
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {savedTests.map((t) => {
+              const tMarks = t.questions.reduce((sum, q) => sum + (q.marks || 1), 0);
+              return (
+                <div
+                  key={t.id}
+                  className="flex flex-col justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all space-y-3"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 line-clamp-1">
+                        {t.testTitle}
+                      </h3>
+                      {t.attemptCount > 0 ? (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+                          Attempted ({t.attemptCount}x)
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                          Saved Test
                         </span>
                       )}
                     </div>
-                  )}
-                </div>
 
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <button
-                    onClick={() => launchSavedTest(t)}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors shadow-xs"
-                  >
-                    <PlayCircle className="w-3.5 h-3.5" />
-                    {t.attemptCount > 0 ? 'Give Test Again' : 'Start Test'}
-                  </button>
-                  <button
-                    onClick={() => loadSavedTestIntoEditor(t)}
-                    title="Load into configuration editor"
-                    className="py-2 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
-                  >
-                    Edit
-                  </button>
-                  {savedTests.length > 1 && (
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 flex-wrap">
+                      <span>{t.questions.length} Questions</span>
+                      <span>•</span>
+                      <span>{tMarks} Marks</span>
+                      <span>•</span>
+                      <span>{t.totalMinutes} min</span>
+                    </div>
+
+                    {t.lastScore !== undefined && (
+                      <div className="mt-2 text-xs flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-semibold">
+                        <Award className="w-3.5 h-3.5" />
+                        <span>
+                          Last Score: {t.lastScore.toFixed(1)} / {t.totalMarks ?? tMarks}
+                        </span>
+                        {t.lastAttemptDate && (
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            ({new Date(t.lastAttemptDate).toLocaleDateString()})
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                    <button
+                      onClick={() => launchSavedTest(t)}
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors shadow-xs"
+                    >
+                      <PlayCircle className="w-3.5 h-3.5" />
+                      {t.attemptCount > 0 ? 'Give Test Again' : 'Start Test'}
+                    </button>
+                    <button
+                      onClick={() => loadSavedTestIntoEditor(t)}
+                      title="Load into configuration editor"
+                      className="py-2 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
+                    >
+                      Edit
+                    </button>
                     <button
                       onClick={() => handleDeleteSaved(t.id)}
                       title="Delete test"
@@ -321,13 +335,13 @@ export const CbtSetupPage: React.FC = () => {
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Test Settings */}
       <div className="bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
@@ -340,6 +354,7 @@ export const CbtSetupPage: React.FC = () => {
             <input
               value={testTitle}
               onChange={(e) => setTestTitle(e.target.value)}
+              placeholder="e.g. C Programming Test 1"
               className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -385,24 +400,12 @@ export const CbtSetupPage: React.FC = () => {
 
       {/* Add Questions */}
       <div className="bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
-        <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Add or Import Questions</div>
+        <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Add Questions</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* PW DPP Preset */}
-          <button
-            onClick={loadPwDpp}
-            className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-indigo-500/80 bg-indigo-50/50 dark:bg-indigo-950/30 hover:bg-indigo-100/60 dark:hover:bg-indigo-900/40 transition-colors shadow-xs"
-          >
-            <BookOpen className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
-            <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300 text-center">
-              PW DPP: Data Types
-            </span>
-            <span className="text-[10px] text-slate-500 text-center">8 Qs · 5 MCQ + 3 NAT</span>
-          </button>
-
           {/* Upload MD */}
           <button
             onClick={() => fileRef.current?.click()}
-            className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-dashed border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors"
+            className="flex flex-col items-center gap-2 p-5 rounded-xl border-2 border-dashed border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors"
           >
             <Upload className="w-6 h-6 text-emerald-500" />
             <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 text-center">
@@ -418,10 +421,22 @@ export const CbtSetupPage: React.FC = () => {
             onChange={handleFileUpload}
           />
 
+          {/* Paste MD */}
+          <button
+            onClick={() => setShowMd((p) => !p)}
+            className="flex flex-col items-center gap-2 p-5 rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors"
+          >
+            <FileText className="w-6 h-6 text-indigo-500" />
+            <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 text-center">
+              Paste Markdown Text
+            </span>
+            <span className="text-[10px] text-slate-400 text-center">Quick copy-paste parser</span>
+          </button>
+
           {/* Manual */}
           <button
             onClick={() => setShowManual((p) => !p)}
-            className="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-dashed border-amber-300 dark:border-amber-700 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors"
+            className="flex flex-col items-center gap-2 p-5 rounded-xl border-2 border-dashed border-amber-300 dark:border-amber-700 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors"
           >
             <Plus className="w-6 h-6 text-amber-500" />
             <span className="text-xs font-bold text-amber-600 dark:text-amber-400 text-center">
@@ -664,11 +679,11 @@ export const CbtSetupPage: React.FC = () => {
           className="w-full sm:w-auto flex items-center justify-center gap-2 px-8 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-sm transition-colors shadow-lg shadow-indigo-500/20"
         >
           <PlayCircle className="w-5 h-5" />
-          Start CBT Exam ({questions.length} Questions · {totalMinutes} min)
+          Start CBT Exam {questions.length > 0 ? `(${questions.length} Questions · ${totalMinutes} min)` : ''}
         </button>
         {questions.length === 0 && (
           <p className="text-xs text-slate-400 text-center sm:text-left">
-            Add or load questions to start the test.
+            Upload a .md file or add questions above to begin.
           </p>
         )}
       </div>
