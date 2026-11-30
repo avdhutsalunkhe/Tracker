@@ -5,6 +5,9 @@ export interface SavedCbtTest {
   testTitle: string;
   questions: CbtQuestion[];
   totalMinutes: number;
+  syllabus?: string;
+  scheduledAt?: string;
+  createdAt?: string;
   lastScore?: number;
   totalMarks?: number;
   lastAttemptDate?: string;

@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import {
   PlayCircle, Upload, FileText, Plus, Trash2, AlertCircle,
   Clock, Hash, Shuffle, BookOpen, RotateCcw, CheckCircle, Save,
-  Award
+  Award, ArrowRight, Calendar
 } from 'lucide-react';
+import { Modal } from '../components/common/Modal';
 import { parseMdQuestions } from '../utils/mdQuizParser';
 import {
   getSavedCbtTests,
@@ -72,6 +73,8 @@ export const CbtSetupPage: React.FC = () => {
 
   // Saved tests from persistent storage
   const [savedTests, setSavedTests] = useState<SavedCbtTest[]>([]);
+  const [testFilter, setTestFilter] = useState<'all' | 'fresh' | 'attempted'>('all');
+  const [syllabusTest, setSyllabusTest] = useState<SavedCbtTest | null>(null);
 
   useEffect(() => {
     setSavedTests(getSavedCbtTests());
@@ -248,100 +251,244 @@ export const CbtSetupPage: React.FC = () => {
         </div>
       )}
 
-      {/* ─── SAVED & RETAKE TESTS SECTION ───────────────────────────────────── */}
-      {savedTests.length > 0 && (
-        <div className="bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                <RotateCcw className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                Saved Tests — Give or Retake Test
+      {/* ─── TEST SERIES LIST (PW-STYLE CARDS WITH START / REATTEMPT / SYLLABUS) ─── */}
+      {savedTests.length > 0 && (() => {
+        const filteredSaved = savedTests.filter((t) => {
+          if (testFilter === 'fresh') return (t.attemptCount || 0) === 0;
+          if (testFilter === 'attempted') return (t.attemptCount || 0) > 0;
+          return true;
+        });
+
+        return (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {([
+                  { id: 'all', label: `All Tests (${savedTests.length})` },
+                  { id: 'fresh', label: 'Not Attempted' },
+                  { id: 'attempted', label: 'Attempted' },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTestFilter(tab.id)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                      testFilter === tab.id
+                        ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Re-attempt any previously saved test with a fresh timer and clean question palette.
-              </p>
             </div>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400">
-              {savedTests.length} Saved
-            </span>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {savedTests.map((t) => {
-              const tMarks = t.questions.reduce((sum, q) => sum + (q.marks || 1), 0);
-              return (
-                <div
-                  key={t.id}
-                  className="flex flex-col justify-between p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/50 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all space-y-3"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 line-clamp-1">
-                        {t.testTitle}
-                      </h3>
-                      {t.attemptCount > 0 ? (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
-                          Attempted ({t.attemptCount}x)
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                          Saved Test
-                        </span>
-                      )}
-                    </div>
+            {filteredSaved.length === 0 ? (
+              <div className="p-6 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-center text-xs text-slate-400">
+                No tests in this filter.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredSaved.map((t) => {
+                  const tMarks = t.questions.reduce((sum, q) => sum + (q.marks || 1), 0);
+                  const attempts = t.attemptCount || 0;
+                  const isReattempt = attempts > 0;
 
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 flex-wrap">
-                      <span>{t.questions.length} Questions</span>
-                      <span>•</span>
-                      <span>{tMarks} Marks</span>
-                      <span>•</span>
-                      <span>{t.totalMinutes} min</span>
-                    </div>
+                  return (
+                    <div
+                      key={t.id}
+                      className="rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-2xs hover:border-indigo-300 dark:hover:border-indigo-700 transition-all flex items-center justify-between gap-4"
+                    >
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {t.lastScore !== undefined && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                              <Award className="w-3 h-3" />
+                              Last: {t.lastScore.toFixed(1)}/{t.totalMarks ?? tMarks}
+                            </span>
+                          )}
+                          <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {t.testTitle}
+                          </h3>
+                        </div>
 
-                    {t.lastScore !== undefined && (
-                      <div className="mt-2 text-xs flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-semibold">
-                        <Award className="w-3.5 h-3.5" />
-                        <span>
-                          Last Score: {t.lastScore.toFixed(1)} / {t.totalMarks ?? tMarks}
-                        </span>
-                        {t.lastAttemptDate && (
-                          <span className="text-[10px] text-slate-400 font-normal">
-                            ({new Date(t.lastAttemptDate).toLocaleDateString()})
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <FileText className="w-3.5 h-3.5 text-slate-400" />
+                            {t.questions.length} Questions
                           </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                          <span>|</span>
+                          <span>{tMarks} Marks</span>
+                          <span>|</span>
+                          <span>{t.totalMinutes} Mins</span>
+                          <span>|</span>
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">
+                            Attempts: {attempts}
+                          </span>
+                        </div>
 
-                  <div className="flex items-center gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                    <button
-                      onClick={() => launchSavedTest(t)}
-                      className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors shadow-xs"
-                    >
-                      <PlayCircle className="w-3.5 h-3.5" />
-                      {t.attemptCount > 0 ? 'Give Test Again' : 'Start Test'}
-                    </button>
-                    <button
-                      onClick={() => loadSavedTestIntoEditor(t)}
-                      title="Load into configuration editor"
-                      className="py-2 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleDeleteSaved(t.id)}
-                      title="Delete test"
-                      className="py-2 px-2 rounded-lg text-slate-400 hover:text-rose-500 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+                        {t.lastAttemptDate && (
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                            <span>
+                              Last attempted on{' '}
+                              {new Date(t.lastAttemptDate).toLocaleString(undefined, {
+                                month: 'short',
+                                day: '2-digit',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setSyllabusTest(t)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                          >
+                            <BookOpen className="w-3.5 h-3.5" />
+                            <span>View Syllabus</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => loadSavedTestIntoEditor(t)}
+                            className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSaved(t.id)}
+                            className="text-[11px] font-semibold text-slate-400 hover:text-rose-500"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Right Circular Start / Reattempt Button */}
+                      <button
+                        type="button"
+                        onClick={() => launchSavedTest(t)}
+                        className="flex flex-col items-center gap-1 shrink-0 group focus:outline-none"
+                      >
+                        <span
+                          className={`w-10 h-10 rounded-full flex items-center justify-center text-white shadow-sm transition-transform group-hover:scale-105 ${
+                            isReattempt
+                              ? 'bg-amber-500 hover:bg-amber-600'
+                              : 'bg-indigo-600 hover:bg-indigo-700'
+                          }`}
+                        >
+                          {isReattempt ? (
+                            <RotateCcw className="w-4 h-4" />
+                          ) : (
+                            <ArrowRight className="w-4 h-4" />
+                          )}
+                        </span>
+                        <span
+                          className={`text-[11px] font-bold ${
+                            isReattempt
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-indigo-600 dark:text-indigo-400'
+                          }`}
+                        >
+                          {isReattempt ? 'Reattempt' : 'Start'}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
+
+      {/* View Syllabus Modal */}
+      <Modal
+        isOpen={Boolean(syllabusTest)}
+        onClose={() => setSyllabusTest(null)}
+        title={syllabusTest ? `${syllabusTest.testTitle} — Syllabus` : 'Test Syllabus'}
+        subtitle="Topics, subjects, and question pattern included in this test."
+      >
+        {syllabusTest && (() => {
+          const qs = syllabusTest.questions;
+          const subjectsList = Array.from(
+            new Set(qs.map((q) => q.subject).filter((s): s is string => Boolean(s)))
+          );
+          const mcq = qs.filter((q) => q.type === 'MCQ').length;
+          const msq = qs.filter((q) => q.type === 'MSQ').length;
+          const nat = qs.filter((q) => q.type === 'NAT').length;
+          const totalM = qs.reduce((sum, q) => sum + (q.marks || 1), 0);
+
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800">
+                  <div className="font-extrabold text-sm text-indigo-700 dark:text-indigo-300 tabular-nums">{mcq}</div>
+                  <div className="text-[10px] font-semibold text-slate-500">MCQ</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800">
+                  <div className="font-extrabold text-sm text-purple-700 dark:text-purple-300 tabular-nums">{msq}</div>
+                  <div className="text-[10px] font-semibold text-slate-500">MSQ</div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
+                  <div className="font-extrabold text-sm text-amber-700 dark:text-amber-300 tabular-nums">{nat}</div>
+                  <div className="text-[10px] font-semibold text-slate-500">NAT</div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                <div className="font-bold text-slate-800 dark:text-slate-200">
+                  Overview ({qs.length} Questions · {totalM} Marks · {syllabusTest.totalMinutes} Mins)
+                </div>
+                {syllabusTest.syllabus ? (
+                  <p className="text-slate-600 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                    {syllabusTest.syllabus}
+                  </p>
+                ) : subjectsList.length > 0 ? (
+                  <ul className="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-300">
+                    {subjectsList.map((s) => (
+                      <li key={s}>{s}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-slate-500 dark:text-slate-400">
+                    Covers all questions from <span className="font-semibold">{syllabusTest.testTitle}</span>.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSyllabusTest(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = syllabusTest;
+                    setSyllabusTest(null);
+                    launchSavedTest(target);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                >
+                  {(syllabusTest.attemptCount || 0) > 0 ? 'Reattempt Test' : 'Start Test'}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
 
       {/* Test Settings */}
       <div className="bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
