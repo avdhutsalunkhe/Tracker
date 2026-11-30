@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -41,6 +41,8 @@ const AppContent: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
   const { isRunning, startTimer, pauseTimer, isScreenLocked, formattedTime, mode, phase, unlockScreen } = useTimer();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isCbtExam = location.pathname === '/cbt/exam';
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -95,6 +97,17 @@ const AppContent: React.FC = () => {
         <LoginPage />
         <ToastContainer />
       </>
+    );
+  }
+
+  if (isCbtExam) {
+    return (
+      <div className="fixed inset-0 z-50 bg-[#1a2235] text-slate-100 overflow-hidden">
+        <Routes>
+          <Route path="/cbt/exam" element={<CbtExamPage />} />
+        </Routes>
+        <ToastContainer />
+      </div>
     );
   }
 

@@ -3,7 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { CbtQuestion, CbtSession, QuestionStatus } from './CbtSetupPage';
 import {
   ChevronLeft, ChevronRight, Flag, RotateCcw, LogOut,
-  Clock, AlertTriangle, CheckSquare, Square, Hash
+  Clock, AlertTriangle, CheckSquare, Hash, ZoomIn, ZoomOut,
+  Maximize, Minimize
 } from 'lucide-react';
 
 // ─── Scoring constants (GATE 2024 rules) ───────────────────────────────────
@@ -69,6 +70,37 @@ function formatTime(sec: number) {
   return h > 0 ? `${padTime(h)}:${padTime(m)}:${padTime(s)}` : `${padTime(m)}:${padTime(s)}`;
 }
 
+function renderPromptContent(text: string) {
+  if (!text.includes('```')) {
+    return <div className="text-[15px] leading-relaxed text-slate-100 font-medium whitespace-pre-wrap">{text}</div>;
+  }
+
+  const parts = text.split(/(```[\s\S]*?```)/g);
+  return (
+    <div className="text-[15px] leading-relaxed text-slate-100 font-medium space-y-2">
+      {parts.map((part, idx) => {
+        if (part.startsWith('```')) {
+          const firstLineBreak = part.indexOf('\n');
+          const lang = part.slice(3, firstLineBreak).trim() || 'c';
+          const code = part.slice(firstLineBreak + 1, part.lastIndexOf('```')).trim();
+          return (
+            <div key={idx} className="my-3 rounded-xl overflow-hidden border border-slate-700 bg-[#0b101b] shadow-inner select-text">
+              <div className="px-3.5 py-1.5 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
+                <span className="text-[10px] font-mono font-bold text-indigo-300 uppercase tracking-wider">{lang}</span>
+                <span className="text-[9px] text-slate-400 font-mono">Program Code</span>
+              </div>
+              <pre className="p-3.5 text-sm font-mono text-emerald-300 overflow-x-auto leading-relaxed">
+                <code>{code}</code>
+              </pre>
+            </div>
+          );
+        }
+        return <div key={idx} className="whitespace-pre-wrap">{part}</div>;
+      })}
+    </div>
+  );
+}
+
 // ─── Component ─────────────────────────────────────────────────────────────
 export const CbtExamPage: React.FC = () => {
   const navigate = useNavigate();
@@ -101,10 +133,50 @@ export const CbtExamPage: React.FC = () => {
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [showQuitModal, setShowQuitModal] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [zoom, setZoom] = useState(100);
+  const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const natInputRef = useRef<HTMLInputElement>(null);
 
   const q = questions[currentIdx];
   const totalQ = questions.length;
+
+  const zoomIn = () => setZoom(z => Math.min(150, z + 10));
+  const zoomOut = () => setZoom(z => Math.max(75, z - 10));
+  const resetZoom = () => setZoom(100);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    const handleFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  // Keyboard shortcuts: Ctrl +/-/0 for zoom
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key === '=' || e.key === '+') {
+          e.preventDefault();
+          zoomIn();
+        } else if (e.key === '-') {
+          e.preventDefault();
+          zoomOut();
+        } else if (e.key === '0') {
+          e.preventDefault();
+          resetZoom();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, []);
 
   // ── Timer ──
   useEffect(() => {
@@ -267,21 +339,60 @@ export const CbtExamPage: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-[#1a2235] text-slate-100 select-none">
 
       {/* ── TOP BAR ── */}
-      <header className="bg-[#0f1623] border-b border-slate-700 px-4 py-2 flex items-center justify-between gap-4 flex-shrink-0">
+      <header className="bg-[#0f1623] border-b border-slate-700 px-4 py-2.5 flex items-center justify-between gap-3 flex-shrink-0">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center">
             <span className="text-xs font-black text-white">G</span>
           </div>
           <div>
-            <div className="text-xs font-bold text-slate-100 leading-tight truncate max-w-[200px] sm:max-w-xs">{testTitle}</div>
+            <div className="text-xs font-bold text-slate-100 leading-tight truncate max-w-[150px] sm:max-w-xs">{testTitle}</div>
             <div className="text-[10px] text-slate-400">GATE CBT Simulator</div>
           </div>
         </div>
 
-        {/* Timer */}
-        <div className={`flex items-center gap-1.5 font-mono text-xl font-black tabular-nums ${timerColor}`}>
-          <Clock className="w-4 h-4" />
-          {formatTime(timeLeft)}
+        {/* Center Controls: Timer, Zoom, Fullscreen */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Timer */}
+          <div className={`flex items-center gap-1.5 font-mono text-lg sm:text-xl font-black tabular-nums ${timerColor}`}>
+            <Clock className="w-4 h-4" />
+            {formatTime(timeLeft)}
+          </div>
+
+          {/* Zoom Controls */}
+          <div className="flex items-center gap-1 bg-slate-800/90 px-2 py-1 rounded-xl border border-slate-700 text-xs">
+            <span className="text-slate-400 text-[10px] font-bold mr-1 hidden md:inline">ZOOM</span>
+            <button
+              onClick={zoomOut}
+              title="Zoom Out (Ctrl -)"
+              className="w-6 h-6 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold flex items-center justify-center transition-colors"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={resetZoom}
+              title="Reset Zoom to 100% (Ctrl 0)"
+              className="px-2 h-6 rounded-lg bg-slate-700 hover:bg-slate-600 text-[11px] font-mono font-bold text-slate-200 transition-colors"
+            >
+              {zoom}%
+            </button>
+            <button
+              onClick={zoomIn}
+              title="Zoom In (Ctrl +)"
+              className="w-6 h-6 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold flex items-center justify-center transition-colors"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Fullscreen Button */}
+          <button
+            onClick={toggleFullscreen}
+            title={isFullscreen ? 'Exit Fullscreen (F11)' : 'Enter Fullscreen (F11)'}
+            className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-300 transition-colors"
+          >
+            {isFullscreen ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
+            <span className="text-[11px] font-bold">{isFullscreen ? 'Exit' : 'Full'}</span>
+          </button>
         </div>
 
         <button
@@ -296,8 +407,11 @@ export const CbtExamPage: React.FC = () => {
       {/* ── MAIN ── */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
 
-        {/* ─ Question Area ─ */}
-        <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+        {/* ─ Question Area (Zoomable) ─ */}
+        <div
+          className="flex-1 flex flex-col min-w-0 overflow-y-auto"
+          style={{ fontSize: `${zoom}%` }}
+        >
 
           {/* Question header */}
           <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 border-b border-slate-700/60">
@@ -332,11 +446,9 @@ export const CbtExamPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Question text */}
+          {/* Question text with formatted code blocks */}
           <div className="px-5 pt-5 pb-3">
-            <div className="text-[15px] leading-relaxed text-slate-100 font-medium whitespace-pre-wrap">
-              {q.prompt}
-            </div>
+            {renderPromptContent(q.prompt)}
           </div>
 
           {/* Options / NAT Input */}
@@ -443,7 +555,7 @@ export const CbtExamPage: React.FC = () => {
           </div>
 
           {/* ── Bottom Action Bar ── */}
-          <div className="px-4 py-3 bg-[#0f1623] border-t border-slate-700 flex items-center justify-between gap-2 flex-wrap">
+          <div className="px-4 py-3 bg-[#0f1623] border-t border-slate-700 flex items-center justify-between gap-2 flex-wrap text-sm">
             <div className="flex gap-2">
               <button
                 onClick={clearAnswer}
