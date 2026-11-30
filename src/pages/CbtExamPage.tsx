@@ -411,12 +411,12 @@ export const CbtExamPage: React.FC = () => {
 
         {/* ─ Question Area (Zoomable) ─ */}
         <div
-          className="flex-1 flex flex-col min-w-0 overflow-y-auto"
+          className="flex-1 flex flex-col min-w-0 min-h-0"
           style={{ fontSize: `${zoom}%` }}
         >
 
           {/* Question header */}
-          <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 border-b border-slate-700/60">
+          <div className="px-4 sm:px-6 pt-4 pb-2.5 flex items-center justify-between gap-2 border-b border-slate-700/60 shrink-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="px-2 py-0.5 rounded-full bg-indigo-700/50 text-indigo-200 text-xs font-bold">
                 Q {currentIdx + 1} / {totalQ}
@@ -448,10 +448,12 @@ export const CbtExamPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Question text with formatted code blocks */}
-          <div className="px-5 pt-5 pb-3">
-            {renderPromptContent(q.prompt)}
-          </div>
+          {/* Scrollable Question & Options Body */}
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+            {/* Question text with formatted code blocks */}
+            <div>
+              {renderPromptContent(q.prompt)}
+            </div>
 
           {/* Options / NAT Input */}
           <div className="px-5 pb-4 flex-1">
@@ -514,11 +516,11 @@ export const CbtExamPage: React.FC = () => {
 
             {/* NAT */}
             {q.type === 'NAT' && (
-              <div className="mt-4 space-y-3">
+              <div className="mt-4 space-y-2.5">
                 <p className="text-[11px] text-purple-300 font-semibold">
-                  NAT — Type your numeric answer. No negative marking.
+                  NAT — Type your numeric answer using your keyboard. No negative marking.
                 </p>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 flex-wrap">
                   <input
                     ref={natInputRef}
                     type="text"
@@ -526,7 +528,7 @@ export const CbtExamPage: React.FC = () => {
                     value={getAnswer()}
                     onChange={e => setNatAnswer(e.target.value)}
                     placeholder="Enter numeric answer…"
-                    className="w-56 px-4 py-3 rounded-xl bg-slate-800 border-2 border-purple-600 text-purple-100 font-mono text-lg font-bold text-center focus:outline-none focus:border-purple-400 placeholder-slate-500"
+                    className="w-64 max-w-full px-4 py-3 rounded-xl bg-slate-800 border-2 border-purple-600 text-purple-100 font-mono text-lg font-bold text-center focus:outline-none focus:border-purple-400 placeholder-slate-500"
                   />
                   {getAnswer() && (
                     <span className="text-sm text-slate-400">
@@ -534,30 +536,13 @@ export const CbtExamPage: React.FC = () => {
                     </span>
                   )}
                 </div>
-                {/* Virtual numpad */}
-                <div className="inline-grid grid-cols-3 gap-1.5 mt-2 select-none">
-                  {['7','8','9','4','5','6','1','2','3','.','0','-'].map(k => (
-                    <button
-                      key={k}
-                      onClick={() => setNatAnswer((getAnswer() ?? '') + k)}
-                      className="w-12 h-10 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-600 text-sm font-bold font-mono text-slate-200 transition-colors"
-                    >
-                      {k}
-                    </button>
-                  ))}
-                  <button
-                    onClick={() => setNatAnswer((getAnswer() ?? '').slice(0, -1))}
-                    className="col-span-3 h-9 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-600 text-xs font-bold text-rose-400 transition-colors"
-                  >
-                    ⌫ Backspace
-                  </button>
-                </div>
               </div>
             )}
+            </div>
           </div>
 
           {/* ── Bottom Action Bar ── */}
-          <div className="px-4 py-3 bg-[#0f1623] border-t border-slate-700 flex items-center justify-between gap-2 flex-wrap text-sm">
+          <div className="px-4 py-3 bg-[#0f1623] border-t border-slate-700 flex items-center justify-between gap-2 flex-wrap text-sm shrink-0">
             <div className="flex gap-2">
               <button
                 onClick={clearAnswer}
@@ -620,7 +605,7 @@ export const CbtExamPage: React.FC = () => {
         </div>
 
         {/* ─ Question Palette ─ */}
-        <aside className={`w-64 flex-shrink-0 bg-[#0f1623] border-l border-slate-700 flex flex-col overflow-y-auto transition-all ${
+        <aside className={`w-64 flex-shrink-0 bg-[#0f1623] border-l border-slate-700 flex flex-col min-h-0 transition-all ${
           showPalette ? 'flex' : 'hidden'
         } md:flex`}>
           {/* Legend */}
@@ -640,7 +625,7 @@ export const CbtExamPage: React.FC = () => {
           </div>
 
           {/* Grid */}
-          <div className="p-3 grid grid-cols-5 gap-1.5 flex-1">
+          <div className="p-3 grid grid-cols-5 gap-2 content-start flex-1 min-h-0 overflow-y-auto">
             {questions.map((_, i) => {
               const st = statuses[i] ?? 'not-visited';
               const isCurrent = i === currentIdx;
