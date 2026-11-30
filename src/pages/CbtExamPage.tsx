@@ -310,6 +310,8 @@ export const CbtExamPage: React.FC = () => {
     navigate('/cbt/result', {
       state: {
         result,
+        questions,
+        totalMinutes,
         score: parseFloat(score.toFixed(2)),
         correct,
         wrong,
