@@ -15,7 +15,8 @@ import {
   ChevronRight,
   Flame,
   FileText,
-  CalendarClock
+  CalendarClock,
+  MonitorPlay
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 
@@ -36,6 +37,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
     { to: '/revisions', label: 'Revisions Queue', icon: RotateCcw },
     { to: '/timer', label: 'Study Timer', icon: Timer },
     { to: '/tests', label: 'Tests & Mistakes', icon: Award },
+    { to: '/cbt', label: 'CBT Simulator', icon: MonitorPlay },
     { to: '/notes', label: 'Notes (.md)', icon: FileText },
     { to: '/vault', label: 'Formula Vault', icon: Bookmark },
     { to: '/analytics', label: 'Analytics', icon: BarChart3 },

@@ -71,7 +71,7 @@ export const NotesPage: React.FC = () => {
   const { user } = useAuth();
   const { subjects, topics, updateTopic } = useData();
   const { showToast } = useToast();
-  const userId = user?.id || '';
+  const userId = user?.id || 'local_guest_user';
 
   const [paperFilter, setPaperFilter] = useState<'ALL' | 'DA' | 'CS'>('ALL');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('ALL');

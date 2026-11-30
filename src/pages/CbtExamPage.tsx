@@ -1,0 +1,631 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { CbtQuestion, CbtSession, QuestionStatus } from './CbtSetupPage';
+import {
+  ChevronLeft, ChevronRight, Flag, RotateCcw, LogOut,
+  Clock, AlertTriangle, CheckSquare, Square, Hash
+} from 'lucide-react';
+
+// ─── Scoring constants (GATE 2024 rules) ───────────────────────────────────
+const MCQ_CORRECT_1 = 1;
+const MCQ_WRONG_1 = -1 / 3;
+const MCQ_CORRECT_2 = 2;
+const MCQ_WRONG_2 = -2 / 3;
+const MSQ_CORRECT_2 = 2;   // No negative for MSQ
+const NAT_CORRECT_1 = 1;
+const NAT_CORRECT_2 = 2;
+
+function getMarks(q: CbtQuestion): { correct: number; negative: number } {
+  if (q.type === 'MCQ') {
+    return q.marks === 2
+      ? { correct: MCQ_CORRECT_2, negative: MCQ_WRONG_2 }
+      : { correct: MCQ_CORRECT_1, negative: MCQ_WRONG_1 };
+  }
+  if (q.type === 'MSQ') return { correct: MSQ_CORRECT_2, negative: 0 };
+  // NAT
+  return q.marks === 2
+    ? { correct: NAT_CORRECT_2, negative: 0 }
+    : { correct: NAT_CORRECT_1, negative: 0 };
+}
+
+function isNatCorrect(userAns: string, correct: string): boolean {
+  const u = Number(userAns.trim());
+  if (Number.isNaN(u)) return false;
+  const rangeMatch = correct.match(/(-?\d+(?:\.\d+)?)\s*(?:to|-|–)\s*(-?\d+(?:\.\d+)?)/i);
+  if (rangeMatch) {
+    const mn = Math.min(Number(rangeMatch[1]), Number(rangeMatch[2]));
+    const mx = Math.max(Number(rangeMatch[1]), Number(rangeMatch[2]));
+    return u >= mn && u <= mx;
+  }
+  const c = Number(correct.trim());
+  return !Number.isNaN(c) && Math.abs(u - c) <= 0.01;
+}
+
+function isMcqCorrect(userAns: string, correct: string): boolean {
+  return userAns.trim().toUpperCase() === correct.trim().toUpperCase();
+}
+
+function isMsqCorrect(userAns: string, correct: string): boolean {
+  const u = userAns.split(',').map(s => s.trim().toUpperCase()).filter(Boolean).sort().join(',');
+  const c = correct.split(',').map(s => s.trim().toUpperCase()).filter(Boolean).sort().join(',');
+  return u === c && u.length > 0;
+}
+
+// ─── Colour coding (matches GATE CBT) ──────────────────────────────────────
+const STATUS_COLORS: Record<QuestionStatus, string> = {
+  'not-visited':   'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200',
+  'not-answered':  'bg-rose-500 text-white',
+  'answered':      'bg-green-600 text-white',
+  'marked':        'bg-purple-600 text-white',
+  'answered-marked': 'bg-green-600 ring-2 ring-purple-400 text-white',
+};
+
+function padTime(n: number) { return String(n).padStart(2, '0'); }
+
+function formatTime(sec: number) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return h > 0 ? `${padTime(h)}:${padTime(m)}:${padTime(s)}` : `${padTime(m)}:${padTime(s)}`;
+}
+
+// ─── Component ─────────────────────────────────────────────────────────────
+export const CbtExamPage: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const session: CbtSession | undefined = location.state?.session;
+
+  // ── Guard ──
+  if (!session || !session.questions.length) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#1a2235] text-white">
+        <div className="text-center space-y-4">
+          <p className="text-lg font-semibold">No test session found.</p>
+          <button onClick={() => navigate('/cbt')}
+            className="px-6 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-bold">
+            Back to Test Setup
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const { questions, totalMinutes, testTitle } = session;
+
+  // ── State ──
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [answers, setAnswers] = useState<Record<number, string>>({});           // idx -> answer string
+  const [statuses, setStatuses] = useState<Record<number, QuestionStatus>>({}); // idx -> status
+  const [timeLeft, setTimeLeft] = useState(totalMinutes * 60);
+  const [showPalette, setShowPalette] = useState(true);
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [showQuitModal, setShowQuitModal] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const natInputRef = useRef<HTMLInputElement>(null);
+
+  const q = questions[currentIdx];
+  const totalQ = questions.length;
+
+  // ── Timer ──
+  useEffect(() => {
+    if (submitted) return;
+    if (timeLeft <= 0) { handleSubmit(); return; }
+    const id = setInterval(() => setTimeLeft(t => {
+      if (t <= 1) { clearInterval(id); return 0; }
+      return t - 1;
+    }), 1000);
+    return () => clearInterval(id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [submitted]);
+
+  // Auto-submit when timer hits 0
+  useEffect(() => {
+    if (!submitted && timeLeft === 0) handleSubmit();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timeLeft]);
+
+  // Mark current as "not-answered" when first visited
+  useEffect(() => {
+    setStatuses(prev => {
+      if (!prev[currentIdx]) return { ...prev, [currentIdx]: 'not-answered' };
+      return prev;
+    });
+  }, [currentIdx]);
+
+  // ── Answer helpers ──
+  const getAnswer = () => answers[currentIdx] ?? '';
+
+  const setMcqAnswer = (opt: string) => {
+    setAnswers(prev => ({ ...prev, [currentIdx]: opt }));
+    setStatuses(prev => {
+      const cur = prev[currentIdx];
+      const isMarked = cur === 'marked' || cur === 'answered-marked';
+      return { ...prev, [currentIdx]: isMarked ? 'answered-marked' : 'answered' };
+    });
+  };
+
+  const toggleMsqOption = (opt: string) => {
+    setAnswers(prev => {
+      const cur = prev[currentIdx] ?? '';
+      const parts = cur ? cur.split(',').map(s => s.trim()).filter(Boolean) : [];
+      const idx2 = parts.indexOf(opt);
+      if (idx2 >= 0) parts.splice(idx2, 1); else parts.push(opt);
+      parts.sort();
+      const newVal = parts.join(',');
+      return { ...prev, [currentIdx]: newVal };
+    });
+    setStatuses(prev => {
+      const cur = prev[currentIdx];
+      const isMarked = cur === 'marked' || cur === 'answered-marked';
+      return { ...prev, [currentIdx]: isMarked ? 'answered-marked' : 'answered' };
+    });
+  };
+
+  const setNatAnswer = (val: string) => {
+    // Allow digits, decimal point, minus sign
+    const cleaned = val.replace(/[^0-9.\-]/g, '');
+    setAnswers(prev => ({ ...prev, [currentIdx]: cleaned }));
+    setStatuses(prev => {
+      const cur = prev[currentIdx];
+      const isMarked = cur === 'marked' || cur === 'answered-marked';
+      const hasVal = cleaned.trim().length > 0;
+      if (!hasVal) return { ...prev, [currentIdx]: isMarked ? 'marked' : 'not-answered' };
+      return { ...prev, [currentIdx]: isMarked ? 'answered-marked' : 'answered' };
+    });
+  };
+
+  const clearAnswer = () => {
+    setAnswers(prev => { const n = { ...prev }; delete n[currentIdx]; return n; });
+    setStatuses(prev => {
+      const cur = prev[currentIdx];
+      const isMarked = cur === 'marked' || cur === 'answered-marked';
+      return { ...prev, [currentIdx]: isMarked ? 'marked' : 'not-answered' };
+    });
+  };
+
+  const toggleMark = () => {
+    setStatuses(prev => {
+      const cur = prev[currentIdx] ?? 'not-visited';
+      if (cur === 'answered') return { ...prev, [currentIdx]: 'answered-marked' };
+      if (cur === 'answered-marked') return { ...prev, [currentIdx]: 'answered' };
+      if (cur === 'marked') return { ...prev, [currentIdx]: 'not-answered' };
+      return { ...prev, [currentIdx]: 'marked' };
+    });
+  };
+
+  const goTo = useCallback((idx: number) => {
+    if (idx < 0 || idx >= totalQ) return;
+    setCurrentIdx(idx);
+  }, [totalQ]);
+
+  // ── Submit ──
+  const handleSubmit = useCallback(() => {
+    if (submitted) return;
+    setSubmitted(true);
+    setShowSubmitModal(false);
+
+    // Calculate result
+    let score = 0;
+    let correct = 0;
+    let wrong = 0;
+    let unattempted = 0;
+
+    const result = questions.map((q, i) => {
+      const userAns = answers[i] ?? '';
+      const { correct: cMark, negative } = getMarks(q);
+      let isCorrect = false;
+      let isWrong = false;
+
+      if (!userAns.trim()) {
+        unattempted++;
+        return { q, userAns, isCorrect: false, isWrong: false, marksGiven: 0 };
+      }
+
+      if (q.type === 'MCQ') isCorrect = isMcqCorrect(userAns, q.correctAnswer);
+      else if (q.type === 'MSQ') isCorrect = isMsqCorrect(userAns, q.correctAnswer);
+      else isCorrect = isNatCorrect(userAns, q.correctAnswer);
+
+      if (!isCorrect && q.type !== 'MSQ') isWrong = true;
+
+      const marksGiven = isCorrect ? cMark : (isWrong ? negative : 0);
+      score += marksGiven;
+      if (isCorrect) correct++;
+      else if (isWrong) wrong++;
+
+      return { q, userAns, isCorrect, isWrong, marksGiven };
+    });
+
+    navigate('/cbt/result', {
+      state: {
+        result,
+        score: parseFloat(score.toFixed(2)),
+        correct,
+        wrong,
+        unattempted,
+        totalQ,
+        testTitle,
+        timeTaken: totalMinutes * 60 - timeLeft,
+      },
+      replace: true,
+    });
+  }, [submitted, questions, answers, navigate, testTitle, totalMinutes, timeLeft, totalQ]);
+
+  // ── Status counts ──
+  const answered = Object.values(statuses).filter(s => s === 'answered' || s === 'answered-marked').length;
+  const notAnswered = Object.values(statuses).filter(s => s === 'not-answered').length;
+  const marked = Object.values(statuses).filter(s => s === 'marked' || s === 'answered-marked').length;
+  const notVisited = totalQ - Object.keys(statuses).length;
+
+  const timerColor = timeLeft < 300 ? 'text-rose-400' : timeLeft < 900 ? 'text-amber-400' : 'text-emerald-400';
+
+  // ── MSQ selected options ──
+  const msqSelected = q.type === 'MSQ'
+    ? (getAnswer() ? getAnswer().split(',').map(s => s.trim()).filter(Boolean) : [])
+    : [];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#1a2235] text-slate-100 select-none">
+
+      {/* ── TOP BAR ── */}
+      <header className="bg-[#0f1623] border-b border-slate-700 px-4 py-2 flex items-center justify-between gap-4 flex-shrink-0">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center">
+            <span className="text-xs font-black text-white">G</span>
+          </div>
+          <div>
+            <div className="text-xs font-bold text-slate-100 leading-tight truncate max-w-[200px] sm:max-w-xs">{testTitle}</div>
+            <div className="text-[10px] text-slate-400">GATE CBT Simulator</div>
+          </div>
+        </div>
+
+        {/* Timer */}
+        <div className={`flex items-center gap-1.5 font-mono text-xl font-black tabular-nums ${timerColor}`}>
+          <Clock className="w-4 h-4" />
+          {formatTime(timeLeft)}
+        </div>
+
+        <button
+          onClick={() => setShowQuitModal(true)}
+          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-xs font-bold transition-colors"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Quit
+        </button>
+      </header>
+
+      {/* ── MAIN ── */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+
+        {/* ─ Question Area ─ */}
+        <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+
+          {/* Question header */}
+          <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2 border-b border-slate-700/60">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2 py-0.5 rounded-full bg-indigo-700/50 text-indigo-200 text-xs font-bold">
+                Q {currentIdx + 1} / {totalQ}
+              </span>
+              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                q.type === 'MCQ' ? 'bg-blue-700/50 text-blue-200' :
+                q.type === 'MSQ' ? 'bg-amber-700/50 text-amber-200' :
+                'bg-purple-700/50 text-purple-200'
+              }`}>
+                {q.type}
+              </span>
+              <span className="text-xs text-slate-400">
+                {q.marks === 2 ? '2 Marks' : '1 Mark'}
+                {q.type === 'MCQ' && ` | –${(getMarks(q).negative * -1).toFixed(2)} negative`}
+              </span>
+              {q.subject && <span className="text-xs text-slate-500 italic">{q.subject}</span>}
+            </div>
+            <button
+              onClick={toggleMark}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors border ${
+                statuses[currentIdx] === 'marked' || statuses[currentIdx] === 'answered-marked'
+                  ? 'bg-purple-600 border-purple-500 text-white'
+                  : 'bg-slate-700 border-slate-600 text-slate-300 hover:bg-purple-700 hover:border-purple-500'
+              }`}
+            >
+              <Flag className="w-3 h-3" />
+              {statuses[currentIdx] === 'marked' || statuses[currentIdx] === 'answered-marked'
+                ? 'Marked' : 'Mark for Review'}
+            </button>
+          </div>
+
+          {/* Question text */}
+          <div className="px-5 pt-5 pb-3">
+            <div className="text-[15px] leading-relaxed text-slate-100 font-medium whitespace-pre-wrap">
+              {q.prompt}
+            </div>
+          </div>
+
+          {/* Options / NAT Input */}
+          <div className="px-5 pb-4 flex-1">
+            {/* MCQ */}
+            {q.type === 'MCQ' && (
+              <div className="space-y-2 mt-2">
+                {q.options.map(opt => {
+                  const selected = getAnswer() === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      onClick={() => setMcqAnswer(opt.key)}
+                      className={`w-full text-left flex items-start gap-3 px-4 py-3 rounded-xl border transition-all ${
+                        selected
+                          ? 'bg-indigo-600/30 border-indigo-500 text-indigo-100'
+                          : 'bg-slate-800/60 border-slate-600/60 hover:border-slate-500 text-slate-200'
+                      }`}
+                    >
+                      <span className={`flex-shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center text-xs font-black mt-0.5 ${
+                        selected ? 'border-indigo-400 bg-indigo-500 text-white' : 'border-slate-500 text-slate-400'
+                      }`}>
+                        {opt.key}
+                      </span>
+                      <span className="text-sm leading-relaxed">{opt.text}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* MSQ */}
+            {q.type === 'MSQ' && (
+              <div className="space-y-2 mt-2">
+                <p className="text-[11px] text-amber-400 font-semibold mb-3">
+                  ⚠ MSQ — Select ALL correct options. No negative marking.
+                </p>
+                {q.options.map(opt => {
+                  const selected = msqSelected.includes(opt.key);
+                  return (
+                    <button
+                      key={opt.key}
+                      onClick={() => toggleMsqOption(opt.key)}
+                      className={`w-full text-left flex items-start gap-3 px-4 py-3 rounded-xl border transition-all ${
+                        selected
+                          ? 'bg-amber-600/25 border-amber-500 text-amber-100'
+                          : 'bg-slate-800/60 border-slate-600/60 hover:border-slate-500 text-slate-200'
+                      }`}
+                    >
+                      <span className={`flex-shrink-0 w-6 h-6 rounded-md border-2 flex items-center justify-center text-xs font-black mt-0.5 ${
+                        selected ? 'border-amber-400 bg-amber-500 text-white' : 'border-slate-500 text-slate-400'
+                      }`}>
+                        {selected ? '✓' : opt.key}
+                      </span>
+                      <span className="text-sm leading-relaxed">{opt.key}. {opt.text}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* NAT */}
+            {q.type === 'NAT' && (
+              <div className="mt-4 space-y-3">
+                <p className="text-[11px] text-purple-300 font-semibold">
+                  NAT — Type your numeric answer. No negative marking.
+                </p>
+                <div className="flex items-center gap-3">
+                  <input
+                    ref={natInputRef}
+                    type="text"
+                    inputMode="decimal"
+                    value={getAnswer()}
+                    onChange={e => setNatAnswer(e.target.value)}
+                    placeholder="Enter numeric answer…"
+                    className="w-56 px-4 py-3 rounded-xl bg-slate-800 border-2 border-purple-600 text-purple-100 font-mono text-lg font-bold text-center focus:outline-none focus:border-purple-400 placeholder-slate-500"
+                  />
+                  {getAnswer() && (
+                    <span className="text-sm text-slate-400">
+                      = <span className="text-purple-300 font-mono font-bold">{getAnswer()}</span>
+                    </span>
+                  )}
+                </div>
+                {/* Virtual numpad */}
+                <div className="inline-grid grid-cols-3 gap-1.5 mt-2 select-none">
+                  {['7','8','9','4','5','6','1','2','3','.','0','-'].map(k => (
+                    <button
+                      key={k}
+                      onClick={() => setNatAnswer((getAnswer() ?? '') + k)}
+                      className="w-12 h-10 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-600 text-sm font-bold font-mono text-slate-200 transition-colors"
+                    >
+                      {k}
+                    </button>
+                  ))}
+                  <button
+                    onClick={() => setNatAnswer((getAnswer() ?? '').slice(0, -1))}
+                    className="col-span-3 h-9 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-600 text-xs font-bold text-rose-400 transition-colors"
+                  >
+                    ⌫ Backspace
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ── Bottom Action Bar ── */}
+          <div className="px-4 py-3 bg-[#0f1623] border-t border-slate-700 flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex gap-2">
+              <button
+                onClick={clearAnswer}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-600 text-xs font-bold text-slate-300 transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Clear
+              </button>
+              <button
+                onClick={() => setShowPalette(p => !p)}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 border border-slate-600 text-xs font-bold text-slate-300 transition-colors md:hidden"
+              >
+                <Hash className="w-3 h-3" />
+                Palette
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => goTo(currentIdx - 1)}
+                disabled={currentIdx === 0}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-30 border border-slate-600 text-xs font-bold transition-colors"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Prev
+              </button>
+              <button
+                onClick={() => {
+                  setStatuses(prev => {
+                    const cur = prev[currentIdx];
+                    const isMarked = cur === 'marked' || cur === 'answered-marked';
+                    if (!isMarked) return { ...prev, [currentIdx]: isMarked ? 'answered-marked' : 'marked' };
+                    return prev;
+                  });
+                  if (currentIdx < totalQ - 1) goTo(currentIdx + 1);
+                }}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-600 border border-purple-600 text-xs font-bold text-white transition-colors"
+              >
+                <Flag className="w-3 h-3" />
+                Mark & Next
+              </button>
+              {currentIdx < totalQ - 1 ? (
+                <button
+                  onClick={() => goTo(currentIdx + 1)}
+                  className="flex items-center gap-1 px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition-colors"
+                >
+                  Save & Next
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <button
+                  onClick={() => setShowSubmitModal(true)}
+                  className="flex items-center gap-1 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition-colors"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                  Submit Test
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* ─ Question Palette ─ */}
+        <aside className={`w-64 flex-shrink-0 bg-[#0f1623] border-l border-slate-700 flex flex-col overflow-y-auto transition-all ${
+          showPalette ? 'flex' : 'hidden'
+        } md:flex`}>
+          {/* Legend */}
+          <div className="px-3 pt-3 pb-2 border-b border-slate-700 space-y-1.5">
+            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Question Palette</div>
+            {[
+              { status: 'not-visited' as QuestionStatus, label: `Not Visited (${notVisited})` },
+              { status: 'not-answered' as QuestionStatus, label: `Not Answered (${notAnswered})` },
+              { status: 'answered' as QuestionStatus, label: `Answered (${answered})` },
+              { status: 'marked' as QuestionStatus, label: `Marked for Review (${marked})` },
+            ].map(({ status, label }) => (
+              <div key={status} className="flex items-center gap-2">
+                <span className={`w-5 h-5 rounded text-[10px] flex items-center justify-center font-bold ${STATUS_COLORS[status]}`}>1</span>
+                <span className="text-[11px] text-slate-400">{label}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* Grid */}
+          <div className="p-3 grid grid-cols-5 gap-1.5 flex-1">
+            {questions.map((_, i) => {
+              const st = statuses[i] ?? 'not-visited';
+              const isCurrent = i === currentIdx;
+              return (
+                <button
+                  key={i}
+                  onClick={() => goTo(i)}
+                  className={`w-9 h-9 rounded-lg text-xs font-bold transition-all ${STATUS_COLORS[st]} ${
+                    isCurrent ? 'ring-2 ring-white scale-110' : 'hover:scale-105'
+                  }`}
+                >
+                  {i + 1}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Submit button */}
+          <div className="p-3 border-t border-slate-700">
+            <button
+              onClick={() => setShowSubmitModal(true)}
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-bold text-white transition-colors"
+            >
+              Submit Test
+            </button>
+          </div>
+        </aside>
+      </div>
+
+      {/* ── Submit Confirmation Modal ── */}
+      {showSubmitModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-[#1a2235] border border-slate-600 rounded-2xl p-6 w-full max-w-sm space-y-4 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-emerald-700/40 flex items-center justify-center">
+                <CheckSquare className="w-5 h-5 text-emerald-400" />
+              </div>
+              <div>
+                <div className="font-bold text-slate-100">Submit Test?</div>
+                <div className="text-xs text-slate-400">This action cannot be undone.</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-sm text-center">
+              <div className="bg-slate-800 rounded-xl py-2">
+                <div className="font-bold text-emerald-400">{answered}</div>
+                <div className="text-[11px] text-slate-400">Answered</div>
+              </div>
+              <div className="bg-slate-800 rounded-xl py-2">
+                <div className="font-bold text-rose-400">{notAnswered}</div>
+                <div className="text-[11px] text-slate-400">Not Answered</div>
+              </div>
+              <div className="bg-slate-800 rounded-xl py-2">
+                <div className="font-bold text-purple-400">{marked}</div>
+                <div className="text-[11px] text-slate-400">Marked Review</div>
+              </div>
+              <div className="bg-slate-800 rounded-xl py-2">
+                <div className="font-bold text-slate-400">{notVisited}</div>
+                <div className="text-[11px] text-slate-400">Not Visited</div>
+              </div>
+            </div>
+            <div className="text-xs text-slate-400 text-center">Time remaining: <span className={`font-mono font-bold ${timerColor}`}>{formatTime(timeLeft)}</span></div>
+            <div className="flex gap-3">
+              <button onClick={() => setShowSubmitModal(false)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-bold text-slate-200 transition-colors">
+                Cancel
+              </button>
+              <button onClick={handleSubmit}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-bold text-white transition-colors">
+                Submit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Quit Confirmation Modal ── */}
+      {showQuitModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="bg-[#1a2235] border border-slate-600 rounded-2xl p-6 w-full max-w-sm space-y-4 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="w-8 h-8 text-rose-400" />
+              <div>
+                <div className="font-bold text-slate-100">Quit Test?</div>
+                <div className="text-xs text-slate-400">Your progress will be lost.</div>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => setShowQuitModal(false)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-sm font-bold transition-colors">
+                Continue Test
+              </button>
+              <button onClick={() => navigate('/cbt', { replace: true })}
+                className="flex-1 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-600 text-sm font-bold text-white transition-colors">
+                Quit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

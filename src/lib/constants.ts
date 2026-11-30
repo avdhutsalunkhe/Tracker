@@ -59,7 +59,7 @@ export const GATE_BRANCH_PRESETS: BranchPreset[] = [
       {
         name: 'Programming & Data Structures',
         color: '#10B981',
-        sampleTopics: ['Recursion & Pointers in C', 'Arrays, Stacks & Queues', 'Binary Search Trees & AVL Trees', 'Binary Heaps & Priority Queues', 'Hashing & Graphs']
+        sampleTopics: ['Data Types, Operators & Expressions in C', 'Recursion & Pointers in C', 'Arrays, Stacks & Queues', 'Binary Search Trees & AVL Trees', 'Binary Heaps & Priority Queues', 'Hashing & Graphs']
       },
       {
         name: 'Algorithms',

@@ -33,6 +33,9 @@ import { SubjectDetailPage } from './pages/SubjectDetailPage';
 import { TimetablePage } from './pages/TimetablePage';
 import { NotesPage } from './pages/NotesPage';
 import { DocumentViewerPage } from './pages/DocumentViewerPage';
+import { CbtSetupPage } from './pages/CbtSetupPage';
+import { CbtExamPage } from './pages/CbtExamPage';
+import { CbtResultPage } from './pages/CbtResultPage';
 
 const AppContent: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
@@ -126,6 +129,9 @@ const AppContent: React.FC = () => {
             <Route path="/vault" element={<VaultPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/cbt" element={<CbtSetupPage />} />
+            <Route path="/cbt/exam" element={<CbtExamPage />} />
+            <Route path="/cbt/result" element={<CbtResultPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

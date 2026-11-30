@@ -35,7 +35,7 @@ export function parseMdQuestions(mdText: string): ParsedMdQuestion[] {
     if (!block) continue;
 
     // Must look like a question (has an Answer line or Options)
-    const hasAnswerLine = /(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*|__)?(?:Answer|Ans|Correct\s*Answer)(?:\*\*|__)?\s*[:\-]/i.test(
+    const hasAnswerLine = /(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*|__)?(?:Answer|Ans|Correct\s*Answer)\b/i.test(
       block
     );
     const hasOptionLine = /(?:^|\n)\s*(?:[-*]\s*)?(?:\*\*)?(?:\([A-Ea-e]\)|[A-Ea-e][\)\.])(?:\*\*)?\s+/m.test(
@@ -69,19 +69,34 @@ export function parseMdQuestions(mdText: string): ParsedMdQuestion[] {
           if (/^\s*(?:\*\*)?Type(?:\*\*)?\s*:/i.test(line)) continue;
         }
 
-        // Detect Answer line (supports "### Answer: ...", "**Answer:** ...", "Ans: ...")
-        const ansMatch = line.match(
-          /^\s*(?:#{1,6}\s*)?(?:[-*]\s*)?(?:\*\*|__)?(?:Answer|Ans|Correct\s*Answer)(?:\*\*|__)?\s*[:\-]\s*(.+)$/i
+        // Detect Answer line (supports "### Answer: ...", "### Answer", "**Answer:** ...", "Ans: ...")
+        const ansHeaderMatch = line.match(
+          /^\s*(?:#{1,6}\s*)?(?:[-*]\s*)?(?:\*\*|__)?(?:Answer|Ans|Correct\s*Answer)(?:\*\*|__)?(?:\s*[:\-]\s*(.*))?$/i
         );
-        if (ansMatch) {
-          correctAnswer = ansMatch[1].replace(/[*_`]/g, '').trim();
+        if (ansHeaderMatch) {
+          const inlineAns = (ansHeaderMatch[1] || '').replace(/[*_`]/g, '').trim();
+          if (inlineAns) {
+            correctAnswer = inlineAns;
+          } else {
+            // Answer is on the following line(s), e.g. **(D) `4`** or **`1`**
+            for (let j = i + 1; j < lines.length; j++) {
+              const nextTrim = lines[j].trim();
+              if (nextTrim) {
+                if (!/^#{1,6}\s*(?:Explanation|Solution|Sol)\b/i.test(nextTrim)) {
+                  correctAnswer = nextTrim.replace(/[*_`]/g, '').trim();
+                  i = j; // advance line pointer
+                }
+                break;
+              }
+            }
+          }
           inExplanation = true;
           continue;
         }
 
         // Detect Explanation / Solution header
         const expMatch = line.match(
-          /^\s*(?:#{1,6}\s*)?(?:[-*]\s*)?(?:\*\*|__)?(?:Explanation|Solution|Sol)(?:\*\*|__)?\s*[:\-]\s*(.*)$/i
+          /^\s*(?:#{1,6}\s*)?(?:[-*]\s*)?(?:\*\*|__)?(?:Explanation|Solution|Sol)(?:\*\*|__)?(?:\s*[:\-]\s*(.*))?$/i
         );
         if (expMatch) {
           inExplanation = true;

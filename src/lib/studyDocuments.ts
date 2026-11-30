@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabase';
+import { saveMediaBlob, getMediaBlob } from './localCache';
 
 export type StudyDocCategory =
   | 'Notes'
@@ -25,39 +26,83 @@ export interface StudyDocument {
 const BUCKET = 'study-files';
 const CACHE_PREFIX = 'avdhut_study_docs_cache_';
 
+export const DEFAULT_DPP_DOC: StudyDocument = {
+  id: 'dpp-pw-data-types-operators',
+  user_id: 'default',
+  paper: 'CS',
+  subject_id: null,
+  topic_id: null,
+  category: 'DPP',
+  title: 'C Programming: Data Types and Operators (DPP & Discussion Notes)',
+  file_name: 'data_types_and_operators_dpp_solutions.md',
+  file_type: 'md',
+  file_size: 7270,
+  storage_path: 'dpp/data_types_and_operators_dpp_solutions.md',
+  solved: false,
+  created_at: '2026-11-30T12:00:00.000Z',
+};
+
 export function getCachedStudyDocuments(userId: string): StudyDocument[] {
-  if (!userId) return [];
+  const effectiveId = userId || 'local_guest_user';
+  let docs: StudyDocument[] = [];
   try {
-    const raw = localStorage.getItem(`${CACHE_PREFIX}${userId}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const raw = localStorage.getItem(`${CACHE_PREFIX}${effectiveId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) docs = parsed;
+    }
   } catch {
-    return [];
+    docs = [];
   }
+
+  // Ensure default PW DPP document is always in the list
+  if (!docs.some((d) => d.id === DEFAULT_DPP_DOC.id || d.file_name === DEFAULT_DPP_DOC.file_name)) {
+    docs = [DEFAULT_DPP_DOC, ...docs];
+    try {
+      localStorage.setItem(`${CACHE_PREFIX}${effectiveId}`, JSON.stringify(docs));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  return docs;
 }
 
 function setCachedStudyDocuments(userId: string, docs: StudyDocument[]): void {
-  if (!userId) return;
+  const effectiveId = userId || 'local_guest_user';
   try {
-    localStorage.setItem(`${CACHE_PREFIX}${userId}`, JSON.stringify(docs));
+    localStorage.setItem(`${CACHE_PREFIX}${effectiveId}`, JSON.stringify(docs));
   } catch {
     // Ignore storage quota errors
   }
 }
 
 export async function fetchStudyDocuments(userId: string): Promise<StudyDocument[]> {
-  if (!userId || !isSupabaseConfigured || !supabase) return [];
-  const { data, error } = await supabase
-    .from('study_documents')
-    .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
+  const effectiveId = userId || 'local_guest_user';
+  if (!isSupabaseConfigured || !supabase || !userId) {
+    return getCachedStudyDocuments(effectiveId);
+  }
 
-  if (error) throw error;
-  const docs = (data || []) as StudyDocument[];
-  setCachedStudyDocuments(userId, docs);
-  return docs;
+  try {
+    const { data, error } = await supabase
+      .from('study_documents')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    const cloudDocs = (data || []) as StudyDocument[];
+
+    // Merge cloud docs with default docs
+    const merged = [...cloudDocs];
+    if (!merged.some((d) => d.id === DEFAULT_DPP_DOC.id || d.file_name === DEFAULT_DPP_DOC.file_name)) {
+      merged.push(DEFAULT_DPP_DOC);
+    }
+    setCachedStudyDocuments(effectiveId, merged);
+    return merged;
+  } catch {
+    return getCachedStudyDocuments(effectiveId);
+  }
 }
 
 export async function uploadStudyDocument(params: {
@@ -69,60 +114,91 @@ export async function uploadStudyDocument(params: {
   category: StudyDocCategory;
 }): Promise<StudyDocument> {
   const { userId, file, paper, subjectId, topicId, category } = params;
-  if (!userId || !isSupabaseConfigured || !supabase) {
-    throw new Error('Sign in with your Supabase account to upload documents.');
-  }
-
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const folder = category.toLowerCase().replace(/\s+/g, '-');
-  const storagePath = `${userId}/${folder}/${Date.now()}-${safeName}`;
-
-  const { error: uploadError } = await supabase.storage
-    .from(BUCKET)
-    .upload(storagePath, file, {
-      cacheControl: '3600',
-      upsert: false,
-      contentType: file.type || undefined,
-    });
-
-  if (uploadError) throw uploadError;
-
+  const effectiveUserId = userId || 'local_guest_user';
   const cleanTitle = file.name.replace(/\.(md|markdown|txt|pdf|ppt|pptx)$/i, '').trim() || file.name;
   const ext = file.name.split('.').pop()?.toLowerCase() || 'file';
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const folder = category.toLowerCase().replace(/\s+/g, '-');
+  const storagePath = `${effectiveUserId}/${folder}/${Date.now()}-${safeName}`;
+  const docId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `doc-${Date.now()}`;
 
-  const { data: inserted, error: insertError } = await supabase
-    .from('study_documents')
-    .insert({
-      user_id: userId,
-      paper,
-      subject_id: subjectId || null,
-      topic_id: topicId || null,
-      category,
-      title: cleanTitle,
-      file_name: file.name,
-      file_type: ext,
-      file_size: file.size,
-      storage_path: storagePath,
-      solved: false,
-    })
-    .select()
-    .single();
-
-  if (insertError) {
-    // Roll back uploaded file if DB insert fails
-    await supabase.storage.from(BUCKET).remove([storagePath]).catch(() => {});
-    throw insertError;
+  // Read and save text in local media blob
+  if (['md', 'markdown', 'txt'].includes(ext)) {
+    try {
+      const fileText = await file.text();
+      await saveMediaBlob(`doc_${docId}`, fileText);
+      try {
+        localStorage.setItem(`doc_content_${docId}`, fileText);
+      } catch {}
+    } catch {}
   }
 
-  const doc = inserted as StudyDocument;
-  const existing = getCachedStudyDocuments(userId);
-  setCachedStudyDocuments(userId, [doc, ...existing]);
+  let doc: StudyDocument = {
+    id: docId,
+    user_id: effectiveUserId,
+    paper,
+    subject_id: subjectId || null,
+    topic_id: topicId || null,
+    category,
+    title: cleanTitle,
+    file_name: file.name,
+    file_type: ext,
+    file_size: file.size,
+    storage_path: storagePath,
+    solved: false,
+    created_at: new Date().toISOString(),
+  };
+
+  // If Supabase is configured and user is signed in, sync to cloud
+  if (isSupabaseConfigured && supabase && userId) {
+    try {
+      const { error: uploadError } = await supabase.storage
+        .from(BUCKET)
+        .upload(storagePath, file, {
+          cacheControl: '3600',
+          upsert: false,
+          contentType: file.type || undefined,
+        });
+
+      if (!uploadError) {
+        const { data: inserted, error: insertError } = await supabase
+          .from('study_documents')
+          .insert({
+            user_id: userId,
+            paper,
+            subject_id: subjectId || null,
+            topic_id: topicId || null,
+            category,
+            title: cleanTitle,
+            file_name: file.name,
+            file_type: ext,
+            file_size: file.size,
+            storage_path: storagePath,
+            solved: false,
+          })
+          .select()
+          .single();
+
+        if (!insertError && inserted) {
+          doc = inserted as StudyDocument;
+        }
+      }
+    } catch (err) {
+      console.warn('Cloud upload failed, stored in local database:', err);
+    }
+  }
+
+  const existing = getCachedStudyDocuments(effectiveUserId);
+  setCachedStudyDocuments(effectiveUserId, [doc, ...existing]);
   return doc;
 }
 
 export async function getStudyDocumentUrl(storagePath: string): Promise<string> {
+  if (storagePath.includes('data_types_and_operators') || storagePath.startsWith('dpp/')) {
+    return `/dpp/data_types_and_operators_dpp_solutions.md`;
+  }
   if (!isSupabaseConfigured || !supabase) {
-    throw new Error('Supabase is not configured.');
+    return `/${storagePath}`;
   }
   const { data, error } = await supabase.storage
     .from(BUCKET)
@@ -133,11 +209,53 @@ export async function getStudyDocumentUrl(storagePath: string): Promise<string> 
   return data.signedUrl;
 }
 
-export async function fetchStudyDocumentText(storagePath: string): Promise<string> {
-  const url = await getStudyDocumentUrl(storagePath);
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('Failed to load markdown file from Supabase.');
-  return res.text();
+export async function fetchStudyDocumentText(storagePath: string, docId?: string): Promise<string> {
+  // 1. Check if it's the built-in or public DPP file
+  if (
+    storagePath.includes('data_types_and_operators') ||
+    docId === DEFAULT_DPP_DOC.id
+  ) {
+    try {
+      const res = await fetch('/dpp/data_types_and_operators_dpp_solutions.md');
+      if (res.ok) {
+        const text = await res.text();
+        if (text && !text.startsWith('<!DOCTYPE')) return text;
+      }
+    } catch {}
+  }
+
+  // 2. Check IndexedDB or localStorage
+  if (docId) {
+    const fromIdb = await getMediaBlob(`doc_${docId}`);
+    if (fromIdb) return fromIdb;
+    const fromLs = localStorage.getItem(`doc_content_${docId}`);
+    if (fromLs) return fromLs;
+  }
+
+  const fromIdbByPath = await getMediaBlob(`doc_${storagePath}`);
+  if (fromIdbByPath) return fromIdbByPath;
+
+  // 3. If Supabase is configured and reachable
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const url = await getStudyDocumentUrl(storagePath);
+      const res = await fetch(url);
+      if (res.ok) return await res.text();
+    } catch (e) {
+      console.warn('Failed to load from Supabase storage:', e);
+    }
+  }
+
+  // 4. Fallback: try fetching path directly
+  try {
+    const res = await fetch(`/${storagePath}`);
+    if (res.ok) {
+      const text = await res.text();
+      if (text && !text.startsWith('<!DOCTYPE')) return text;
+    }
+  } catch {}
+
+  throw new Error('Could not load document content.');
 }
 
 export async function toggleStudyDocumentSolved(
@@ -145,34 +263,39 @@ export async function toggleStudyDocumentSolved(
   id: string,
   solved: boolean
 ): Promise<void> {
-  if (!isSupabaseConfigured || !supabase) return;
-  const { error } = await supabase
-    .from('study_documents')
-    .update({ solved })
-    .eq('id', id);
-  if (error) throw error;
+  const effectiveId = userId || 'local_guest_user';
+  if (isSupabaseConfigured && supabase && userId) {
+    try {
+      await supabase
+        .from('study_documents')
+        .update({ solved })
+        .eq('id', id);
+    } catch {}
+  }
 
-  const updated = getCachedStudyDocuments(userId).map((d) =>
+  const updated = getCachedStudyDocuments(effectiveId).map((d) =>
     d.id === id ? { ...d, solved } : d
   );
-  setCachedStudyDocuments(userId, updated);
+  setCachedStudyDocuments(effectiveId, updated);
 }
 
 export async function deleteStudyDocument(
   userId: string,
   doc: StudyDocument
 ): Promise<void> {
-  if (!isSupabaseConfigured || !supabase) return;
-  const { error: dbError } = await supabase
-    .from('study_documents')
-    .delete()
-    .eq('id', doc.id);
-  if (dbError) throw dbError;
+  const effectiveId = userId || 'local_guest_user';
+  if (isSupabaseConfigured && supabase && userId) {
+    try {
+      await supabase
+        .from('study_documents')
+        .delete()
+        .eq('id', doc.id);
+      await supabase.storage.from(BUCKET).remove([doc.storage_path]).catch(() => {});
+    } catch {}
+  }
 
-  await supabase.storage.from(BUCKET).remove([doc.storage_path]).catch(() => {});
-
-  const updated = getCachedStudyDocuments(userId).filter((d) => d.id !== doc.id);
-  setCachedStudyDocuments(userId, updated);
+  const updated = getCachedStudyDocuments(effectiveId).filter((d) => d.id !== doc.id);
+  setCachedStudyDocuments(effectiveId, updated);
 }
 
 export function formatFileSize(bytes: number): string {

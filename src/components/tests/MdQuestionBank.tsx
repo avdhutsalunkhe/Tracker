@@ -30,6 +30,7 @@ import {
   Layers,
   ExternalLink,
   Loader2,
+  MonitorPlay,
 } from 'lucide-react';
 
 export type QuestionBankCategory = Extract<
@@ -49,7 +50,7 @@ export const MdQuestionBank: React.FC = () => {
   const { subjects, topics } = useData();
   const { showToast } = useToast();
 
-  const userId = user?.id || '';
+  const userId = user?.id || 'local_guest_user';
   const [docs, setDocs] = useState<StudyDocument[]>(() =>
     getCachedStudyDocuments(userId)
   );
@@ -203,7 +204,7 @@ export const MdQuestionBank: React.FC = () => {
     if (!mdContentMap[doc.id]) {
       setLoadingMdId(doc.id);
       try {
-        const text = await fetchStudyDocumentText(doc.storage_path);
+        const text = await fetchStudyDocumentText(doc.storage_path, doc.id);
         setMdContentMap((prev) => ({ ...prev, [doc.id]: text }));
       } catch (err: unknown) {
         showToast({
@@ -499,19 +500,50 @@ Answer: 7`}
 
                       return (
                         <div className="space-y-3">
-                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
                             <span className="text-xs font-bold text-slate-700 dark:text-slate-200 tabular-nums">
                               Interactive Quiz ({parsedQuestions.length} Question{parsedQuestions.length === 1 ? '' : 's'})
                             </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRawViewMap((prev) => ({ ...prev, [doc.id]: !isRaw }))
-                              }
-                              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                            >
-                              {isRaw ? 'Solve Interactive Quiz' : 'View Raw .md'}
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const cbtQs = parsedQuestions.map((q) => ({
+                                    id: q.id,
+                                    number: q.number,
+                                    type: q.type,
+                                    marks: (q.type === 'NAT' || q.prompt.includes('2 Mark') ? 2 : 1) as 1 | 2,
+                                    subject: 'C Programming',
+                                    prompt: q.prompt,
+                                    options: q.options,
+                                    correctAnswer: q.correctAnswer,
+                                    explanation: q.explanation,
+                                  }));
+                                  navigate('/cbt/exam', {
+                                    state: {
+                                      session: {
+                                        testTitle: doc.title,
+                                        questions: cbtQs,
+                                        totalMinutes: Math.max(15, parsedQuestions.length * 3),
+                                      },
+                                    },
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs transition-colors"
+                              >
+                           <MonitorPlay className="w-3.5 h-3.     5" />
+                                <span>TEST</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRawViewMap((prev) => ({ ...prev, [doc.id]: !isRaw }))
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                              >
+                                {isRaw ? 'Solve Interactive Quiz' : 'View Raw .md'}
+                              </button>
+                            </div>
                           </div>
 
                           {isRaw ? (
