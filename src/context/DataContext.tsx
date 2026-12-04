@@ -33,6 +33,7 @@ import { getSnapshot, saveSnapshot, clearUserQueue } from '../lib/localCache';
 import { SyncStatus, flushSyncQueue, mergeGuestSnapshotIfPresent } from '../lib/syncEngine';
 import { autoAllocateStudySlots, SAMPLE_ROUTINE_BLOCKS } from '../utils/scheduleAllocator';
 import { checkDueLocalNotifications } from '../lib/pushNotifications';
+import { maybeSendAutoDailyEmail } from '../lib/emailNotifications';
 import { SPACED_REPETITION_INTERVALS, GATE_BRANCH_PRESETS } from '../lib/constants';
 import { sound } from '../lib/sound';
 import { format, addDays, parseISO, differenceInCalendarDays, subDays } from 'date-fns';
@@ -1509,6 +1510,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const id = setInterval(check, 60000);
     return () => clearInterval(id);
   }, [data.allottedSlots, data.settings?.pre_alert_mins, data.settings?.evening_reminder_time]);
+
+  // Auto daily SMTP email digest (fires at most once per day when enabled in Settings)
+  useEffect(() => {
+    if (loading || !user?.email) return;
+    maybeSendAutoDailyEmail({
+      topics: data.topics,
+      subjects: data.subjects,
+      tasks: data.tasks,
+      mistakes: data.mistakes,
+      flashcards: data.flashcards,
+      defaultEmail: user.email,
+    }).catch(() => {});
+  }, [loading, user?.email, data.topics, data.subjects, data.tasks, data.mistakes, data.flashcards]);
 
   // =========================================================================
   // ACTIONS: TIMETABLE & AUTO STUDY ALLOCATOR

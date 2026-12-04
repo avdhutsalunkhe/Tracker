@@ -9,6 +9,13 @@ import {
   subscribeToWebPush,
   showLocalSwNotification,
 } from '../lib/pushNotifications';
+import {
+  EmailNotificationPrefs,
+  loadEmailPrefs,
+  saveEmailPrefs,
+  sendSmtpEmail,
+  buildStudyDigestEmail,
+} from '../lib/emailNotifications';
 import { StorageData } from '../lib/storage';
 import {
   Settings,
@@ -22,6 +29,8 @@ import {
   ArrowDown,
   Bell,
   Smartphone,
+  Mail,
+  Send,
 } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
@@ -29,6 +38,11 @@ export const SettingsPage: React.FC = () => {
     settings,
     updateSettings,
     habits,
+    topics,
+    subjects,
+    tasks,
+    mistakes,
+    flashcards,
     reorderHabits,
     deleteHabit,
     exportData,
@@ -53,6 +67,11 @@ export const SettingsPage: React.FC = () => {
   const [secondaryDate, setSecondaryDate] = useState(settings?.secondary_exam_date || '');
   const [preAlertMins, setPreAlertMins] = useState(settings?.pre_alert_mins ?? 5);
   const [eveningReminder, setEveningReminder] = useState(settings?.evening_reminder_time || '20:30');
+  const [emailPrefs, setEmailPrefs] = useState<EmailNotificationPrefs>(() =>
+    loadEmailPrefs(user?.email || '')
+  );
+  const [showCustomSmtp, setShowCustomSmtp] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [notifPerm, setNotifPerm] = useState<string>(
@@ -374,6 +393,226 @@ export const SettingsPage: React.FC = () => {
             className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             Send Test Notification
+          </button>
+        </div>
+      </div>
+
+      {/* 2b. SMTP Email Notifications Card */}
+      <div className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-5 sm:p-6 shadow-sm space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Mail className="w-4 h-4 text-indigo-500" />
+              SMTP Email Notifications (Revisions & Daily Digest)
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Receive email alerts for due/overdue 6-stage revisions, pending tasks, mistakes & formulas.
+            </p>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer shrink-0">
+            <input
+              type="checkbox"
+              checked={emailPrefs.enabled}
+              onChange={(e) => {
+                const next = { ...emailPrefs, enabled: e.target.checked };
+                setEmailPrefs(next);
+                saveEmailPrefs(next);
+              }}
+              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            Auto Daily Email
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Recipient Email
+            </label>
+            <input
+              type="email"
+              value={emailPrefs.recipientEmail}
+              onChange={(e) => {
+                const next = { ...emailPrefs, recipientEmail: e.target.value };
+                setEmailPrefs(next);
+                saveEmailPrefs(next);
+              }}
+              placeholder="you@gmail.com"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-5 text-xs text-slate-700 dark:text-slate-300">
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={emailPrefs.includeRevisions}
+                onChange={(e) => {
+                  const next = { ...emailPrefs, includeRevisions: e.target.checked };
+                  setEmailPrefs(next);
+                  saveEmailPrefs(next);
+                }}
+              />
+              Revisions
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={emailPrefs.includeTasks}
+                onChange={(e) => {
+                  const next = { ...emailPrefs, includeTasks: e.target.checked };
+                  setEmailPrefs(next);
+                  saveEmailPrefs(next);
+                }}
+              />
+              Pending Tasks
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={emailPrefs.includeMistakesAndFormulas}
+                onChange={(e) => {
+                  const next = { ...emailPrefs, includeMistakesAndFormulas: e.target.checked };
+                  setEmailPrefs(next);
+                  saveEmailPrefs(next);
+                }}
+              />
+              Mistakes & Formulas
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowCustomSmtp((v) => !v)}
+            className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+          >
+            {showCustomSmtp ? 'Hide Custom SMTP Settings' : 'Configure Custom SMTP (Optional — or use Vercel SMTP_* env vars)'}
+          </button>
+
+          {showCustomSmtp && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <input
+                type="text"
+                placeholder="SMTP Host (e.g. smtp.gmail.com)"
+                value={emailPrefs.smtpHost || ''}
+                onChange={(e) => {
+                  const next = { ...emailPrefs, smtpHost: e.target.value };
+                  setEmailPrefs(next);
+                  saveEmailPrefs(next);
+                }}
+                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+              />
+              <input
+                type="number"
+                placeholder="Port (465 or 587)"
+                value={emailPrefs.smtpPort || 465}
+                onChange={(e) => {
+                  const next = { ...emailPrefs, smtpPort: Number(e.target.value) };
+                  setEmailPrefs(next);
+                  saveEmailPrefs(next);
+                }}
+                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+              />
+              <input
+                type="text"
+                placeholder="SMTP User / Email"
+                value={emailPrefs.smtpUser || ''}
+                onChange={(e) => {
+                  const next = { ...emailPrefs, smtpUser: e.target.value };
+                  setEmailPrefs(next);
+                  saveEmailPrefs(next);
+                }}
+                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+              />
+              <input
+                type="password"
+                placeholder="SMTP App Password"
+                value={emailPrefs.smtpPass || ''}
+                onChange={(e) => {
+                  const next = { ...emailPrefs, smtpPass: e.target.value };
+                  setEmailPrefs(next);
+                  saveEmailPrefs(next);
+                }}
+                className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 flex-wrap">
+          <button
+            type="button"
+            disabled={sendingEmail || !emailPrefs.recipientEmail.trim()}
+            onClick={async () => {
+              setSendingEmail(true);
+              const digest = buildStudyDigestEmail({
+                topics,
+                subjects,
+                tasks,
+                mistakes,
+                flashcards,
+                prefs: emailPrefs,
+              });
+              const res = await sendSmtpEmail({
+                to: emailPrefs.recipientEmail.trim(),
+                subject: digest.subject,
+                html: digest.html,
+                text: digest.text,
+                prefs: emailPrefs,
+              });
+              setSendingEmail(false);
+              if (res.ok) {
+                showToast({
+                  type: 'success',
+                  title: 'Digest Email Sent',
+                  message: `Sent study & revision summary to ${emailPrefs.recipientEmail}.`,
+                });
+              } else {
+                showToast({
+                  type: 'error',
+                  title: 'Email Failed',
+                  message: res.error || 'Could not send SMTP email.',
+                });
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold disabled:opacity-50"
+          >
+            <Send className="w-3.5 h-3.5" />
+            {sendingEmail ? 'Sending...' : 'Send Digest Now'}
+          </button>
+
+          <button
+            type="button"
+            disabled={sendingEmail || !emailPrefs.recipientEmail.trim()}
+            onClick={async () => {
+              setSendingEmail(true);
+              const res = await sendSmtpEmail({
+                to: emailPrefs.recipientEmail.trim(),
+                subject: 'GATE Tracker — SMTP Test Email',
+                html: '<p>Your <strong>GATE Study Tracker</strong> SMTP email notifications are configured and working!</p>',
+                text: 'Your GATE Study Tracker SMTP email notifications are configured and working!',
+                prefs: emailPrefs,
+              });
+              setSendingEmail(false);
+              if (res.ok) {
+                showToast({
+                  type: 'success',
+                  title: 'Test Email Sent',
+                  message: `Delivered test email to ${emailPrefs.recipientEmail}.`,
+                });
+              } else {
+                showToast({
+                  type: 'error',
+                  title: 'Test Email Failed',
+                  message: res.error || 'Could not send test email.',
+                });
+              }
+            }}
+            className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+          >
+            Send Test Email
           </button>
         </div>
       </div>
