@@ -336,3 +336,132 @@ export const GATE_SYLLABUS_PAPERS: GatePaperSyllabus[] = [
     ],
   },
 ];
+
+export interface SubjectWeightageInfo {
+  marksRange: string;
+  priority: 'High' | 'Medium' | 'Core';
+  note: string;
+}
+
+const WEIGHTAGE_RULES: Array<{ keywords: string[]; paper?: 'DA' | 'CS'; info: SubjectWeightageInfo }> = [
+  {
+    keywords: ['general aptitude', 'verbal aptitude', 'aptitude'],
+    info: { marksRange: '15 Marks', priority: 'High', note: 'Fixed 15% section across all GATE papers (10 Qs).' },
+  },
+  {
+    keywords: ['engineering mathematics', 'discrete mathematics'],
+    paper: 'CS',
+    info: { marksRange: '13–15 Marks', priority: 'High', note: 'Discrete Math (~7–9M) + Linear Algebra, Calculus & Probability.' },
+  },
+  {
+    keywords: ['probability', 'statistics'],
+    paper: 'DA',
+    info: { marksRange: '15–18 Marks', priority: 'High', note: 'Core GATE DA pillar — distributions, Bayes, hypothesis testing.' },
+  },
+  {
+    keywords: ['machine learning'],
+    info: { marksRange: '13–16 Marks', priority: 'High', note: 'Highest technical weightage in GATE DA (supervised + unsupervised).' },
+  },
+  {
+    keywords: ['linear algebra'],
+    paper: 'DA',
+    info: { marksRange: '8–10 Marks', priority: 'High', note: 'Eigenvalues, SVD, projections & matrix decompositions.' },
+  },
+  {
+    keywords: ['calculus', 'optimization'],
+    info: { marksRange: '7–9 Marks', priority: 'Medium', note: 'Maxima/minima, gradients, Taylor series & limits.' },
+  },
+  {
+    keywords: ['artificial intelligence', 'ai'],
+    info: { marksRange: '9–12 Marks', priority: 'High', note: 'Search algorithms, logic & Bayesian inference.' },
+  },
+  {
+    keywords: ['algorithm'],
+    info: { marksRange: '8–10 Marks', priority: 'High', note: 'Asymptotics, DP, Greedy, Graph traversals & shortest paths.' },
+  },
+  {
+    keywords: ['c programming', 'data structure', 'programming', 'python'],
+    info: { marksRange: '10–13 Marks', priority: 'High', note: 'Recursion, pointers, arrays, trees, hashing & complexity.' },
+  },
+  {
+    keywords: ['operating system'],
+    info: { marksRange: '8–10 Marks', priority: 'High', note: 'CPU scheduling, synchronization, deadlocks & virtual memory.' },
+  },
+  {
+    keywords: ['database', 'dbms', 'warehousing'],
+    info: { marksRange: '7–9 Marks', priority: 'Core', note: 'ER model, normalization, SQL, B/B+ trees & transactions.' },
+  },
+  {
+    keywords: ['computer network'],
+    info: { marksRange: '7–9 Marks', priority: 'Core', note: 'IPv4/CIDR, TCP/UDP, routing, MAC & application protocols.' },
+  },
+  {
+    keywords: ['computer organization', 'coa', 'basics of computer'],
+    info: { marksRange: '7–9 Marks', priority: 'Core', note: 'Pipelining, cache mapping, addressing modes & ALU.' },
+  },
+  {
+    keywords: ['theory of computation', 'toc'],
+    info: { marksRange: '7–9 Marks', priority: 'Core', note: 'DFA/NFA, CFG, PDA, Turing machines & decidability.' },
+  },
+  {
+    keywords: ['compiler'],
+    info: { marksRange: '4–6 Marks', priority: 'Medium', note: 'Parsing (LL/LR), SDT, intermediate code & liveness.' },
+  },
+  {
+    keywords: ['digital logic'],
+    info: { marksRange: '4–6 Marks', priority: 'Medium', note: 'Boolean algebra, K-maps, combinational & sequential circuits.' },
+  },
+];
+
+export function getSubjectWeightage(subjectName: string, paper: 'DA' | 'CS'): SubjectWeightageInfo {
+  const lower = subjectName.trim().toLowerCase();
+  const match =
+    WEIGHTAGE_RULES.find(
+      (r) => (!r.paper || r.paper === paper) && r.keywords.some((k) => lower.includes(k))
+    ) || WEIGHTAGE_RULES.find((r) => r.keywords.some((k) => lower.includes(k)));
+  return (
+    match?.info || {
+      marksRange: '6–10 Marks',
+      priority: 'Core',
+      note: 'Standard GATE technical subject weightage.',
+    }
+  );
+}
+
+export function findOfficialSectionsForSubject(
+  subjectName: string,
+  paper: 'DA' | 'CS'
+): SyllabusSection[] {
+  const lower = subjectName.trim().toLowerCase();
+  const paperObj = GATE_SYLLABUS_PAPERS.find((p) => p.code === paper) || GATE_SYLLABUS_PAPERS[0];
+  const allSections = paperObj.sections;
+
+  const matched = allSections.filter((sec) => {
+    const secLower = sec.title.toLowerCase();
+    if (secLower === lower || secLower.includes(lower) || lower.includes(secLower)) return true;
+    if (
+      (lower.includes('c programming') || lower.includes('python') || lower.includes('data structure')) &&
+      secLower.includes('programming')
+    ) {
+      return true;
+    }
+    if (
+      (lower.includes('discrete') || lower.includes('linear algebra') || lower.includes('calculus') || lower.includes('probability')) &&
+      secLower.includes('mathematics')
+    ) {
+      return true;
+    }
+    if ((lower.includes('database') || lower.includes('dbms') || lower.includes('warehousing')) && secLower.includes('database')) {
+      return true;
+    }
+    if ((lower === 'ai' || lower.includes('artificial intelligence')) && secLower === 'ai') {
+      return true;
+    }
+    if (lower.includes('computer organization') && secLower.includes('computer organization')) {
+      return true;
+    }
+    return false;
+  });
+
+  return matched.length > 0 ? matched : [];
+}

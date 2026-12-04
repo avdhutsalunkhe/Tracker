@@ -3,7 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
-import { GATE_SYLLABUS_PAPERS } from '../lib/syllabusData';
+import {
+  GATE_SYLLABUS_PAPERS,
+  getSubjectWeightage,
+  findOfficialSectionsForSubject,
+} from '../lib/syllabusData';
 import { getRevisionStage, REVISION_STAGES } from '../lib/constants';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { MathText } from '../components/common/MathText';
@@ -178,6 +182,7 @@ export const NotesPage: React.FC = () => {
     topics,
     flashcards,
     mistakes,
+    addTopic,
     updateTopic,
     markTopicRevised,
     toggleFlashcardReview,
@@ -195,6 +200,7 @@ export const NotesPage: React.FC = () => {
 
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'subjects' | 'chapters' | 'workspace'>('subjects');
+  const [subjectSubTab, setSubjectSubTab] = useState<'chapters' | 'syllabus'>('chapters');
   const [mobileChapterOpen, setMobileChapterOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<HubTab>('All');
   const [chapterOrderMap, setChapterOrderMap] = useState<Record<string, string[]>>(loadChapterOrderMap);
@@ -879,6 +885,8 @@ export const NotesPage: React.FC = () => {
                 .replace(/[^A-Za-z0-9]/g, '')
                 .slice(0, 2)
                 .toUpperCase() || 'SU';
+              const sPaper = getSubjectPaper(s.id, s.name);
+              const weightage = getSubjectWeightage(s.name, sPaper);
 
               return (
                 <button
@@ -887,6 +895,7 @@ export const NotesPage: React.FC = () => {
                   onClick={() => {
                     setSelectedSubjectId(s.id);
                     setSelectedTopicId(null);
+                    setSubjectSubTab('chapters');
                     setViewMode('chapters');
                   }}
                   className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-sm transition-all flex items-center justify-between gap-3 text-left group"
@@ -895,9 +904,14 @@ export const NotesPage: React.FC = () => {
                     <span className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-indigo-950/60 border border-sky-200/80 dark:border-indigo-800/70 text-sky-700 dark:text-indigo-300 font-bold text-xs flex items-center justify-center shrink-0">
                       {mono}
                     </span>
-                    <span className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
-                      {s.name}
-                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
+                        {s.name}
+                      </div>
+                      <div className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 mt-0.5 tabular-nums">
+                        {sPaper} · {weightage.marksRange}
+                      </div>
+                    </div>
                   </div>
                   <div className="flex items-center gap-2.5 shrink-0">
                     <div className="w-14 text-right">
@@ -919,14 +933,170 @@ export const NotesPage: React.FC = () => {
           )}
         </div>
       ) : viewMode === 'chapters' ? (
-        /* LEVEL 2: Chapters Grid (Drag & Drop Reorderable) */
-        <div className="space-y-2.5">
-          {filteredTopics.length > 1 && (
-            <p className="text-[11px] text-slate-400 dark:text-slate-500">
-              Drag any chapter card (or use arrows) to change its order.
-            </p>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        /* LEVEL 2: Subject View with Chapters | Official Syllabus & Weightage Tabs */
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs overflow-hidden">
+          <div className="border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center gap-6 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setSubjectSubTab('chapters')}
+              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
+                subjectSubTab === 'chapters'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              Chapters ({filteredTopics.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubjectSubTab('syllabus')}
+              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
+                subjectSubTab === 'syllabus'
+                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              Official Syllabus &amp; Weightage
+            </button>
+          </div>
+
+          <div className="p-4 sm:p-6">
+            {subjectSubTab === 'syllabus' ? (
+              /* Official GATE Syllabus & Weightage for Selected Subject */
+              (() => {
+                const subj = subjectMap.get(selectedSubjectId);
+                const sName = subj?.name || 'Subject';
+                const sPaper = subj ? getSubjectPaper(subj.id, subj.name) : 'CS';
+                const weightage = getSubjectWeightage(sName, sPaper);
+                const officialSections = findOfficialSectionsForSubject(sName, sPaper);
+                const existingNames = new Set(
+                  filteredTopics.map((t) => t.topic_name.trim().toLowerCase())
+                );
+
+                return (
+                  <div className="space-y-5">
+                    {/* GATE Weightage Card */}
+                    <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                            GATE {sPaper} Weightage
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
+                            {weightage.priority} Priority
+                          </span>
+                        </div>
+                        <div className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                          {weightage.marksRange} <span className="text-xs font-normal text-slate-500">out of 100 Marks</span>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          {weightage.note}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Official GATE Syllabus Sections */}
+                    {officialSections.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-slate-400">
+                        No exact official GATE section matched "{sName}". You can still view all sections in Study Hub Syllabus.
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                            Official GATE {sPaper} Syllabus
+                          </h3>
+                          <span className="text-[11px] text-slate-400">
+                            Click + Add to study any topic in Chapters
+                          </span>
+                        </div>
+
+                        {officialSections.map((sec) => (
+                          <div
+                            key={`${sPaper}-${sec.sectionNumber}-${sec.title}`}
+                            className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-3"
+                          >
+                            <div className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: sec.color }}
+                              />
+                              Section {sec.sectionNumber}: {sec.title}
+                            </div>
+
+                            <div className="space-y-3">
+                              {sec.groups.map((g, gi) => (
+                                <div key={gi} className="space-y-1.5">
+                                  {g.label && (
+                                    <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                                      {g.label}
+                                    </div>
+                                  )}
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                    {g.items.map((item) => {
+                                      const isTracked = existingNames.has(item.trim().toLowerCase());
+                                      return (
+                                        <div
+                                          key={item}
+                                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 text-xs"
+                                        >
+                                          <span className="text-slate-700 dark:text-slate-200 leading-snug">
+                                            {item}
+                                          </span>
+                                          {isTracked ? (
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
+                                              <Check className="w-3 h-3" /> In Chapters
+                                            </span>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              onClick={async () => {
+                                                if (!subj) return;
+                                                await addTopic({
+                                                  subject_id: subj.id,
+                                                  topic_name: item,
+                                                  subtopic: null,
+                                                  status: 'Not Started',
+                                                  confidence: 3,
+                                                  pyqs_solved: 0,
+                                                  study_hours: 0,
+                                                  covered_date: null,
+                                                  notes: null,
+                                                });
+                                                showToast({
+                                                  type: 'success',
+                                                  title: 'Chapter Added',
+                                                  message: `Added "${item}" to ${subj.name} Chapters.`,
+                                                });
+                                              }}
+                                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold shrink-0"
+                                            >
+                                              <Plus className="w-3 h-3" /> Add
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              /* Chapters Grid (Drag & Drop Reorderable) */
+              <div className="space-y-2.5">
+                {filteredTopics.length > 1 && (
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                    Drag any chapter card (or use arrows) to change its order.
+                  </p>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {filteredTopics.length === 0 ? (
               <div className="col-span-full py-16 text-center text-xs text-slate-400 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
                 No chapters in this subject yet.
@@ -1057,6 +1227,9 @@ export const NotesPage: React.FC = () => {
                   </div>
                 );
               })
+            )}
+          </div>
+        </div>
             )}
           </div>
         </div>
