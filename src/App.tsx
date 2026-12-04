@@ -36,6 +36,7 @@ import { DocumentViewerPage } from './pages/DocumentViewerPage';
 import { CbtSetupPage } from './pages/CbtSetupPage';
 import { CbtExamPage } from './pages/CbtExamPage';
 import { CbtResultPage } from './pages/CbtResultPage';
+import { BookReaderPage } from './pages/BookReaderPage';
 
 const AppContent: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
@@ -43,6 +44,7 @@ const AppContent: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const isCbtExam = location.pathname === '/cbt/exam';
+  const isBookReader = location.pathname === '/reader';
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -111,6 +113,17 @@ const AppContent: React.FC = () => {
     );
   }
 
+  if (isBookReader) {
+    return (
+      <div className="fixed inset-0 z-50 overflow-hidden">
+        <Routes>
+          <Route path="/reader" element={<BookReaderPage />} />
+        </Routes>
+        <ToastContainer />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-lightBg dark:bg-darkBg text-slate-900 dark:text-slate-100 transition-colors">
       {/* Persistent App Header */}
@@ -145,6 +158,7 @@ const AppContent: React.FC = () => {
             <Route path="/cbt" element={<CbtSetupPage />} />
             <Route path="/cbt/exam" element={<CbtExamPage />} />
             <Route path="/cbt/result" element={<CbtResultPage />} />
+            <Route path="/reader" element={<BookReaderPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
