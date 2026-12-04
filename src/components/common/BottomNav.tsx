@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { CheckSquare, CalendarDays, BookOpen, Timer, MoreHorizontal } from 'lucide-react';
+import { CheckSquare, FileText, MonitorPlay, Timer, MoreHorizontal } from 'lucide-react';
 import { useTimer } from '../../context/TimerContext';
 
 interface BottomNavProps {
@@ -13,8 +13,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onOpenMore, isMoreOpen }) 
 
   const mainTabs = [
     { to: '/', label: 'Today', icon: CheckSquare },
-    { to: '/calendar', label: 'Calendar', icon: CalendarDays },
-    { to: '/gate', label: 'GATE', icon: BookOpen },
+    { to: '/notes', label: 'Study Hub', icon: FileText },
+    { to: '/cbt', label: 'CBT', icon: MonitorPlay },
     { to: '/timer', label: 'Timer', icon: Timer, hasBadge: isRunning },
   ];
 

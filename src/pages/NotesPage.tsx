@@ -65,11 +65,26 @@ import {
   Bookmark,
   AlertTriangle,
   ChevronRight,
+  ChevronDown,
   ArrowLeft,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
+  Target,
 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 
 const SUBJECT_PAPER_MAP_KEY = 'avdhut_subject_paper_map_v1';
+const CHAPTER_ORDER_KEY = 'avdhut_chapter_order_v1';
+
+function loadChapterOrderMap(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(CHAPTER_ORDER_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
 
 type HubTab =
   | 'All'
@@ -82,16 +97,16 @@ type HubTab =
   | 'Syllabus'
   | 'Revisions';
 
-const HUB_TABS: { id: HubTab; label: string }[] = [
-  { id: 'All', label: 'All' },
-  { id: 'Notes', label: 'Notes' },
-  { id: 'Tests', label: 'Tests' },
-  { id: 'DPPs', label: 'DPPs' },
-  { id: 'Practice', label: 'Practice' },
-  { id: 'Formulas', label: 'Formulas' },
-  { id: 'Mistakes', label: 'Mistakes' },
-  { id: 'Syllabus', label: 'Syllabus' },
-  { id: 'Revisions', label: 'Revisions' },
+const HUB_TABS: { id: HubTab; label: string; Icon: React.FC<{ className?: string }> }[] = [
+  { id: 'All', label: 'All', Icon: Layers },
+  { id: 'Notes', label: 'Notes', Icon: FileText },
+  { id: 'Tests', label: 'Tests', Icon: Award },
+  { id: 'DPPs', label: 'DPPs', Icon: ClipboardList },
+  { id: 'Practice', label: 'Practice', Icon: Target },
+  { id: 'Formulas', label: 'Formulas', Icon: Bookmark },
+  { id: 'Mistakes', label: 'Mistakes', Icon: AlertTriangle },
+  { id: 'Syllabus', label: 'Syllabus', Icon: BookOpen },
+  { id: 'Revisions', label: 'Revisions', Icon: RotateCcw },
 ];
 
 const CATEGORY_META: Record<
@@ -180,7 +195,11 @@ export const NotesPage: React.FC = () => {
 
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'subjects' | 'chapters' | 'workspace'>('subjects');
+  const [mobileChapterOpen, setMobileChapterOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<HubTab>('All');
+  const [chapterOrderMap, setChapterOrderMap] = useState<Record<string, string[]>>(loadChapterOrderMap);
+  const [draggedTopicId, setDraggedTopicId] = useState<string | null>(null);
+  const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);
 
   // Documents
   const [cloudDocs, setCloudDocs] = useState<StudyDocument[]>(() =>
@@ -242,7 +261,7 @@ export const NotesPage: React.FC = () => {
 
   const filteredTopics = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return topics.filter((t) => {
+    const list = topics.filter((t) => {
       const subj = subjectMap.get(t.subject_id);
       if (!subj) return false;
       const paper = getSubjectPaper(subj.id, subj.name);
@@ -258,7 +277,44 @@ export const NotesPage: React.FC = () => {
       }
       return true;
     });
-  }, [topics, subjectMap, paperFilter, selectedSubjectId, searchQuery, subjectPaperMap]);
+    const orderForSubject =
+      selectedSubjectId !== 'ALL' ? chapterOrderMap[selectedSubjectId] : undefined;
+    if (!orderForSubject || orderForSubject.length === 0) return list;
+    const rank = new Map(orderForSubject.map((id, idx) => [id, idx]));
+    return [...list].sort((a, b) => {
+      const ra = rank.has(a.id) ? rank.get(a.id)! : Number.MAX_SAFE_INTEGER;
+      const rb = rank.has(b.id) ? rank.get(b.id)! : Number.MAX_SAFE_INTEGER;
+      return ra - rb;
+    });
+  }, [topics, subjectMap, paperFilter, selectedSubjectId, searchQuery, subjectPaperMap, chapterOrderMap]);
+
+  const reorderChapters = (sourceId: string, targetId: string) => {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    const subjectId = selectedSubjectId !== 'ALL' ? selectedSubjectId : activeTopic?.subject_id;
+    if (!subjectId) return;
+    const currentIds = filteredTopics.map((t) => t.id);
+    const fromIdx = currentIds.indexOf(sourceId);
+    const toIdx = currentIds.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const nextIds = [...currentIds];
+    const [moved] = nextIds.splice(fromIdx, 1);
+    nextIds.splice(toIdx, 0, moved);
+    const nextMap = { ...chapterOrderMap, [subjectId]: nextIds };
+    setChapterOrderMap(nextMap);
+    try {
+      localStorage.setItem(CHAPTER_ORDER_KEY, JSON.stringify(nextMap));
+    } catch {
+      // ignore
+    }
+  };
+
+  const moveChapterByOffset = (topicId: string, delta: -1 | 1) => {
+    const currentIds = filteredTopics.map((t) => t.id);
+    const idx = currentIds.indexOf(topicId);
+    const targetIdx = idx + delta;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= currentIds.length) return;
+    reorderChapters(topicId, currentIds[targetIdx]);
+  };
 
   const activeTopic = useMemo(() => {
     if (selectedTopicId) {
@@ -642,7 +698,7 @@ export const NotesPage: React.FC = () => {
   const todayStr = format(new Date(), 'yyyy-MM-dd');
 
   return (
-    <div className="space-y-4 animate-in fade-in duration-200">
+    <div className="space-y-4 pb-20 md:pb-6 animate-in fade-in duration-200">
       {/* Top Header & Filters */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
@@ -699,14 +755,14 @@ export const NotesPage: React.FC = () => {
           </select>
 
           {/* Search */}
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search chapter or file..."
-              className="pl-8 pr-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-44 sm:w-56"
+              className="pl-8 pr-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-52"
             />
           </div>
 
@@ -863,53 +919,204 @@ export const NotesPage: React.FC = () => {
           )}
         </div>
       ) : viewMode === 'chapters' ? (
-        /* LEVEL 2: Chapters Grid */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {filteredTopics.length === 0 ? (
-            <div className="col-span-full py-16 text-center text-xs text-slate-400 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
-              No chapters in this subject yet.
-            </div>
-          ) : (
-            filteredTopics.map((t, idx) => {
-              const chNum = String(idx + 1).padStart(2, '0');
-              const tDocs = cloudDocs.filter((d) => d.topic_id === t.id);
-              const notesC = tDocs.filter((d) => d.category === 'Notes').length;
-              const dppC = tDocs.filter((d) => d.category === 'DPP').length;
-              const testC = tDocs.filter((d) => d.category === 'Test Questions').length;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedTopicId(t.id);
-                    setViewMode('workspace');
-                    setPreviewDoc(null);
-                    setViewingInlineNote(false);
-                  }}
-                  className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-sm transition-all flex items-center justify-between gap-3 text-left group"
-                >
-                  <div className="min-w-0 space-y-1.5">
-                    <span className="inline-block px-2 py-0.5 rounded bg-sky-50 dark:bg-indigo-950/60 text-sky-700 dark:text-indigo-300 text-[10px] font-bold tracking-wide tabular-nums">
-                      CH - {chNum}
-                    </span>
-                    <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                      {t.topic_name}
+        /* LEVEL 2: Chapters Grid (Drag & Drop Reorderable) */
+        <div className="space-y-2.5">
+          {filteredTopics.length > 1 && (
+            <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              Drag any chapter card (or use arrows) to change its order.
+            </p>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {filteredTopics.length === 0 ? (
+              <div className="col-span-full py-16 text-center text-xs text-slate-400 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+                No chapters in this subject yet.
+              </div>
+            ) : (
+              filteredTopics.map((t, idx) => {
+                const chNum = String(idx + 1).padStart(2, '0');
+                const tDocs = cloudDocs.filter((d) => d.topic_id === t.id);
+                const notesC = tDocs.filter((d) => d.category === 'Notes').length;
+                const dppC = tDocs.filter((d) => d.category === 'DPP').length;
+                const testC = tDocs.filter((d) => d.category === 'Test Questions').length;
+                const isDragging = draggedTopicId === t.id;
+                const isDragOver = dragOverTopicId === t.id && draggedTopicId !== t.id;
+                return (
+                  <div
+                    key={t.id}
+                    data-chapter-id={t.id}
+                    draggable
+                    onDragStart={(e) => {
+                      setDraggedTopicId(t.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', t.id);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverTopicId !== t.id) setDragOverTopicId(t.id);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node) && dragOverTopicId === t.id) {
+                        setDragOverTopicId(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const src = draggedTopicId || e.dataTransfer.getData('text/plain');
+                      reorderChapters(src, t.id);
+                      setDraggedTopicId(null);
+                      setDragOverTopicId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedTopicId(null);
+                      setDragOverTopicId(null);
+                    }}
+                    onClick={() => {
+                      setSelectedTopicId(t.id);
+                      setViewMode('workspace');
+                      setPreviewDoc(null);
+                      setViewingInlineNote(false);
+                    }}
+                    className={`p-4 rounded-2xl bg-white dark:bg-slate-900 border transition-all flex items-center justify-between gap-2 text-left group cursor-pointer ${
+                      isDragging
+                        ? 'opacity-45 border-indigo-400 scale-[0.98]'
+                        : isDragOver
+                        ? 'border-indigo-500 ring-2 ring-indigo-500/30 shadow-md'
+                        : 'border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-sm'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <span
+                        className="mt-1 p-1 -ml-1 text-slate-300 dark:text-slate-600 group-hover:text-slate-500 cursor-grab active:cursor-grabbing shrink-0 touch-none"
+                        title="Drag to reorder"
+                        onClick={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => {
+                          e.stopPropagation();
+                          setDraggedTopicId(t.id);
+                          setDragOverTopicId(t.id);
+                        }}
+                        onTouchMove={(e) => {
+                          const touch = e.touches[0];
+                          if (!touch) return;
+                          const el = document.elementFromPoint(touch.clientX, touch.clientY);
+                          const card = el?.closest('[data-chapter-id]') as HTMLElement | null;
+                          const overId = card?.getAttribute('data-chapter-id');
+                          if (overId && overId !== dragOverTopicId) {
+                            setDragOverTopicId(overId);
+                          }
+                        }}
+                        onTouchEnd={(e) => {
+                          e.stopPropagation();
+                          if (draggedTopicId && dragOverTopicId && draggedTopicId !== dragOverTopicId) {
+                            reorderChapters(draggedTopicId, dragOverTopicId);
+                          }
+                          setDraggedTopicId(null);
+                          setDragOverTopicId(null);
+                        }}
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0 space-y-1.5 flex-1">
+                        <span className="inline-block px-2 py-0.5 rounded bg-sky-50 dark:bg-indigo-950/60 text-sky-700 dark:text-indigo-300 text-[10px] font-bold tracking-wide tabular-nums">
+                          CH - {chNum}
+                        </span>
+                        <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {t.topic_name}
+                        </div>
+                        <div className="text-[11px] text-slate-400 tabular-nums">
+                          Notes: {notesC} • DPPs: {dppC} • Tests: {testC}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-400 tabular-nums">
-                      Notes: {notesC} • DPPs: {dppC} • Tests: {testC}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <div
+                        className="flex flex-col opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveChapterByOffset(t.id, -1)}
+                          title="Move earlier"
+                          className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 disabled:opacity-25"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === filteredTopics.length - 1}
+                          onClick={() => moveChapterByOffset(t.id, 1)}
+                          title="Move later"
+                          className="p-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 disabled:opacity-25"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 shrink-0 transition-colors" />
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 shrink-0 transition-colors" />
-                </button>
-              );
-            })
-          )}
+                );
+              })
+            )}
+          </div>
         </div>
       ) : (
       /* LEVEL 3: Main Two-Column Chapter + Content Layout */
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Sidebar: ALL CHAPTERS */}
-        <aside className="lg:col-span-4 xl:col-span-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs lg:sticky lg:top-20">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+        {/* Mobile Compact Chapter Switcher */}
+        <div className="lg:hidden bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setMobileChapterOpen((v) => !v)}
+            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="shrink-0 px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold tabular-nums">
+                CH - {String(Math.max(1, filteredTopics.findIndex((t) => t.id === activeTopic?.id) + 1)).padStart(2, '0')}
+              </span>
+              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                {activeTopic?.topic_name || 'Select Chapter'}
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">
+              Chapters
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${mobileChapterOpen ? 'rotate-180' : ''}`} />
+            </span>
+          </button>
+
+          {mobileChapterOpen && (
+            <div className="border-t border-slate-100 dark:border-slate-800 max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+              {filteredTopics.map((t, idx) => {
+                const isActive = activeTopic?.id === t.id;
+                const chNum = String(idx + 1).padStart(2, '0');
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedTopicId(t.id);
+                      setMobileChapterOpen(false);
+                      setPreviewDoc(null);
+                      setViewingInlineNote(false);
+                      setIsEditingInline(false);
+                    }}
+                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-left text-xs ${
+                      isActive
+                        ? 'bg-sky-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                    }`}
+                  >
+                    <span className="text-[10px] font-bold tabular-nums opacity-75">CH - {chNum}</span>
+                    <span className="truncate">{t.topic_name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Left Sidebar: ALL CHAPTERS (Desktop) */}
+        <aside className="hidden lg:block lg:col-span-4 xl:col-span-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs lg:sticky lg:top-20">
           <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
             <span className="text-[11px] font-bold tracking-wider uppercase text-slate-600 dark:text-slate-400">
               ALL CHAPTERS
@@ -999,6 +1206,9 @@ export const NotesPage: React.FC = () => {
                         : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                     }`}
                   >
+                    <span>
+                      <tab.Icon className="w-3.5 h-3.5" />
+                    </span>
                     <span>{tab.label}</span>
                     {count !== null && count > 0 && (
                       <span
@@ -1077,7 +1287,7 @@ export const NotesPage: React.FC = () => {
                     questions={parseMdQuestions(mdCache[previewDoc.id] || '')}
                   />
                 ) : (
-                  <div className="prose prose-sm dark:prose-invert max-w-none">
+                  <div className="prose prose-sm dark:prose-invert max-w-none overflow-x-auto">
                     <MarkdownRenderer text={mdCache[previewDoc.id] || ''} />
                   </div>
                 )}
@@ -1136,7 +1346,9 @@ export const NotesPage: React.FC = () => {
                     className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 ) : (
-                  <MarkdownRenderer text={activeTopic.notes || '_No summary notes yet._'} />
+                  <div className="overflow-x-auto">
+                    <MarkdownRenderer text={activeTopic.notes || '_No summary notes yet._'} />
+                  </div>
                 )}
               </div>
             ) : activeTab === 'Syllabus' ? (
