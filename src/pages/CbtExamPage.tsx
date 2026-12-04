@@ -22,7 +22,9 @@ function getMarks(q: CbtQuestion): { correct: number; negative: number } {
       ? { correct: MCQ_CORRECT_2, negative: MCQ_WRONG_2 }
       : { correct: MCQ_CORRECT_1, negative: MCQ_WRONG_1 };
   }
-  if (q.type === 'MSQ') return { correct: MSQ_CORRECT_2, negative: 0 };
+  if (q.type === 'MSQ') {
+    return { correct: q.marks === 2 ? MSQ_CORRECT_2 : 1, negative: 0 };
+  }
   // NAT
   return q.marks === 2
     ? { correct: NAT_CORRECT_2, negative: 0 }
@@ -338,7 +340,7 @@ export const CbtExamPage: React.FC = () => {
     : [];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#1a2235] text-slate-100 select-none">
+    <div className="h-[100dvh] overflow-hidden flex flex-col bg-[#1a2235] text-slate-100 select-none">
 
       {/* ── TOP BAR ── */}
       <header className="bg-[#0f1623] border-b border-slate-700 px-4 py-2.5 flex items-center justify-between gap-3 flex-shrink-0">
@@ -583,7 +585,7 @@ export const CbtExamPage: React.FC = () => {
                 <Flag className="w-3 h-3" />
                 Mark & Next
               </button>
-              {currentIdx < totalQ - 1 ? (
+              {currentIdx < totalQ - 1 && (
                 <button
                   onClick={() => goTo(currentIdx + 1)}
                   className="flex items-center gap-1 px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition-colors"
@@ -591,15 +593,14 @@ export const CbtExamPage: React.FC = () => {
                   Save & Next
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
-              ) : (
-                <button
-                  onClick={() => setShowSubmitModal(true)}
-                  className="flex items-center gap-1 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition-colors"
-                >
-                  <CheckSquare className="w-3.5 h-3.5" />
-                  Submit Test
-                </button>
               )}
+              <button
+                onClick={() => setShowSubmitModal(true)}
+                className="flex items-center gap-1 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white transition-colors"
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                Submit Test
+              </button>
             </div>
           </div>
         </div>

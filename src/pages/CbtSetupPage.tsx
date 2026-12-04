@@ -36,11 +36,25 @@ export interface CbtSession {
 }
 
 // ─── Markdown to CBT parser using mdQuizParser ──────────────────────────────
+function computeRecommendedMinutes(qs: CbtQuestion[]): number {
+  const total = qs.reduce((sum, q) => {
+    if (q.type === 'MCQ') return sum + (q.marks === 2 ? 2.5 : 1.5);
+    if (q.type === 'NAT') return sum + (q.marks === 2 ? 3.5 : 2);
+    return sum + (q.marks === 2 ? 4 : 2.5);
+  }, 0);
+  return Math.max(1, Math.min(360, Math.round(total)));
+}
+
 function parseMdToCbtQuestions(mdText: string): CbtQuestion[] {
   const parsed = parseMdQuestions(mdText);
   return parsed.map((q) => {
-    const marksMatch = q.prompt.match(/\b(\d)\s*[Mm]ark/i);
-    const marks: 1 | 2 = marksMatch ? (parseInt(marksMatch[1]) as 1 | 2) : q.type === 'NAT' ? 2 : 1;
+    const marksMatch = q.prompt.match(/(?:\b([12])\s*[Mm]arks?\b|\(([12])\s*[Mm]\))/);
+    const parsedMarks = marksMatch ? Number(marksMatch[1] ?? marksMatch[2]) : null;
+    const marks: 1 | 2 = parsedMarks === 1 || parsedMarks === 2
+      ? parsedMarks
+      : q.type === 'MCQ'
+        ? 1
+        : 2;
     const subMatch = q.prompt.match(/^\s*(?:\*\*)?Subject(?:\*\*)?:\s*(.+)$/im);
     return {
       id: q.id,
@@ -156,6 +170,7 @@ export const CbtSetupPage: React.FC = () => {
         return;
       }
       setQuestions(parsed);
+      setTotalMinutes(computeRecommendedMinutes(parsed));
       if (!testTitle.trim()) {
         const firstSub = parsed.find((q) => q.subject)?.subject;
         setTestTitle(firstSub ? `${firstSub} Test` : `Practice Test (${parsed.length} Qs)`);
@@ -178,6 +193,7 @@ export const CbtSetupPage: React.FC = () => {
         const parsed = parseMdToCbtQuestions(text);
         if (parsed.length > 0) {
           setQuestions(parsed);
+          setTotalMinutes(computeRecommendedMinutes(parsed));
           setTestTitle(fileNameWithoutExt);
           setParseError('');
         } else {
@@ -206,7 +222,9 @@ export const CbtSetupPage: React.FC = () => {
           : [],
       correctAnswer: manualCorrect.trim(),
     };
-    setQuestions((prev) => [...prev, q]);
+    const updated = [...questions, q];
+    setQuestions(updated);
+    setTotalMinutes(computeRecommendedMinutes(updated));
     setManualPrompt('');
     setManualCorrect('');
     if (!testTitle.trim()) {
@@ -215,9 +233,13 @@ export const CbtSetupPage: React.FC = () => {
   };
 
   const removeQuestion = (id: string) => {
-    setQuestions((prev) =>
-      prev.filter((q) => q.id !== id).map((q, i) => ({ ...q, number: i + 1 }))
-    );
+    const updated = questions
+      .filter((q) => q.id !== id)
+      .map((q, i) => ({ ...q, number: i + 1 }));
+    setQuestions(updated);
+    if (updated.length > 0) {
+      setTotalMinutes(computeRecommendedMinutes(updated));
+    }
   };
 
   const startTest = () => {
@@ -512,10 +534,10 @@ export const CbtSetupPage: React.FC = () => {
             </label>
             <input
               type="number"
-              min={5}
+              min={1}
               max={360}
               value={totalMinutes}
-              onChange={(e) => setTotalMinutes(Math.max(5, Math.min(360, Number(e.target.value))))}
+              onChange={(e) => setTotalMinutes(Math.max(1, Math.min(360, Number(e.target.value))))}
               className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
