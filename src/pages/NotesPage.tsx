@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { GATE_SYLLABUS_PAPERS } from '../lib/syllabusData';
+import { getRevisionStage, REVISION_STAGES } from '../lib/constants';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { MathText } from '../components/common/MathText';
 import { MdQuizRunner } from '../components/tests/MdQuizRunner';
@@ -1257,6 +1258,54 @@ export const NotesPage: React.FC = () => {
                     </button>
                   </div>
                 </div>
+
+                {/* Current Stage Action Plan + 6-Stage GATE Revision Roadmap */}
+                {(() => {
+                  const stage = getRevisionStage(activeTopic.revision_count || 0);
+                  return (
+                    <div className="space-y-3">
+                      <div className="p-4 rounded-2xl border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/70 dark:bg-indigo-950/30 space-y-1">
+                        <div className="text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                          Next Step: {stage.title} — {stage.timing}
+                        </div>
+                        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {stage.action}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {REVISION_STAGES.map((st) => {
+                          const completed = (activeTopic.revision_count || 0) >= st.stageNumber;
+                          const isCurrent = st.stageNumber === stage.stageNumber;
+                          return (
+                            <div
+                              key={st.stageNumber}
+                              className={`p-3 rounded-xl border text-xs space-y-1 ${
+                                isCurrent
+                                  ? 'border-indigo-400 dark:border-indigo-600 bg-white dark:bg-slate-900 shadow-2xs'
+                                  : completed
+                                  ? 'border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/20 opacity-80'
+                                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 opacity-75'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-slate-800 dark:text-slate-100">
+                                  {st.title} · {st.timing}
+                                </span>
+                                {completed && (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                                {st.action}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             ) : activeTab === 'Formulas' ? (
               /* Formulas Tab */

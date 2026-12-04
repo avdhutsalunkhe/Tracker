@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { format, differenceInDays, parseISO } from 'date-fns';
+import { format, differenceInDays, parseISO, addDays } from 'date-fns';
+import { getRevisionStage } from '../lib/constants';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
@@ -793,21 +794,47 @@ export const TopicDetailPage: React.FC = () => {
               <input
                 type="date"
                 value={coveredDate}
-                onChange={(e) => setCoveredDate(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCoveredDate(val);
+                  if (val && !nextRevisionDate) {
+                    const stage = getRevisionStage(topic.revision_count || 0);
+                    setNextRevisionDate(format(addDays(parseISO(val), stage.days), 'yyyy-MM-dd'));
+                  }
+                }}
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs tabular-nums outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                Next Revision Date
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  Next Revision Date
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = coveredDate ? parseISO(coveredDate) : new Date();
+                    const stage = getRevisionStage(topic.revision_count || 0);
+                    setNextRevisionDate(format(addDays(base, stage.days), 'yyyy-MM-dd'));
+                  }}
+                  className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-200 dark:hover:bg-indigo-900/60"
+                >
+                  Auto ({getRevisionStage(topic.revision_count || 0).title})
+                </button>
+              </div>
               <input
                 type="date"
                 value={nextRevisionDate}
                 onChange={(e) => setNextRevisionDate(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs tabular-nums outline-none focus:ring-2 focus:ring-indigo-500"
               />
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
+                <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                  {getRevisionStage(topic.revision_count || 0).title} ({getRevisionStage(topic.revision_count || 0).timing}):
+                </span>{' '}
+                {getRevisionStage(topic.revision_count || 0).action}
+              </p>
             </div>
           </div>
         </div>

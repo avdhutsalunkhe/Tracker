@@ -1,7 +1,65 @@
 import { HabitTimeSlot } from '../types';
 
-// Default spaced repetition schedule (in days from completion / last revision)
-export const SPACED_REPETITION_INTERVALS = [1, 3, 7, 15, 30, 60];
+// Default spaced repetition schedule (in days: Day 1, Day 3, Day 7, Day 21, Day 60, Day 90+)
+export const SPACED_REPETITION_INTERVALS = [1, 3, 7, 21, 60, 90];
+
+export interface RevisionStageInfo {
+  stageNumber: number;
+  title: string;
+  timing: string;
+  days: number;
+  action: string;
+}
+
+export const REVISION_STAGES: RevisionStageInfo[] = [
+  {
+    stageNumber: 1,
+    title: '1st Revision',
+    timing: 'Day 1 (Next morning)',
+    days: 1,
+    action: "Spend 20–30 minutes reviewing yesterday's class/lecture notes and write down key formulas without looking.",
+  },
+  {
+    stageNumber: 2,
+    title: '2nd Revision',
+    timing: 'Day 3',
+    days: 3,
+    action: 'Solve 10–15 basic practice problems on the topic to test if you can apply the concepts.',
+  },
+  {
+    stageNumber: 3,
+    title: '3rd Revision',
+    timing: 'Day 7 (Weekend)',
+    days: 7,
+    action: 'Condense the chapter into 1–2 pages of Short Notes (formulas, edge cases, assumptions) and solve topic-wise GATE PYQs.',
+  },
+  {
+    stageNumber: 4,
+    title: '4th Revision',
+    timing: 'Day 21 (3 Weeks)',
+    days: 21,
+    action: 'Attempt a timed 30-minute topic test. Log every wrong or slow question into a separate Mistake Notebook.',
+  },
+  {
+    stageNumber: 5,
+    title: '5th Revision',
+    timing: 'Day 60 (2 Months)',
+    days: 60,
+    action: 'Read only your Short Notes + Mistake Notebook, then solve 15–20 mixed PYQs from the last 15 years.',
+  },
+  {
+    stageNumber: 6,
+    title: '6th Revision',
+    timing: 'Day 90+ (Every 3 months)',
+    days: 90,
+    action: 'Take a Subject-Wise Mock Test so old subjects stay fresh while you learn new ones.',
+  },
+];
+
+export function getRevisionStage(revisionCount: number): RevisionStageInfo {
+  const idx = Math.min(Math.max(0, revisionCount), REVISION_STAGES.length - 1);
+  return REVISION_STAGES[idx];
+}
 
 // Default GATE exam target date
 export const DEFAULT_GATE_EXAM_DATE = '2027-02-06';

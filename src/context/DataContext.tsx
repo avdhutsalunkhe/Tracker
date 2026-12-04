@@ -974,7 +974,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const newRevCount = (topic.revision_count || 0) + 1;
     const todayStr = format(new Date(), 'yyyy-MM-dd');
 
-    // Interval scheduling: +1d, +3d, +7d, +15d, +30d, +60d
+    // Interval scheduling: Day 1, Day 3, Day 7, Day 21, Day 60, Day 90+
     let nextDate: string;
     if (customNextDate) {
       nextDate = customNextDate;
