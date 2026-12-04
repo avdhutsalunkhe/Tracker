@@ -36,7 +36,7 @@ export interface CbtSession {
 }
 
 // ─── Markdown to CBT parser using mdQuizParser ──────────────────────────────
-function computeRecommendedMinutes(qs: CbtQuestion[]): number {
+export function computeRecommendedMinutes(qs: CbtQuestion[]): number {
   const total = qs.reduce((sum, q) => {
     if (q.type === 'MCQ') return sum + (q.marks === 2 ? 2.5 : 1.5);
     if (q.type === 'NAT') return sum + (q.marks === 2 ? 3.5 : 2);
@@ -45,7 +45,7 @@ function computeRecommendedMinutes(qs: CbtQuestion[]): number {
   return Math.max(1, Math.min(360, Math.round(total)));
 }
 
-function parseMdToCbtQuestions(mdText: string): CbtQuestion[] {
+export function parseMdToCbtQuestions(mdText: string): CbtQuestion[] {
   const parsed = parseMdQuestions(mdText);
   return parsed.map((q) => {
     const marksMatch = q.prompt.match(/(?:\b([12])\s*[Mm]arks?\b|\(([12])\s*[Mm]\))/);
@@ -76,7 +76,8 @@ export const CbtSetupPage: React.FC = () => {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [testTitle, setTestTitle] = useState('');
-  const [totalMinutes, setTotalMinutes] = useState(60);
+  const [totalMinutes, setTotalMinutes] = useState(0);
+  const [isManualDuration, setIsManualDuration] = useState(false);
   const [questions, setQuestions] = useState<CbtQuestion[]>([]);
   const [mdText, setMdText] = useState('');
   const [parseError, setParseError] = useState('');
@@ -93,6 +94,12 @@ export const CbtSetupPage: React.FC = () => {
   useEffect(() => {
     setSavedTests(getSavedCbtTests());
   }, []);
+
+  useEffect(() => {
+    if (!isManualDuration) {
+      setTotalMinutes(questions.length > 0 ? computeRecommendedMinutes(questions) : 0);
+    }
+  }, [questions, isManualDuration]);
 
   const refreshSavedTests = () => {
     setSavedTests(getSavedCbtTests());
@@ -169,6 +176,7 @@ export const CbtSetupPage: React.FC = () => {
         setParseError('No valid questions found. Check your Markdown format.');
         return;
       }
+      setIsManualDuration(false);
       setQuestions(parsed);
       setTotalMinutes(computeRecommendedMinutes(parsed));
       if (!testTitle.trim()) {
@@ -192,6 +200,7 @@ export const CbtSetupPage: React.FC = () => {
       try {
         const parsed = parseMdToCbtQuestions(text);
         if (parsed.length > 0) {
+          setIsManualDuration(false);
           setQuestions(parsed);
           setTotalMinutes(computeRecommendedMinutes(parsed));
           setTestTitle(fileNameWithoutExt);
@@ -528,16 +537,37 @@ export const CbtSetupPage: React.FC = () => {
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-600 dark:text-slate-400 block mb-1">
-              <Clock className="w-3 h-3 inline mr-1" />
-              Duration (minutes)
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                <Clock className="w-3 h-3 inline mr-1" />
+                Duration (minutes)
+              </label>
+              {isManualDuration && questions.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsManualDuration(false);
+                    setTotalMinutes(computeRecommendedMinutes(questions));
+                  }}
+                  className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Reset to Auto
+                </button>
+              ) : (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300">
+                  Auto
+                </span>
+              )}
+            </div>
             <input
               type="number"
               min={1}
               max={360}
               value={totalMinutes}
-              onChange={(e) => setTotalMinutes(Math.max(1, Math.min(360, Number(e.target.value))))}
+              onChange={(e) => {
+                setIsManualDuration(true);
+                setTotalMinutes(Math.max(1, Math.min(360, Number(e.target.value))));
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>

@@ -5,14 +5,36 @@ import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { GATE_SYLLABUS_PAPERS } from '../lib/syllabusData';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
-import { parseSubtopics, SubtopicItem } from '../utils/subtopics';
+import { MathText } from '../components/common/MathText';
+import { MdQuizRunner } from '../components/tests/MdQuizRunner';
+import { RevisionHistoryModal } from '../components/revisions/RevisionHistoryModal';
+import { AddCardModal } from '../components/vault/AddCardModal';
+import { AddMistakeModal } from '../components/tests/AddMistakeModal';
+import { ConfirmModal } from '../components/common/ConfirmModal';
+import { getSavedCbtTests, SavedCbtTest } from '../lib/cbtStorage';
+import { parseMdQuestions } from '../utils/mdQuizParser';
+import {
+  parseSubtopics,
+  serializeSubtopics,
+  toggleSubtopicInTree,
+  countSubtopics,
+  SubtopicItem,
+} from '../utils/subtopics';
+import {
+  computeRecommendedMinutes,
+  parseMdToCbtQuestions,
+  CbtSession,
+} from './CbtSetupPage';
+import { GateTopic, TopicStatus } from '../types';
 import {
   StudyDocument,
+  StudyDocCategory,
   getCachedStudyDocuments,
   fetchStudyDocuments,
   uploadStudyDocument,
   getStudyDocumentUrl,
   fetchStudyDocumentText,
+  toggleStudyDocumentSolved,
   deleteStudyDocument,
   formatFileSize,
 } from '../lib/studyDocuments';
@@ -20,20 +42,84 @@ import {
   FileText,
   Upload,
   Search,
-  ExternalLink,
   BookOpen,
   Edit3,
   Eye,
   Save,
   Trash2,
   Loader2,
-  ChevronDown,
-  ChevronRight,
   CheckCircle2,
-  FolderOpen,
+  Download,
+  MonitorPlay,
+  ClipboardList,
+  Layers,
+  Award,
+  RotateCcw,
+  Calendar,
+  History,
+  X,
+  Plus,
+  Check,
+  Play,
+  Bookmark,
+  AlertTriangle,
 } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
 
 const SUBJECT_PAPER_MAP_KEY = 'avdhut_subject_paper_map_v1';
+
+type HubTab =
+  | 'All'
+  | 'Notes'
+  | 'Tests'
+  | 'DPPs'
+  | 'Practice'
+  | 'Formulas'
+  | 'Mistakes'
+  | 'Syllabus'
+  | 'Revisions';
+
+const HUB_TABS: { id: HubTab; label: string }[] = [
+  { id: 'All', label: 'All' },
+  { id: 'Notes', label: 'Notes' },
+  { id: 'Tests', label: 'Tests' },
+  { id: 'DPPs', label: 'DPPs' },
+  { id: 'Practice', label: 'Practice' },
+  { id: 'Formulas', label: 'Formulas' },
+  { id: 'Mistakes', label: 'Mistakes' },
+  { id: 'Syllabus', label: 'Syllabus' },
+  { id: 'Revisions', label: 'Revisions' },
+];
+
+const CATEGORY_META: Record<
+  StudyDocCategory,
+  { badge: string; iconBg: string; iconColor: string; Icon: React.FC<{ className?: string }> }
+> = {
+  Notes: {
+    badge: 'NOTES',
+    iconBg: 'bg-sky-100 dark:bg-sky-900/40 border-sky-200 dark:border-sky-800',
+    iconColor: 'text-sky-600 dark:text-sky-400',
+    Icon: FileText,
+  },
+  'Test Questions': {
+    badge: 'TEST',
+    iconBg: 'bg-indigo-100 dark:bg-indigo-900/40 border-indigo-200 dark:border-indigo-800',
+    iconColor: 'text-indigo-600 dark:text-indigo-400',
+    Icon: Award,
+  },
+  DPP: {
+    badge: 'DPP',
+    iconBg: 'bg-amber-100 dark:bg-amber-900/40 border-amber-200 dark:border-amber-800',
+    iconColor: 'text-amber-600 dark:text-amber-400',
+    Icon: ClipboardList,
+  },
+  'Practice Questions': {
+    badge: 'PRACTICE',
+    iconBg: 'bg-violet-100 dark:bg-violet-900/40 border-violet-200 dark:border-violet-800',
+    iconColor: 'text-violet-600 dark:text-violet-400',
+    Icon: Layers,
+  },
+};
 
 function inferPaperForSubject(subjectName: string): 'DA' | 'CS' {
   const lower = subjectName.trim().toLowerCase();
@@ -69,35 +155,61 @@ function loadSubjectPaperMap(): Record<string, 'DA' | 'CS'> {
 export const NotesPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { subjects, topics, updateTopic } = useData();
+  const {
+    subjects,
+    topics,
+    flashcards,
+    mistakes,
+    updateTopic,
+    markTopicRevised,
+    toggleFlashcardReview,
+    deleteFlashcard,
+    toggleMistakeResolved,
+    deleteMistake,
+  } = useData();
   const { showToast } = useToast();
   const userId = user?.id || 'local_guest_user';
 
   const [paperFilter, setPaperFilter] = useState<'ALL' | 'DA' | 'CS'>('ALL');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [subjectPaperMap, setSubjectPaperMap] = useState<Record<string, 'DA' | 'CS'>>(loadSubjectPaperMap);
+  const [subjectPaperMap] = useState<Record<string, 'DA' | 'CS'>>(loadSubjectPaperMap);
 
-  // Left sidebar tree state (W3Schools-style Topic -> Subtopics accordion)
-  const [expandedTopics, setExpandedTopics] = useState<Record<string, boolean>>({});
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
-  const [selectedSubtopicTitle, setSelectedSubtopicTitle] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<HubTab>('All');
 
-  // Cloud documents (separate files in Supabase Storage)
+  // Documents
   const [cloudDocs, setCloudDocs] = useState<StudyDocument[]>(() =>
     getCachedStudyDocuments(userId)
   );
   const [uploadingDoc, setUploadingDoc] = useState(false);
-  const [activeFileId, setActiveFileId] = useState<string>('__inline__');
+  const [uploadCategory, setUploadCategory] = useState<StudyDocCategory>('Notes');
+  const [showUploadBar, setShowUploadBar] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Inline / Modal preview for .md docs or chapter notes
+  const [previewDoc, setPreviewDoc] = useState<StudyDocument | null>(null);
   const [mdCache, setMdCache] = useState<Record<string, string>>({});
   const [loadingDocId, setLoadingDocId] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState<'quiz' | 'read'>('read');
 
-  // Inline edit state for selected topic's summary notes
+  // Inline chapter summary notes editor
+  const [viewingInlineNote, setViewingInlineNote] = useState(false);
   const [isEditingInline, setIsEditingInline] = useState(false);
   const [draftNotes, setDraftNotes] = useState('');
-  const mdInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Saved CBT tests
+  const [savedCbtTests, setSavedCbtTests] = useState<SavedCbtTest[]>(() => getSavedCbtTests());
+  const [syllabusModalTest, setSyllabusModalTest] = useState<SavedCbtTest | null>(null);
+
+  // Revision history, formula/mistake modals & delete confirm
+  const [historyTopic, setHistoryTopic] = useState<GateTopic | null>(null);
+  const [isAddFormulaOpen, setIsAddFormulaOpen] = useState(false);
+  const [isAddMistakeOpen, setIsAddMistakeOpen] = useState(false);
+  const [docToDelete, setDocToDelete] = useState<StudyDocument | null>(null);
 
   useEffect(() => {
+    setSavedCbtTests(getSavedCbtTests());
     if (!userId) {
       setCloudDocs([]);
       return;
@@ -110,16 +222,6 @@ export const NotesPage: React.FC = () => {
 
   const getSubjectPaper = (subjId: string, subjName: string): 'DA' | 'CS' =>
     subjectPaperMap[subjId] || inferPaperForSubject(subjName);
-
-  const setSubjectPaper = (subjId: string, paper: 'DA' | 'CS') => {
-    const next = { ...subjectPaperMap, [subjId]: paper };
-    setSubjectPaperMap(next);
-    try {
-      localStorage.setItem(SUBJECT_PAPER_MAP_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore
-    }
-  };
 
   const subjectMap = useMemo(() => {
     const map = new Map<string, (typeof subjects)[0]>();
@@ -154,7 +256,6 @@ export const NotesPage: React.FC = () => {
     });
   }, [topics, subjectMap, paperFilter, selectedSubjectId, searchQuery, subjectPaperMap]);
 
-  // Auto-select first visible topic if none selected
   const activeTopic = useMemo(() => {
     if (selectedTopicId) {
       const found = filteredTopics.find((t) => t.id === selectedTopicId);
@@ -165,139 +266,305 @@ export const NotesPage: React.FC = () => {
 
   const activeSubject = activeTopic ? subjectMap.get(activeTopic.subject_id) || null : null;
 
-  // Separate uploaded files belonging to activeTopic (filtered by selectedSubtopicTitle if selected)
-  const activeTopicDocs = useMemo(() => {
+  // All uploaded docs belonging to activeTopic (or its subject if topic_id is null)
+  const chapterDocs = useMemo(() => {
     if (!activeTopic) return [];
-    const topicFiles = cloudDocs.filter(
-      (d) => d.category === 'Notes' && d.topic_id === activeTopic.id
-    );
-    if (!selectedSubtopicTitle) return topicFiles;
-
-    const subLower = selectedSubtopicTitle.trim().toLowerCase();
-    const stem = subLower.length >= 4 ? subLower.slice(0, 4) : subLower;
-    const tagPrefix = `[${subLower}]`;
-
-    return topicFiles.filter((d) => {
-      const titleLower = d.title.toLowerCase();
-      const nameLower = d.file_name.toLowerCase();
-      // If file has an explicit [subtopic] tag, match it strictly
-      if (titleLower.startsWith('[')) {
-        return titleLower.startsWith(tagPrefix);
+    const q = searchQuery.trim().toLowerCase();
+    return cloudDocs.filter((d) => {
+      const matchesChapter =
+        d.topic_id === activeTopic.id ||
+        (!d.topic_id && d.subject_id === activeTopic.subject_id);
+      if (!matchesChapter) return false;
+      if (q) {
+        return (
+          d.title.toLowerCase().includes(q) ||
+          d.file_name.toLowerCase().includes(q) ||
+          d.category.toLowerCase().includes(q)
+        );
       }
-      // Otherwise match by subtopic name or stem (e.g. "dict" for Dictionary, "func" for Function)
+      return true;
+    });
+  }, [cloudDocs, activeTopic, searchQuery]);
+
+  // Saved CBT tests related to the active chapter or subject
+  const chapterCbtTests = useMemo(() => {
+    if (!activeTopic) return [];
+    const topicLower = activeTopic.topic_name.toLowerCase();
+    const subjLower = activeSubject?.name.toLowerCase() || '';
+    return savedCbtTests.filter((t) => {
+      const titleLower = t.testTitle.toLowerCase();
+      const sylLower = (t.syllabus || '').toLowerCase();
+      const qMatch = t.questions.some(
+        (q) =>
+          (q.subject || '').toLowerCase().includes(topicLower) ||
+          (subjLower && (q.subject || '').toLowerCase().includes(subjLower))
+      );
       return (
-        titleLower.includes(subLower) ||
-        nameLower.includes(subLower) ||
-        titleLower.includes(stem) ||
-        nameLower.includes(stem)
+        titleLower.includes(topicLower) ||
+        sylLower.includes(topicLower) ||
+        (subjLower && (titleLower.includes(subjLower) || sylLower.includes(subjLower))) ||
+        qMatch
       );
     });
-  }, [cloudDocs, activeTopic, selectedSubtopicTitle]);
+  }, [savedCbtTests, activeTopic, activeSubject]);
 
-  // Pick default active file tab when switching topics or subtopics
-  useEffect(() => {
-    setIsEditingInline(false);
-    if (!activeTopic) return;
-    if (selectedSubtopicTitle) {
-      if (activeTopicDocs.length > 0) {
-        setActiveFileId(activeTopicDocs[0].id);
-      } else {
-        setActiveFileId('__inline__');
+  // Docs filtered by current horizontal tab
+  const visibleDocs = useMemo(() => {
+    if (activeTab === 'All') return chapterDocs;
+    if (activeTab === 'Notes') return chapterDocs.filter((d) => d.category === 'Notes');
+    if (activeTab === 'Tests') return chapterDocs.filter((d) => d.category === 'Test Questions');
+    if (activeTab === 'DPPs') return chapterDocs.filter((d) => d.category === 'DPP');
+    if (activeTab === 'Practice') {
+      return chapterDocs.filter((d) => d.category === 'Practice Questions');
+    }
+    return [];
+  }, [chapterDocs, activeTab]);
+
+  // Formulas & Mistakes belonging to the active chapter's subject
+  const chapterFormulas = useMemo(() => {
+    if (!activeTopic) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return flashcards.filter((f) => {
+      if (f.subject_id && f.subject_id !== activeTopic.subject_id) return false;
+      if (q) {
+        return (
+          f.front_prompt.toLowerCase().includes(q) ||
+          f.back_answer.toLowerCase().includes(q)
+        );
       }
+      return true;
+    });
+  }, [flashcards, activeTopic, searchQuery]);
+
+  const chapterMistakes = useMemo(() => {
+    if (!activeTopic) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return mistakes.filter((m) => {
+      if (m.subject_id && m.subject_id !== activeTopic.subject_id) return false;
+      if (q) {
+        return (
+          m.title.toLowerCase().includes(q) ||
+          (m.fix_note || '').toLowerCase().includes(q) ||
+          m.category.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [mistakes, activeTopic, searchQuery]);
+
+  // Counts for tab badges
+  const tabCounts = useMemo(() => {
+    const notesCount =
+      chapterDocs.filter((d) => d.category === 'Notes').length +
+      (activeTopic?.notes?.trim() ? 1 : 0);
+    const testsCount =
+      chapterDocs.filter((d) => d.category === 'Test Questions').length + chapterCbtTests.length;
+    const dppCount = chapterDocs.filter((d) => d.category === 'DPP').length;
+    const practiceCount = chapterDocs.filter((d) => d.category === 'Practice Questions').length;
+    const formulasCount = chapterFormulas.length;
+    const mistakesCount = chapterMistakes.length;
+    const allCount = notesCount + testsCount + dppCount + practiceCount;
+    return {
+      allCount,
+      notesCount,
+      testsCount,
+      dppCount,
+      practiceCount,
+      formulasCount,
+      mistakesCount,
+    };
+  }, [chapterDocs, activeTopic, chapterCbtTests, chapterFormulas, chapterMistakes]);
+
+  // Subtopics for Syllabus tab
+  const chapterSubtopics = useMemo(
+    () => parseSubtopics(activeTopic?.subtopic),
+    [activeTopic?.subtopic]
+  );
+
+  const subtopicStats = useMemo(
+    () => countSubtopics(chapterSubtopics),
+    [chapterSubtopics]
+  );
+
+  // Matching official syllabus section for active chapter/subject
+  const matchingSyllabusSections = useMemo(() => {
+    if (!activeSubject && !activeTopic) return [];
+    const subjLower = (activeSubject?.name || '').toLowerCase();
+    const topicLower = (activeTopic?.topic_name || '').toLowerCase();
+    const paperCode = activeSubject ? getSubjectPaper(activeSubject.id, activeSubject.name) : 'DA';
+    const paper = GATE_SYLLABUS_PAPERS.find((p) => p.code === paperCode) || GATE_SYLLABUS_PAPERS[0];
+    return paper.sections.filter(
+      (sec) =>
+        sec.title.toLowerCase().includes(subjLower) ||
+        subjLower.includes(sec.title.toLowerCase()) ||
+        sec.title.toLowerCase().includes(topicLower) ||
+        sec.groups.some((g) =>
+          g.items.some((item) => item.toLowerCase().includes(topicLower))
+        )
+    );
+  }, [activeSubject, activeTopic, subjectPaperMap]);
+
+  // Ensure .md text is loaded when previewing
+  const loadMdText = async (doc: StudyDocument): Promise<string | null> => {
+    if (mdCache[doc.id] !== undefined) return mdCache[doc.id];
+    setLoadingDocId(doc.id);
+    try {
+      const text = await fetchStudyDocumentText(doc.storage_path);
+      setMdCache((prev) => ({ ...prev, [doc.id]: text }));
+      return text;
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        title: 'Could not load file',
+        message: (err as Error).message,
+      });
+      return null;
+    } finally {
+      setLoadingDocId(null);
+    }
+  };
+
+  const handleViewDoc = async (doc: StudyDocument) => {
+    const isMd = ['md', 'markdown', 'txt'].includes(doc.file_type.toLowerCase());
+    if (!isMd) {
+      navigate('/viewer', {
+        state: {
+          storagePath: doc.storage_path,
+          title: doc.title,
+          fileType: doc.file_type,
+        },
+      });
       return;
     }
-    if (activeTopicDocs.length > 0 && !activeTopic.notes?.trim()) {
-      setActiveFileId(activeTopicDocs[0].id);
-    } else if (activeTopic.notes?.trim()) {
-      setActiveFileId('__inline__');
-    } else if (activeTopicDocs.length > 0) {
-      setActiveFileId(activeTopicDocs[0].id);
-    } else {
-      setActiveFileId('__inline__');
+    const text = await loadMdText(doc);
+    if (text === null) return;
+    const parsedQs = parseMdQuestions(text);
+    setPreviewMode(doc.category !== 'Notes' && parsedQs.length > 0 ? 'quiz' : 'read');
+    setPreviewDoc(doc);
+  };
+
+  const handleLaunchCbtFromDoc = async (doc: StudyDocument) => {
+    const text = await loadMdText(doc);
+    if (!text) return;
+    const cbtQs = parseMdToCbtQuestions(text);
+    if (cbtQs.length === 0) {
+      showToast({
+        type: 'error',
+        title: 'No CBT Questions Found',
+        message: 'This file does not contain parseable MCQ/MSQ/NAT questions.',
+      });
+      return;
     }
-  }, [activeTopic?.id, selectedSubtopicTitle, activeTopicDocs.length]);
+    const session: CbtSession = {
+      testTitle: doc.title,
+      questions: cbtQs,
+      totalMinutes: computeRecommendedMinutes(cbtQs),
+    };
+    navigate('/cbt/exam', { state: { session } });
+  };
 
-  // Load .md text from Supabase Storage when a cloud .md file tab is selected
-  useEffect(() => {
-    if (!activeFileId || activeFileId === '__inline__') return;
-    const doc = activeTopicDocs.find((d) => d.id === activeFileId);
-    if (!doc) return;
-    const isMd = ['md', 'markdown', 'txt'].includes(doc.file_type.toLowerCase());
-    if (!isMd || mdCache[doc.id] !== undefined) return;
+  const handleLaunchSavedCbt = (test: SavedCbtTest) => {
+    const session: CbtSession = {
+      testTitle: test.testTitle,
+      questions: test.questions,
+      totalMinutes: test.totalMinutes,
+    };
+    navigate('/cbt/exam', { state: { session } });
+  };
 
-    setLoadingDocId(doc.id);
-    fetchStudyDocumentText(doc.storage_path)
-      .then((text) => setMdCache((prev) => ({ ...prev, [doc.id]: text })))
-      .catch((err: unknown) => {
-        showToast({
-          type: 'error',
-          title: 'Could not load file',
-          message: (err as Error).message,
-        });
-      })
-      .finally(() => setLoadingDocId(null));
-  }, [activeFileId, activeTopicDocs, mdCache, showToast]);
+  const handleDownloadDoc = async (doc: StudyDocument) => {
+    try {
+      const url = await getStudyDocumentUrl(doc.storage_path);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.file_name;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        title: 'Download Failed',
+        message: (err as Error).message,
+      });
+    }
+  };
 
-  const handleUploadSeparateFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleToggleSolved = async (doc: StudyDocument) => {
+    try {
+      const nextSolved = !doc.solved;
+      await toggleStudyDocumentSolved(userId, doc.id, nextSolved);
+      setCloudDocs((prev) =>
+        prev.map((d) => (d.id === doc.id ? { ...d, solved: nextSolved } : d))
+      );
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        title: 'Update Failed',
+        message: (err as Error).message,
+      });
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!docToDelete) return;
+    try {
+      await deleteStudyDocument(userId, docToDelete);
+      setCloudDocs((prev) => prev.filter((d) => d.id !== docToDelete.id));
+      if (previewDoc?.id === docToDelete.id) setPreviewDoc(null);
+      showToast({
+        type: 'success',
+        title: 'Deleted',
+        message: `"${docToDelete.title}" removed.`,
+      });
+    } catch (err: unknown) {
+      showToast({
+        type: 'error',
+        title: 'Delete Failed',
+        message: (err as Error).message,
+      });
+    } finally {
+      setDocToDelete(null);
+    }
+  };
+
+  const handleUploadFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
-
     if (!activeTopic) {
       showToast({
         type: 'error',
-        title: 'Select a Topic',
-        message: 'Select a topic from the left sidebar first.',
+        title: 'Select a Chapter',
+        message: 'Select a chapter from the left sidebar first.',
       });
       e.target.value = '';
       return;
     }
-
-    if (!userId) {
-      showToast({
-        type: 'error',
-        title: 'Sign In Required',
-        message: 'Sign in with your Supabase account to upload separate files.',
-      });
-      e.target.value = '';
-      return;
-    }
-
     setUploadingDoc(true);
     try {
       const subj = subjectMap.get(activeTopic.subject_id);
       const paper = subj ? getSubjectPaper(subj.id, subj.name) : 'DA';
-      let lastDoc: StudyDocument | null = null;
-
       for (const file of files) {
-        const targetFile = selectedSubtopicTitle
-          ? new File([file], `[${selectedSubtopicTitle}] ${file.name}`, { type: file.type })
-          : file;
         const doc = await uploadStudyDocument({
           userId,
-          file: targetFile,
+          file,
           paper,
           subjectId: activeTopic.subject_id,
           topicId: activeTopic.id,
-          category: 'Notes',
+          category: uploadCategory,
         });
         setCloudDocs((prev) => [doc, ...prev]);
-        lastDoc = doc;
-
-        const isMd = ['md', 'markdown', 'txt'].includes(doc.file_type.toLowerCase());
-        if (isMd) {
+        if (['md', 'markdown', 'txt'].includes(doc.file_type.toLowerCase())) {
           const text = await file.text();
           setMdCache((prev) => ({ ...prev, [doc.id]: text }));
         }
       }
-
-      if (lastDoc) {
-        setActiveFileId(lastDoc.id);
-        showToast({
-          type: 'success',
-          title: 'Separate File Uploaded',
-          message: `Added ${files.length} file${files.length === 1 ? '' : 's'} to ${activeTopic.topic_name}.`,
-        });
-      }
+      showToast({
+        type: 'success',
+        title: 'Uploaded',
+        message: `Added ${files.length} ${uploadCategory} file${files.length === 1 ? '' : 's'} to ${activeTopic.topic_name}.`,
+      });
+      setShowUploadBar(false);
     } catch (err: unknown) {
       showToast({
         type: 'error',
@@ -310,451 +577,954 @@ export const NotesPage: React.FC = () => {
     }
   };
 
-  const renderSidebarSubtopics = (
-    items: SubtopicItem[],
-    topicId: string,
-    depth = 0
-  ): React.ReactNode => {
-    return items.map((sub) => {
-      const isSubSelected =
-        selectedTopicId === topicId && selectedSubtopicTitle === sub.title;
-      return (
-        <div key={sub.id} className={depth > 0 ? 'pl-3 border-l border-slate-200 dark:border-slate-700' : ''}>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedTopicId(topicId);
-              setSelectedSubtopicTitle(sub.title);
-            }}
-            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-xs transition-colors ${
-              isSubSelected
-                ? 'bg-emerald-600 text-white font-semibold'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <span className="truncate">{sub.title}</span>
-            {sub.done && (
-              <CheckCircle2
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  isSubSelected ? 'text-white' : 'text-emerald-500'
-                }`}
-              />
-            )}
-          </button>
-          {sub.children && sub.children.length > 0 && (
-            <div className="mt-0.5 space-y-0.5">
-              {renderSidebarSubtopics(sub.children, topicId, depth + 1)}
-            </div>
-          )}
-        </div>
-      );
+  const handleSaveInlineNote = async () => {
+    if (!activeTopic) return;
+    await updateTopic(activeTopic.id, { notes: draftNotes });
+    setIsEditingInline(false);
+    showToast({
+      type: 'success',
+      title: 'Notes Saved',
+      message: `Saved notes for "${activeTopic.topic_name}".`,
     });
   };
 
-  const selectedCloudDoc =
-    activeFileId !== '__inline__'
-      ? activeTopicDocs.find((d) => d.id === activeFileId) || null
-      : null;
+  const handleToggleSubtopic = async (subId: string) => {
+    if (!activeTopic) return;
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
+    const updatedTree = toggleSubtopicInTree(chapterSubtopics, subId, todayStr);
+    await updateTopic(activeTopic.id, { subtopic: serializeSubtopics(updatedTree) });
+  };
 
-  return (
-    <div className="space-y-5 animate-in fade-in duration-200">
-      {/* Header & Paper Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <FileText className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-            Study Notes &amp; File Explorer
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Browse by DS / CS → Subject → Topic &amp; Subtopics. Upload multiple separate <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.md</code>, <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.pdf</code>, or <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.ppt</code> files.
-          </p>
-        </div>
+  const handleTopicStatusChange = async (status: TopicStatus) => {
+    if (!activeTopic) return;
+    await updateTopic(activeTopic.id, { status });
+  };
 
-        <div className="flex items-center gap-1.5">
-          {(['ALL', 'DA', 'CS'] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => {
-                setPaperFilter(p);
-                setSelectedSubjectId('ALL');
-              }}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
-                paperFilter === p
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              {p === 'ALL' ? 'All Papers' : p === 'DA' ? 'DS (DA)' : 'CS'}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Subject Filter Pills + Search */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSelectedSubjectId('ALL')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-              selectedSubjectId === 'ALL'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+  const renderSubtopicList = (items: SubtopicItem[], depth = 0): React.ReactNode => {
+    return items.map((sub) => (
+      <div key={sub.id} className={depth > 0 ? 'pl-5 border-l border-slate-200 dark:border-slate-700 ml-2' : ''}>
+        <button
+          type="button"
+          onClick={() => handleToggleSubtopic(sub.id)}
+          className="w-full flex items-center gap-2.5 py-2 px-3 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/60 text-left transition-colors"
+        >
+          <span
+            className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+              sub.done
+                ? 'bg-emerald-500 border-emerald-500 text-white'
+                : 'border-slate-300 dark:border-slate-600'
             }`}
           >
-            All Subjects ({filteredSubjects.length})
-          </button>
-          {filteredSubjects.map((subj) => (
-            <button
-              key={subj.id}
-              type="button"
-              onClick={() => setSelectedSubjectId(subj.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                selectedSubjectId === subj.id
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              {subj.name}
-            </button>
-          ))}
+            {sub.done && <Check className="w-3 h-3" />}
+          </span>
+          <span
+            className={`text-xs font-medium flex-1 ${
+              sub.done
+                ? 'line-through text-slate-400 dark:text-slate-500'
+                : 'text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            {sub.title}
+          </span>
+          {sub.covered_date && (
+            <span className="text-[10px] text-slate-400 tabular-nums">{sub.covered_date}</span>
+          )}
+        </button>
+        {sub.children && sub.children.length > 0 && renderSubtopicList(sub.children, depth + 1)}
+      </div>
+    ));
+  };
+
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+
+  return (
+    <div className="space-y-4 animate-in fade-in duration-200">
+      {/* Top Header & Filters */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+            Study Hub
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Notes, Tests, DPPs, Practice Questions, Syllabus & Revisions organized by chapter.
+          </p>
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search topics or subtopics..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-darkCard text-xs outline-none focus:ring-2 focus:ring-indigo-500"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Paper Filter */}
+          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs font-semibold">
+            {(['ALL', 'DA', 'CS'] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => {
+                  setPaperFilter(p);
+                  setSelectedSubjectId('ALL');
+                }}
+                className={`px-2.5 py-1 rounded-lg transition-colors ${
+                  paperFilter === p
+                    ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-2xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+
+          {/* Subject Filter */}
+          <select
+            value={selectedSubjectId}
+            onChange={(e) => setSelectedSubjectId(e.target.value)}
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            <option value="ALL">All Subjects</option>
+            {filteredSubjects.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Search */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search chapter or file..."
+              className="pl-8 pr-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-44 sm:w-56"
+            />
+          </div>
+
+          {/* Upload Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              if (activeTab === 'DPPs') setUploadCategory('DPP');
+              else if (activeTab === 'Tests') setUploadCategory('Test Questions');
+              else if (activeTab === 'Practice') setUploadCategory('Practice Questions');
+              else setUploadCategory('Notes');
+              setShowUploadBar((v) => !v);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors shadow-xs"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Upload
+          </button>
         </div>
       </div>
 
-      {/* W3Schools-Style Two-Pane Layout */}
-      {filteredTopics.length === 0 ? (
-        <div className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-8 text-center space-y-2">
-          <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
-          <p className="text-xs text-slate-500">
-            No topics found for this filter. Add topics in GATE Study or Syllabus first.
-          </p>
+      {/* Collapsible Upload Bar */}
+      {showUploadBar && (
+        <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-slate-900 border border-indigo-200 dark:border-indigo-500/30 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">
+              Upload to {activeTopic ? activeTopic.topic_name : 'selected chapter'}:
+            </span>
+            <select
+              value={uploadCategory}
+              onChange={(e) => setUploadCategory(e.target.value as StudyDocCategory)}
+              className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100"
+            >
+              <option value="Notes">Notes</option>
+              <option value="DPP">DPP</option>
+              <option value="Practice Questions">Practice Questions</option>
+              <option value="Test Questions">Test Questions</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".md,.markdown,.txt,.pdf,.png,.jpg,.jpeg,.webp"
+              onChange={handleUploadFiles}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={uploadingDoc || !activeTopic}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold"
+            >
+              {uploadingDoc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+              {uploadingDoc ? 'Uploading...' : 'Choose Files'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowUploadBar(false)}
+              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Pane: Topic & Subtopic Accordion Tree */}
-          <aside className="lg:col-span-4 xl:col-span-3 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-3 shadow-sm lg:sticky lg:top-20 max-h-[65vh] lg:max-h-[calc(100vh-8rem)] overflow-y-auto space-y-1">
-            <div className="px-2 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Topics &amp; Subtopics ({filteredTopics.length})
-            </div>
+      )}
 
-            {filteredTopics.map((t) => {
-              const subj = subjectMap.get(t.subject_id);
-              const subList = parseSubtopics(t.subtopic);
-              const hasSubs = subList.length > 0;
-              const isTopicActive = activeTopic?.id === t.id && !selectedSubtopicTitle;
-              const isExpanded = expandedTopics[t.id] ?? activeTopic?.id === t.id;
-              const fileCount = cloudDocs.filter(
-                (d) => d.category === 'Notes' && d.topic_id === t.id
-              ).length;
+      {/* Main Two-Column Chapter + Content Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left Sidebar: ALL CHAPTERS */}
+        <aside className="lg:col-span-4 xl:col-span-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-2xs lg:sticky lg:top-20">
+          <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <span className="text-[11px] font-bold tracking-wider uppercase text-slate-600 dark:text-slate-400">
+              ALL CHAPTERS
+            </span>
+            <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+              {filteredTopics.length}
+            </span>
+          </div>
 
-              return (
-                <div key={t.id} className="space-y-0.5">
-                  <div
-                    className={`flex items-center justify-between gap-1 rounded-xl px-2 py-2 transition-colors ${
-                      isTopicActive
-                        ? 'bg-indigo-600 text-white font-semibold'
-                        : activeTopic?.id === t.id
-                          ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-semibold'
-                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+          <div className="max-h-[340px] lg:max-h-[calc(100vh-14rem)] overflow-y-auto divide-y divide-slate-100/70 dark:divide-slate-800/60 p-1.5 space-y-0.5">
+            {filteredTopics.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400">
+                No chapters found. Add topics in GATE Study or Syllabus first.
+              </div>
+            ) : (
+              filteredTopics.map((t, idx) => {
+                const isActive = activeTopic?.id === t.id;
+                const chNum = String(idx + 1).padStart(2, '0');
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedTopicId(t.id);
+                      setPreviewDoc(null);
+                      setViewingInlineNote(false);
+                      setIsEditingInline(false);
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left transition-all border-l-[3px] ${
+                      isActive
+                        ? 'bg-sky-50/90 dark:bg-indigo-950/50 border-l-indigo-600 text-slate-900 dark:text-white font-semibold'
+                        : 'border-l-transparent text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedTopicId(t.id);
-                        setSelectedSubtopicTitle(null);
-                        if (hasSubs) {
-                          setExpandedTopics((prev) => ({ ...prev, [t.id]: true }));
-                        }
-                      }}
-                      className="flex-1 min-w-0 text-left text-xs truncate"
-                    >
-                      <span className="block truncate">{t.topic_name}</span>
-                      {subj && (
-                        <span
-                          className={`block text-[10px] truncate ${
-                            isTopicActive ? 'text-indigo-100' : 'text-slate-400'
-                          }`}
-                        >
-                          {subj.name}
-                          {fileCount > 0 ? ` · ${fileCount} file${fileCount === 1 ? '' : 's'}` : ''}
-                        </span>
-                      )}
-                    </button>
-
-                    {hasSubs && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedTopics((prev) => ({ ...prev, [t.id]: !isExpanded }))
-                        }
-                        className={`p-1 rounded-lg shrink-0 ${
-                          isTopicActive ? 'hover:bg-indigo-500' : 'hover:bg-slate-200 dark:hover:bg-slate-700'
-                        }`}
-                        aria-label="Toggle subtopics"
-                      >
-                        {isExpanded ? (
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        ) : (
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    )}
-                  </div>
-
-                  {hasSubs && isExpanded && (
-                    <div className="pl-3 ml-2 border-l border-slate-200 dark:border-slate-700 space-y-0.5 py-0.5">
-                      {renderSidebarSubtopics(subList, t.id)}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </aside>
-
-          {/* Right Pane: Separate Files & GitHub Reader */}
-          {activeTopic && activeSubject && (
-            <section className="lg:col-span-8 xl:col-span-9 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 sm:p-6 shadow-sm space-y-4">
-              {/* Top Breadcrumb + Upload Separate File */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSubjectPaper(
-                          activeSubject.id,
-                          getSubjectPaper(activeSubject.id, activeSubject.name) === 'DA' ? 'CS' : 'DA'
-                        )
-                      }
-                      title="Click to switch DS / CS paper tag"
-                      className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
-                    >
-                      {getSubjectPaper(activeSubject.id, activeSubject.name) === 'DA' ? 'DS (DA)' : 'CS'}
-                    </button>
                     <span
-                      className="px-2 py-0.5 rounded text-[10px] font-bold"
-                      style={{ backgroundColor: `${activeSubject.color}18`, color: activeSubject.color }}
-                    >
-                      {activeSubject.name}
-                    </span>
-                    {selectedSubtopicTitle && (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
-                        Subtopic: {selectedSubtopicTitle}
-                      </span>
-                    )}
-                  </div>
-                  <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">
-                    {activeTopic.topic_name}
-                  </h2>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <input
-                    ref={mdInputRef}
-                    type="file"
-                    accept=".md,.markdown,.txt,.pdf,.ppt,.pptx"
-                    multiple
-                    onChange={handleUploadSeparateFiles}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    disabled={uploadingDoc}
-                    onClick={() => mdInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-60"
-                  >
-                    {uploadingDoc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                    <span>{uploadingDoc ? 'Uploading...' : '+ Add Separate File'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/gate/topic/${activeTopic.id}`)}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Topic Details</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Separate File Tabs Bar */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveFileId('__inline__');
-                    setIsEditingInline(false);
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                    activeFileId === '__inline__'
-                      ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  <span>Overview Notes</span>
-                </button>
-
-                {activeTopicDocs.map((doc) => {
-                  const isActive = activeFileId === doc.id;
-                  return (
-                    <div
-                      key={doc.id}
-                      className={`inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                      className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold tracking-wide tabular-nums border ${
                         isActive
-                          ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300'
+                          ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200/80 dark:border-slate-700'
                       }`}
                     >
+                      CH - {chNum}
+                    </span>
+                    <span className="text-xs leading-snug truncate flex-1">{t.topic_name}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* Right Content Pane: Horizontal Tabs + Cards */}
+        <section className="lg:col-span-8 xl:col-span-9 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs overflow-hidden min-h-[480px]">
+          {/* Horizontal Underline Tabs */}
+          <div className="border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 overflow-x-auto">
+            <div className="flex items-center gap-5 sm:gap-7 min-w-max">
+              {HUB_TABS.map((tab) => {
+                const isActive = activeTab === tab.id;
+                const count =
+                  tab.id === 'All'
+                    ? tabCounts.allCount
+                    : tab.id === 'Notes'
+                    ? tabCounts.notesCount
+                    : tab.id === 'Tests'
+                    ? tabCounts.testsCount
+                    : tab.id === 'DPPs'
+                    ? tabCounts.dppCount
+                    : tab.id === 'Practice'
+                    ? tabCounts.practiceCount
+                    : tab.id === 'Formulas'
+                    ? tabCounts.formulasCount
+                    : tab.id === 'Mistakes'
+                    ? tabCounts.mistakesCount
+                    : null;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      setPreviewDoc(null);
+                      setViewingInlineNote(false);
+                    }}
+                    className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+                      isActive
+                        ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
+                        : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {count !== null && count > 0 && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${
+                          isActive
+                            ? 'bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Body */}
+          <div className="p-4 sm:p-6">
+            {!activeTopic ? (
+              <div className="py-16 text-center text-xs text-slate-400">
+                Select a chapter on the left to view Notes, Tests, DPPs, Practice Questions, Syllabus & Revisions.
+              </div>
+            ) : previewDoc ? (
+              /* Inline Markdown / Quiz Previewer */
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                      {CATEGORY_META[previewDoc.category].badge}
+                    </span>
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                      {previewDoc.title}
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {previewDoc.category !== 'Notes' &&
+                      parseMdQuestions(mdCache[previewDoc.id] || '').length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewMode((m) => (m === 'quiz' ? 'read' : 'quiz'))
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
+                          >
+                            {previewMode === 'quiz' ? 'Read Mode' : 'Interactive Quiz'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleLaunchCbtFromDoc(previewDoc)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                          >
+                            <MonitorPlay className="w-3.5 h-3.5" />
+                            Solve in CBT
+                          </button>
+                        </>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDoc(null)}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      Back to List
+                    </button>
+                  </div>
+                </div>
+
+                {loadingDocId === previewDoc.id ? (
+                  <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin" /> Loading content...
+                  </div>
+                ) : previewMode === 'quiz' ? (
+                  <MdQuizRunner
+                    questions={parseMdQuestions(mdCache[previewDoc.id] || '')}
+                  />
+                ) : (
+                  <div className="prose prose-sm dark:prose-invert max-w-none">
+                    <MarkdownRenderer text={mdCache[previewDoc.id] || ''} />
+                  </div>
+                )}
+              </div>
+            ) : viewingInlineNote ? (
+              /* Inline Chapter Summary Notes Viewer / Editor */
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                      CHAPTER NOTES
+                    </span>
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">
+                      {activeTopic.topic_name} — Summary Notes
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {isEditingInline ? (
+                      <button
+                        type="button"
+                        onClick={handleSaveInlineNote}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                      >
+                        <Save className="w-3.5 h-3.5" /> Save
+                      </button>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => {
-                          setActiveFileId(doc.id);
-                          setIsEditingInline(false);
+                          setDraftNotes(activeTopic.notes || '');
+                          setIsEditingInline(true);
                         }}
-                        className="inline-flex items-center gap-1.5"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
                       >
-                        <FileText className="w-3.5 h-3.5 shrink-0" />
-                        <span className="max-w-[160px] truncate">{doc.title}</span>
-                        <span className="px-1 py-0.5 rounded text-[9px] font-bold uppercase bg-white/80 dark:bg-slate-900/80">
-                          {doc.file_type}
-                        </span>
+                        <Edit3 className="w-3.5 h-3.5" /> Edit
                       </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deleteStudyDocument(userId, doc);
-                          setCloudDocs((prev) => prev.filter((d) => d.id !== doc.id));
-                          if (activeFileId === doc.id) setActiveFileId('__inline__');
-                          showToast({ type: 'info', title: 'File Deleted' });
-                        }}
-                        className="p-0.5 rounded text-slate-400 hover:text-rose-500"
-                        title="Delete file"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Active File / Notes Content */}
-              {activeFileId === '__inline__' ? (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-end gap-2">
+                    )}
                     <button
                       type="button"
                       onClick={() => {
-                        if (isEditingInline) {
-                          setIsEditingInline(false);
-                        } else {
-                          setDraftNotes(activeTopic.notes || '');
-                          setIsEditingInline(true);
-                        }
+                        setViewingInlineNote(false);
+                        setIsEditingInline(false);
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300"
                     >
-                      {isEditingInline ? <Eye className="w-3.5 h-3.5" /> : <Edit3 className="w-3.5 h-3.5" />}
-                      <span>{isEditingInline ? 'Preview' : 'Edit Overview'}</span>
+                      Back
                     </button>
                   </div>
+                </div>
+                {isEditingInline ? (
+                  <textarea
+                    value={draftNotes}
+                    onChange={(e) => setDraftNotes(e.target.value)}
+                    rows={14}
+                    placeholder="Write Markdown & LaTeX ($...$) notes for this chapter..."
+                    className="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-mono text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                ) : (
+                  <MarkdownRenderer text={activeTopic.notes || '_No summary notes yet._'} />
+                )}
+              </div>
+            ) : activeTab === 'Syllabus' ? (
+              /* Syllabus Tab */
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {activeTopic.topic_name} — Syllabus
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {activeSubject?.name} · {subtopicStats.done}/{subtopicStats.total} subtopics completed
+                    </p>
+                  </div>
+                  <select
+                    value={activeTopic.status}
+                    onChange={(e) => handleTopicStatusChange(e.target.value as TopicStatus)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    <option value="Not Started">Not Started</option>
+                    <option value="In Progress">In Progress</option>
+                    <option value="Completed">Completed</option>
+                  </select>
+                </div>
 
-                  {isEditingInline ? (
-                    <div className="space-y-2.5">
-                      <textarea
-                        rows={8}
-                        value={draftNotes}
-                        onChange={(e) => setDraftNotes(e.target.value)}
-                        placeholder="Write GitHub Markdown notes..."
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-mono outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                      <div className="flex justify-end">
+                {chapterSubtopics.length > 0 ? (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-800">
+                    {renderSubtopicList(chapterSubtopics)}
+                  </div>
+                ) : (
+                  <div className="p-6 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 text-center text-xs text-slate-400">
+                    No subtopics added for this chapter yet.
+                  </div>
+                )}
+
+                {matchingSyllabusSections.length > 0 && (
+                  <div className="space-y-3 pt-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Official GATE Syllabus Reference
+                    </h3>
+                    {matchingSyllabusSections.map((sec) => (
+                      <div
+                        key={sec.title}
+                        className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-2"
+                      >
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                          {sec.title}
+                        </div>
+                        {sec.groups.map((g, gi) => (
+                          <div key={gi} className="text-xs text-slate-600 dark:text-slate-400">
+                            {g.label && (
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                {g.label}:{' '}
+                              </span>
+                            )}
+                            {g.items.join(' • ')}
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : activeTab === 'Revisions' ? (
+              /* Revisions Tab */
+              <div className="space-y-4">
+                <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {activeTopic.topic_name}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 tabular-nums">
+                        {activeTopic.revision_count || 0} Revisions
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5" />
+                        Next Revision:{' '}
+                        <strong className="text-slate-700 dark:text-slate-200 tabular-nums">
+                          {activeTopic.next_revision_date
+                            ? format(parseISO(activeTopic.next_revision_date), 'dd MMM yyyy')
+                            : 'Not scheduled'}
+                        </strong>
+                      </span>
+                      {activeTopic.next_revision_date &&
+                        activeTopic.next_revision_date <= todayStr && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">
+                            {activeTopic.next_revision_date < todayStr ? 'Overdue' : 'Due Today'}
+                          </span>
+                        )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setHistoryTopic(activeTopic)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      History
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markTopicRevised(activeTopic.id);
+                        showToast({
+                          type: 'success',
+                          title: 'Marked Revised',
+                          message: `Scheduled next spaced revision for "${activeTopic.topic_name}".`,
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Mark Revised
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : activeTab === 'Formulas' ? (
+              /* Formulas Tab */
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {activeSubject?.name || activeTopic.topic_name} — Formulas
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Quick-recall formulas & flashcards for this subject.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsAddFormulaOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Formula
+                  </button>
+                </div>
+
+                {chapterFormulas.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-slate-400">
+                    No formulas added for {activeSubject?.name || 'this subject'} yet.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {chapterFormulas.map((card) => (
+                      <div
+                        key={card.id}
+                        className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+                            <Bookmark className="w-4 h-4 text-indigo-500 shrink-0" />
+                            <MathText text={card.front_prompt} />
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => toggleFlashcardReview(card.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                !card.needs_review
+                                  ? 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {!card.needs_review ? 'Reviewed' : 'Mark Reviewed'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteFlashcard(card.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="pl-6 text-xs text-slate-600 dark:text-slate-300">
+                          <MarkdownRenderer text={card.back_answer} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : activeTab === 'Mistakes' ? (
+              /* Mistakes Tab */
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {activeSubject?.name || activeTopic.topic_name} — Mistake Log
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Track conceptual gaps, silly errors & fixes.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsAddMistakeOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Log Mistake
+                  </button>
+                </div>
+
+                {chapterMistakes.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-slate-400">
+                    No mistakes logged for {activeSubject?.name || 'this subject'} yet.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {chapterMistakes.map((m) => (
+                      <div
+                        key={m.id}
+                        className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300">
+                                <AlertTriangle className="w-3 h-3" />
+                                {m.category}
+                              </span>
+                              {m.is_resolved && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
+                                  Resolved
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
+                              <MathText text={m.title} />
+                            </h3>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => toggleMistakeResolved(m.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                m.is_resolved
+                                  ? 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {m.is_resolved ? 'Resolved' : 'Mark Resolved'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteMistake(m.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/30"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        {m.fix_note && (
+                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-600 dark:text-slate-300">
+                            <MathText text={m.fix_note} />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Cards List for All / Notes / Tests / DPPs / Practice */
+              <div className="space-y-3">
+                {/* Inline Chapter Summary Notes Card */}
+                {(activeTab === 'All' || activeTab === 'Notes') && (
+                  <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-slate-300 dark:hover:border-slate-700 transition-colors flex items-start gap-4">
+                    <div className="w-12 h-12 rounded-xl bg-sky-100 dark:bg-sky-900/40 border border-sky-200 dark:border-sky-800 flex items-center justify-center shrink-0">
+                      <FileText className="w-6 h-6 text-sky-600 dark:text-sky-400" />
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-2.5">
+                      <div>
+                        <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+                          NOTES • CHAPTER SUMMARY
+                        </div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {activeTopic.topic_name}: Summary Notes
+                        </h3>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={async () => {
-                            await updateTopic(activeTopic.id, { notes: draftNotes.trim() || null });
-                            setIsEditingInline(false);
-                            showToast({ type: 'success', title: 'Notes Saved' });
+                          onClick={() => {
+                            setViewingInlineNote(true);
+                            setIsEditingInline(!activeTopic.notes?.trim());
+                            setDraftNotes(activeTopic.notes || '');
                           }}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
                         >
-                          <Save className="w-3.5 h-3.5" />
-                          <span>Save</span>
+                          <Eye className="w-3.5 h-3.5" />
+                          {activeTopic.notes?.trim() ? 'View Note' : 'Write Note'}
                         </button>
                       </div>
                     </div>
-                  ) : activeTopic.notes?.trim() ? (
-                    <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 overflow-x-auto">
-                      <MarkdownRenderer text={activeTopic.notes} />
+                  </div>
+                )}
+
+                {/* Saved CBT Tests matching this chapter */}
+                {(activeTab === 'All' || activeTab === 'Tests') &&
+                  chapterCbtTests.map((t) => (
+                    <div
+                      key={t.id}
+                      className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-slate-300 dark:hover:border-slate-700 transition-colors flex items-start gap-4"
+                    >
+                      <div className="w-12 h-12 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
+                        <Award className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-2.5">
+                        <div>
+                          <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+                            CBT TEST • {t.questions.length} Qs • {t.totalMinutes} Mins • Attempts: {t.attemptCount}
+                          </div>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {t.testTitle}
+                          </h3>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleLaunchSavedCbt(t)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                              t.attemptCount > 0
+                                ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 hover:bg-amber-200 dark:hover:bg-amber-900/60'
+                                : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                            }`}
+                          >
+                            {t.attemptCount > 0 ? (
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            ) : (
+                              <Play className="w-3.5 h-3.5" />
+                            )}
+                            {t.attemptCount > 0 ? 'Reattempt' : 'Start Test'}
+                          </button>
+                          {t.syllabus && (
+                            <button
+                              type="button"
+                              onClick={() => setSyllabusModalTest(t)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                            >
+                              <BookOpen className="w-3.5 h-3.5" />
+                              View Syllabus
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  ) : (
-                    <div className="p-6 rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-center space-y-2">
-                      <FolderOpen className="w-7 h-7 text-slate-400 mx-auto" />
-                      <p className="text-xs text-slate-500">
-                        Click <span className="font-semibold">+ Add Separate File</span> above to upload separate <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.md</code>, <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.pdf</code>, or <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">.ppt</code> files for this topic.
-                      </p>
+                  ))}
+
+                {/* Uploaded Study Documents (Notes / DPPs / Practice / Test Questions) */}
+                {visibleDocs.map((doc) => {
+                  const meta = CATEGORY_META[doc.category];
+                  const Icon = meta.Icon;
+                  const isMd = ['md', 'markdown', 'txt'].includes(doc.file_type.toLowerCase());
+                  const dateLabel = doc.created_at
+                    ? format(new Date(doc.created_at), 'dd MMM')
+                    : '';
+
+                  return (
+                    <div
+                      key={doc.id}
+                      className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-slate-300 dark:hover:border-slate-700 transition-colors flex items-start gap-4"
+                    >
+                      <div
+                        className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 ${meta.iconBg}`}
+                      >
+                        <Icon className={`w-6 h-6 ${meta.iconColor}`} />
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wide">
+                              <span>{meta.badge}</span>
+                              {dateLabel && <span>• {dateLabel}</span>}
+                              <span>• {formatFileSize(doc.file_size)}</span>
+                              {doc.solved && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[10px]">
+                                  <CheckCircle2 className="w-3 h-3" /> Solved
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate mt-0.5">
+                              {doc.title}
+                            </h3>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleViewDoc(doc)}
+                            disabled={loadingDocId === doc.id}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                          >
+                            {loadingDocId === doc.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5" />
+                            )}
+                            {doc.category === 'Notes' ? 'View Note' : 'View / Solve'}
+                          </button>
+
+                          {isMd && doc.category !== 'Notes' && (
+                            <button
+                              type="button"
+                              onClick={() => handleLaunchCbtFromDoc(doc)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors"
+                            >
+                              <MonitorPlay className="w-3.5 h-3.5" />
+                              Solve in CBT
+                            </button>
+                          )}
+
+                          {doc.category !== 'Notes' && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSolved(doc)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                                doc.solved
+                                  ? 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {doc.solved ? 'Solved' : 'Mark Solved'}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadDoc(doc)}
+                            title="Download"
+                            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setDocToDelete(doc)}
+                            title="Delete"
+                            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-slate-500 hover:text-rose-600 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {visibleDocs.length === 0 &&
+                  !(activeTab === 'All' || activeTab === 'Notes') &&
+                  !(activeTab === 'Tests' && chapterCbtTests.length > 0) && (
+                    <div className="py-12 text-center text-xs text-slate-400">
+                      No {activeTab} uploaded for "{activeTopic.topic_name}" yet. Click{' '}
+                      <strong className="text-indigo-500">+ Upload</strong> to add one.
                     </div>
                   )}
-                </div>
-              ) : selectedCloudDoc ? (
-                ['md', 'markdown', 'txt'].includes(selectedCloudDoc.file_type.toLowerCase()) ? (
-                  <div className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 overflow-x-auto">
-                    {loadingDocId === selectedCloudDoc.id ? (
-                      <div className="flex items-center gap-2 text-xs text-slate-400 py-4">
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Loading {selectedCloudDoc.file_name} from Supabase...</span>
-                      </div>
-                    ) : (
-                      <MarkdownRenderer text={mdCache[selectedCloudDoc.id] || ''} />
-                    )}
-                  </div>
-                ) : (
-                  <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {selectedCloudDoc.file_name}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        {selectedCloudDoc.file_type.toUpperCase()} · {formatFileSize(selectedCloudDoc.file_size)} · Stored in Supabase
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigate('/viewer', {
-                          state: {
-                            storagePath: selectedCloudDoc.storage_path,
-                            title: selectedCloudDoc.title,
-                            fileType: selectedCloudDoc.file_type,
-                          },
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                      <span>View {selectedCloudDoc.file_type.toUpperCase()}</span>
-                    </button>
-                  </div>
-                )
-              ) : null}
-            </section>
-          )}
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* CBT Syllabus Modal */}
+      {syllabusModalTest && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSyllabusModalTest(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-3 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {syllabusModalTest.testTitle} — Syllabus
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSyllabusModalTest(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+              {syllabusModalTest.syllabus}
+            </p>
+          </div>
         </div>
       )}
+
+      {/* Revision History Modal */}
+      <RevisionHistoryModal
+        topic={historyTopic}
+        onClose={() => setHistoryTopic(null)}
+      />
+
+      {/* Add Formula Modal */}
+      <AddCardModal
+        isOpen={isAddFormulaOpen}
+        onClose={() => setIsAddFormulaOpen(false)}
+        defaultSubjectId={activeTopic?.subject_id}
+      />
+
+      {/* Add Mistake Modal */}
+      <AddMistakeModal
+        isOpen={isAddMistakeOpen}
+        onClose={() => setIsAddMistakeOpen(false)}
+      />
+
+      {/* Delete Confirm Modal */}
+      <ConfirmModal
+        isOpen={Boolean(docToDelete)}
+        onClose={() => setDocToDelete(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete File?"
+        message={`Are you sure you want to delete "${docToDelete?.title || ''}"? This cannot be undone.`}
+        confirmLabel="Delete"
+        danger
+      />
     </div>
   );
 };
