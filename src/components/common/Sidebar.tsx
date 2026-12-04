@@ -33,13 +33,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
     { to: '/calendar', label: 'Calendar & Heatmap', icon: CalendarDays },
     { to: '/timetable', label: 'Daily Timetable', icon: CalendarClock },
     { to: '/gate', label: 'GATE Study', icon: BookOpen },
-    { to: '/syllabus', label: 'GATE Syllabus', icon: FileText },
-    { to: '/revisions', label: 'Revisions Queue', icon: RotateCcw },
     { to: '/timer', label: 'Study Timer', icon: Timer },
-    { to: '/tests', label: 'Tests & Mistakes', icon: Award },
     { to: '/cbt', label: 'CBT Simulator', icon: MonitorPlay },
     { to: '/notes', label: 'Study Hub', icon: FileText },
-    { to: '/vault', label: 'Formula Vault', icon: Bookmark },
     { to: '/analytics', label: 'Analytics', icon: BarChart3 },
     { to: '/settings', label: 'Settings', icon: Settings },
   ];

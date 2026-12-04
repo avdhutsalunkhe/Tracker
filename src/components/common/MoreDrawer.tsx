@@ -34,12 +34,8 @@ export const MoreDrawer: React.FC<MoreDrawerProps> = ({ isOpen, onClose, onOpenA
 
   const moreLinks = [
     { to: '/timetable', label: 'Daily Timetable', icon: CalendarClock, desc: 'Fixed routine & auto study allocator' },
-    { to: '/syllabus', label: 'GATE 2027 Syllabus', icon: FileText, desc: 'Official CS & DA paper syllabus' },
-    { to: '/revisions', label: 'Revisions Queue', icon: RotateCcw, desc: 'Spaced repetition schedule & overdue topics' },
-    { to: '/tests', label: 'Tests & Mistakes', icon: Award, desc: 'Mock test scores, accuracy & mistake notebook' },
     { to: '/cbt', label: 'CBT Simulator', icon: MonitorPlay, desc: 'GATE-style computer-based test, MCQ/MSQ/NAT' },
-    { to: '/notes', label: 'Notes (.md)', icon: FileText, desc: 'DS & CS notes organized by Subject & Topic' },
-    { to: '/vault', label: 'Formula Vault', icon: Bookmark, desc: 'Key formulas, definitions & rapid flashcards' },
+    { to: '/notes', label: 'Study Hub', icon: FileText, desc: 'Subjects, Chapters, Notes, DPPs, Tests, Formulas & Revisions' },
     { to: '/analytics', label: 'Analytics & Heatmap', icon: BarChart3, desc: '365-day consistency, hours chart & radar' },
     { to: '/settings', label: 'Settings', icon: Settings, desc: 'Exam date, daily goals & habit management' },
   ];
