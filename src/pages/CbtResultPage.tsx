@@ -8,6 +8,7 @@ import {
 import { CbtQuestion, CbtSession } from './CbtSetupPage';
 import { useData } from '../context/DataContext';
 import { recordTestAttempt } from '../lib/cbtStorage';
+import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 
 interface ResultItem {
   q: CbtQuestion;
@@ -347,8 +348,8 @@ export const CbtResultPage: React.FC = () => {
 
                 {isExpanded && (
                   <div className="px-4 pb-4 space-y-3 border-t border-slate-200 dark:border-slate-700 pt-3">
-                    <div className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed font-sans">
-                      {r.q.prompt}
+                    <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed font-sans">
+                      <MarkdownRenderer text={r.q.prompt} />
                     </div>
 
                     {r.q.options.length > 0 && (
@@ -374,7 +375,9 @@ export const CbtResultPage: React.FC = () => {
                               }`}
                             >
                               <span className="font-bold w-4">{opt.key}.</span>
-                              <span>{opt.text}</span>
+                              <div className="flex-1 min-w-0">
+                                <MarkdownRenderer text={opt.text} />
+                              </div>
                               {isCorrectOpt && (
                                 <CheckCircle2 className="w-3 h-3 ml-auto flex-shrink-0 text-emerald-600" />
                               )}
@@ -414,7 +417,7 @@ export const CbtResultPage: React.FC = () => {
                           Explanation
                         </div>
                         <div className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                          {r.q.explanation}
+                          <MarkdownRenderer text={r.q.explanation} />
                         </div>
                       </div>
                     )}
