@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { supabase } from '../lib/supabase';
 import { useMusic } from '../context/MusicContext';
 import { useData } from '../../src/context/DataContext';
 import { useAuth } from '../../src/context/AuthContext';
@@ -68,6 +69,52 @@ export const SettingsPage: React.FC = () => {
   } = useData();
   const { user, isConfigured, signOut } = useAuth();
   const { showToast } = useToast();
+  const location = useLocation();
+  const [pairCodeInput, setPairCodeInput] = useState<string>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('pair') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [approvingPair, setApprovingPair] = useState(false);
+
+  useEffect(() => {
+    const qPair = new URLSearchParams(location.search).get('pair');
+    if (qPair) setPairCodeInput(qPair);
+  }, [location.search]);
+
+  const handleApproveQrLogin = async () => {
+    const code = pairCodeInput.trim();
+    if (!code || !supabase) return;
+    setApprovingPair(true);
+    try {
+      const { data } = await supabase.auth.getSession();
+      const sess = data?.session;
+      if (!sess) {
+        showToast({ type: 'error', title: 'Not Signed In', message: 'Sign in first to pair another device.' });
+        return;
+      }
+      const ch = supabase.channel(`qr-login:${code}`);
+      ch.subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await ch.send({
+            type: 'broadcast',
+            event: 'session',
+            payload: {
+              access_token: sess.access_token,
+              refresh_token: sess.refresh_token,
+            },
+          });
+          showToast({ type: 'success', title: 'Device Paired', message: 'Other device logged in via QR!' });
+          setPairCodeInput('');
+          setTimeout(() => supabase?.removeChannel(ch), 1500);
+        }
+      });
+    } finally {
+      setApprovingPair(false);
+    }
+  };
 
   const [resetting, setResetting] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
@@ -1097,6 +1144,31 @@ export const SettingsPage: React.FC = () => {
             </div>
           )}
         </div>
+
+        {user && (
+          <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 space-y-2 text-xs">
+            <div className="font-bold text-indigo-700 dark:text-indigo-300">
+              Approve QR Login on Another Device
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={pairCodeInput}
+                onChange={(e) => setPairCodeInput(e.target.value)}
+                placeholder="Paste Pair ID from Login QR (or scan QR)..."
+                className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+              />
+              <button
+                type="button"
+                disabled={approvingPair || !pairCodeInput.trim()}
+                onClick={handleApproveQrLogin}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {approvingPair ? 'Approving...' : 'Approve Login'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {user && (
           <div className="pt-2 flex justify-end">

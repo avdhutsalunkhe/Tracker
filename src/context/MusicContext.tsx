@@ -1,5 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { useTimer } from './TimerContext';
+import { useAuth } from './AuthContext';
+import { apiUrl } from '../lib/apiBase';
+import { pullCloudState, pushCloudState } from '../lib/cloudSync';
 
 export const YT_PLAYLIST_STORAGE_KEY = 'avdhut_yt_playlist_url_v1';
 export const YT_PLAYLISTS_STORAGE_KEY = 'avdhut_yt_playlists_v1';
@@ -122,6 +125,7 @@ function loadPlaybackCache(): PlaybackCache {
 }
 
 export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
   const initialCache = useRef<PlaybackCache>(loadPlaybackCache()).current;
   const [playlists, setPlaylists] = useState<SavedPlaylist[]>(loadSavedPlaylists);
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(() => {
@@ -230,7 +234,35 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // ignore
     }
+    pushCloudState(user?.id, 'music_playlists', next);
   };
+
+  // Sync playlists & playback state from Supabase when signed in
+  useEffect(() => {
+    if (!user?.id) return;
+    pullCloudState<SavedPlaylist[]>(user.id, 'music_playlists').then((remotePl) => {
+      if (Array.isArray(remotePl) && remotePl.length > 0) {
+        setPlaylists(remotePl);
+        try {
+          localStorage.setItem(YT_PLAYLISTS_STORAGE_KEY, JSON.stringify(remotePl));
+        } catch {
+          // ignore
+        }
+      }
+    });
+    pullCloudState<PlaybackCache>(user.id, 'music_playback').then((remotePb) => {
+      if (remotePb && Array.isArray(remotePb.tracks) && remotePb.tracks.length > 0 && tracks.length === 0) {
+        setTracks(remotePb.tracks);
+        if (typeof remotePb.currentIdx === 'number') setCurrentIdx(remotePb.currentIdx);
+        if (typeof remotePb.currentTime === 'number') {
+          setCurrentTime(remotePb.currentTime);
+          setResumeStartSeconds(Math.floor(remotePb.currentTime));
+        }
+        if (remotePb.mediaMode) setMediaMode(remotePb.mediaMode);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   const setPlaylistInput = (val: string) => {
     setPlaylistInputState(val);
@@ -251,7 +283,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setLoadingPlaylist(true);
     setPlaylistError('');
     try {
-      const resp = await fetch(`/api/yt-playlist?playlistId=${encodeURIComponent(trimmed)}`);
+      const resp = await fetch(apiUrl(`/api/yt-playlist?playlistId=${encodeURIComponent(trimmed)}`));
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.ok) {
         throw new Error(data?.error || `Could not load playlist (HTTP ${resp.status}).`);
@@ -461,6 +493,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           loopOn,
         };
         localStorage.setItem(PLAYBACK_CACHE_KEY, JSON.stringify(payload));
+        pushCloudState(user?.id, 'music_playback', payload, 2500);
       } catch {
         // ignore
       }

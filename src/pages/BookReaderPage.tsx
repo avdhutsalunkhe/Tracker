@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { fetchStudyDocumentText } from '../lib/studyDocuments';
+import { apiUrl } from '../lib/apiBase';
 import { useTimer } from '../context/TimerContext';
 import { useMusic } from '../context/MusicContext';
 import { useData } from '../context/DataContext';
@@ -127,7 +128,7 @@ export const BookReaderPage: React.FC = () => {
     const qUrl = params.get('url');
     if (!qUrl || state.markdown || state.storagePath) return;
     setLoading(true);
-    fetch(`/api/read-article?url=${encodeURIComponent(qUrl)}`)
+    fetch(apiUrl(`/api/read-article?url=${encodeURIComponent(qUrl)}`))
       .then((r) => r.json())
       .then((d) => {
         if (d?.markdown) setMarkdown(d.markdown);

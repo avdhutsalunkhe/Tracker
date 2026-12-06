@@ -12,6 +12,8 @@ import {
 } from '../utils/scheduleAllocator';
 import { Modal } from '../components/common/Modal';
 import { ConfirmModal } from '../components/common/ConfirmModal';
+import { sendAutoPlannerEmail } from '../lib/emailNotifications';
+import { useAuth } from '../context/AuthContext';
 import {
   CalendarClock,
   Plus,
@@ -30,6 +32,8 @@ import {
 
 export const TimetablePage: React.FC = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const {
     selectedDate,
     goToPrevDay,
@@ -251,7 +255,21 @@ export const TimetablePage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => autoPlanDay(selectedDate)}
+            onClick={async () => {
+              await autoPlanDay(selectedDate);
+              const res = await sendAutoPlannerEmail({
+                slotDate: selectedDate,
+                slots: allottedSlots,
+                defaultEmail: user?.email || '',
+              });
+              if (res.ok) {
+                showToast({
+                  type: 'success',
+                  title: 'Auto-Plan Emailed',
+                  message: `Sent ${selectedDate} schedule via SMTP`,
+                });
+              }
+            }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm"
           >
             <Sparkles className="w-3.5 h-3.5" />

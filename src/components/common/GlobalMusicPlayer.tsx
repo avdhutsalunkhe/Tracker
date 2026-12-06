@@ -235,12 +235,12 @@ export const GlobalMusicPlayer: React.FC = () => {
           : 'w-72 sm:w-80'
       }`}
     >
-      {/* Persistent iframe */}
+      {/* Persistent iframe — kept visible as a compact strip in MP3 mode so Android/iOS WebView never suspends audio */}
       <div
         className={
           showVideoBox
             ? 'aspect-video w-full bg-black'
-            : 'w-px h-px opacity-0 pointer-events-none overflow-hidden absolute'
+            : 'h-12 w-full bg-black/95 border-b border-slate-800'
         }
       >
         <iframe
@@ -250,7 +250,7 @@ export const GlobalMusicPlayer: React.FC = () => {
           }}
           key={activeTrack.videoId}
           onLoad={registerYouTubeEvents}
-          src={`https://www.youtube-nocookie.com/embed/${activeTrack.videoId}?rel=0&modestbranding=1&autoplay=${loadedTrackStartRef.current.autoplay}&start=${loadedTrackStartRef.current.start}&enablejsapi=1${loopOn ? `&loop=1&playlist=${activeTrack.videoId}` : ''}`}
+          src={`https://www.youtube-nocookie.com/embed/${activeTrack.videoId}?rel=0&modestbranding=1&playsinline=1&autoplay=${loadedTrackStartRef.current.autoplay}&start=${loadedTrackStartRef.current.start}&enablejsapi=1${loopOn ? `&loop=1&playlist=${activeTrack.videoId}` : ''}`}
           title={activeTrack.title}
           allow="autoplay; encrypted-media; picture-in-picture"
           allowFullScreen

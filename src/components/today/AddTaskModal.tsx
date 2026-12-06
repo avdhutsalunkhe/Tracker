@@ -11,6 +11,7 @@ interface AddTaskModalProps {
 
 export const AddTaskModal: React.FC<AddTaskModalProps> = ({ isOpen, onClose, onAdd }) => {
   const [title, setTitle] = useState('');
+  const [reminderTime, setReminderTime] = useState('');
   const [priority, setPriority] = useState<PriorityLevel>('Medium');
   const [submitting, setSubmitting] = useState(false);
 
@@ -26,8 +27,10 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({ isOpen, onClose, onA
 
     setSubmitting(true);
     try {
-      await onAdd(title.trim(), priority);
+      const finalTitle = reminderTime ? `[${reminderTime}] ${title.trim()}` : title.trim();
+      await onAdd(finalTitle, priority);
       setTitle('');
+      setReminderTime('');
       setPriority('Medium');
       onClose();
     } finally {
@@ -53,8 +56,20 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({ isOpen, onClose, onA
             autoFocus
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. Complete Discrete Maths PYQ Set 2, Watch 2 DBMS Lectures"
+            placeholder="e.g. Drink Water, Complete Discrete Maths PYQ Set 2"
             className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            Email Reminder Time (Optional — triggers automatic SMTP mail)
+          </label>
+          <input
+            type="time"
+            value={reminderTime}
+            onChange={(e) => setReminderTime(e.target.value)}
+            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 

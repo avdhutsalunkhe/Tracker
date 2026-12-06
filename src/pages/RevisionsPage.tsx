@@ -1,11 +1,50 @@
 import React, { useState, useEffect } from 'react';
 import { SpacedRepetitionList } from '../components/revisions/SpacedRepetitionList';
-import { RotateCcw, Brain, Headphones, Square } from 'lucide-react';
+import { RotateCcw, Brain, Headphones, Square, Mail } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { buildStudyDigestEmail, loadEmailPrefs, sendSmtpEmail } from '../lib/emailNotifications';
 
 export const RevisionsPage: React.FC = () => {
-  const { topics, flashcards } = useData();
+  const { topics, subjects, tasks, mistakes, flashcards } = useData();
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const [podcastOn, setPodcastOn] = useState(false);
+  const [sendingMail, setSendingMail] = useState(false);
+
+  const handleSendRevisionEmail = async () => {
+    const prefs = loadEmailPrefs(user?.email || '');
+    if (!prefs.recipientEmail.trim()) {
+      showToast({ type: 'error', title: 'No Email Set', message: 'Set your recipient email in Settings first.' });
+      return;
+    }
+    setSendingMail(true);
+    try {
+      const digest = buildStudyDigestEmail({
+        topics,
+        subjects,
+        tasks,
+        mistakes,
+        flashcards,
+        prefs: { ...prefs, includeRevisions: true },
+      });
+      const res = await sendSmtpEmail({
+        to: prefs.recipientEmail.trim(),
+        subject: digest.subject,
+        html: digest.html,
+        text: digest.text,
+        prefs,
+      });
+      if (res.ok) {
+        showToast({ type: 'success', title: 'Revision Email Sent', message: `Sent to ${prefs.recipientEmail}` });
+      } else {
+        showToast({ type: 'error', title: 'SMTP Failed', message: res.error || 'Check SMTP in Settings' });
+      }
+    } finally {
+      setSendingMail(false);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -57,18 +96,29 @@ export const RevisionsPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={togglePodcastRevision}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
-            podcastOn
-              ? 'bg-rose-600 hover:bg-rose-700 text-white'
-              : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-          }`}
-        >
-          {podcastOn ? <Square className="w-3.5 h-3.5" /> : <Headphones className="w-3.5 h-3.5" />}
-          {podcastOn ? 'Stop Audio Loop' : 'Podcast Revision (Commute)'}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={sendingMail}
+            onClick={handleSendRevisionEmail}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold disabled:opacity-50"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            {sendingMail ? 'Sending...' : 'Send Revision Mail'}
+          </button>
+          <button
+            type="button"
+            onClick={togglePodcastRevision}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
+              podcastOn
+                ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+            }`}
+          >
+            {podcastOn ? <Square className="w-3.5 h-3.5" /> : <Headphones className="w-3.5 h-3.5" />}
+            {podcastOn ? 'Stop Audio Loop' : 'Podcast Revision (Commute)'}
+          </button>
+        </div>
       </div>
 
       {/* Motivational Info Card */}

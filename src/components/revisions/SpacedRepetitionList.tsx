@@ -22,6 +22,8 @@ export const SpacedRepetitionList: React.FC = () => {
   const [remarksTopic, setRemarksTopic] = useState<GateTopic | null>(null);
   const [customRemarks, setCustomRemarks] = useState('');
   const [customNextDate, setCustomNextDate] = useState('');
+  const [combinedFilter, setCombinedFilter] = useState<'all' | 'need' | 'revised' | 'never'>('all');
+  const [viewMode, setViewMode] = useState<'combined' | 'queues'>('combined');
 
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   const next7DaysStr = format(addDays(new Date(), 7), 'yyyy-MM-dd');
@@ -152,8 +154,134 @@ export const SpacedRepetitionList: React.FC = () => {
     );
   };
 
+  const combinedRows = useMemo(() => {
+    return topics
+      .map((t) => {
+        const isDueOrOverdue = Boolean(t.next_revision_date && t.next_revision_date <= todayStr);
+        const isRevisedUpToDate =
+          (t.revision_count || 0) > 0 && Boolean(t.next_revision_date && t.next_revision_date > todayStr);
+        const revState: 'need' | 'revised' | 'never' = isDueOrOverdue
+          ? 'need'
+          : isRevisedUpToDate
+          ? 'revised'
+          : 'never';
+        return { topic: t, revState };
+      })
+      .filter((row) => (combinedFilter === 'all' ? true : row.revState === combinedFilter))
+      .sort((a, b) => {
+        const rank = { need: 0, never: 1, revised: 2 };
+        return rank[a.revState] - rank[b.revState];
+      });
+  }, [topics, todayStr, combinedFilter]);
+
   return (
     <div className="space-y-6">
+      {/* Combined View vs Queues Toggle */}
+      <div className="p-4 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+              Combined Revision Status ({topics.length} Topics)
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              See which topics need revision now, which are revised, and which are not started.
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setViewMode('combined')}
+              className={`px-3 py-1 rounded-lg ${viewMode === 'combined' ? 'bg-indigo-600 text-white' : ''}`}
+            >
+              Combined Table
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('queues')}
+              className={`px-3 py-1 rounded-lg ${viewMode === 'queues' ? 'bg-indigo-600 text-white' : ''}`}
+            >
+              Due Queues
+            </button>
+          </div>
+        </div>
+
+        {viewMode === 'combined' && (
+          <>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['all', `All (${topics.length})`],
+                  ['need', `Need Revision (${overdue.length + dueToday.length})`],
+                  ['revised', `Revised / Up-to-date (${upcoming.length})`],
+                  ['never', 'Not Revised Yet'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setCombinedFilter(id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                    combinedFilter === id
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="max-h-[420px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+              {combinedRows.map(({ topic, revState }) => {
+                const sub = subjectMap.get(topic.subject_id);
+                return (
+                  <div
+                    key={topic.id}
+                    className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {topic.topic_name}
+                      </div>
+                      <div className="text-[10px] text-slate-500 flex items-center gap-2 flex-wrap">
+                        {sub && <span style={{ color: sub.color }}>{sub.name}</span>}
+                        <span>• Rev #{topic.revision_count || 0}</span>
+                        {topic.next_revision_date && <span>• Next: {topic.next_revision_date}</span>}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          revState === 'need'
+                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                            : revState === 'revised'
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                        }`}
+                      >
+                        {revState === 'need'
+                          ? 'Need Revision'
+                          : revState === 'revised'
+                          ? 'Revised'
+                          : 'Not Revised'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenRemarks(topic)}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold"
+                      >
+                        Mark Revised
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
       {/* 1. OVERDUE QUEUE (Rose highlight) */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">

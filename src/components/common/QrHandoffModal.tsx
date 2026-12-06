@@ -20,12 +20,24 @@ export const QrHandoffModal: React.FC<QrHandoffModalProps> = ({
   warningNote,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [targetAppMode, setTargetAppMode] = useState<'app' | 'web'>('app');
 
   if (!isOpen) return null;
 
+  const finalUrl = (() => {
+    if (targetAppMode === 'web') return handoffUrl;
+    try {
+      const u = new URL(handoffUrl);
+      const cleanPath = u.pathname.replace(/^\/+/, '');
+      return `avdhuttracker://${cleanPath}${u.search}`;
+    } catch {
+      return handoffUrl;
+    }
+  })();
+
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(handoffUrl);
+      await navigator.clipboard.writeText(finalUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -59,8 +71,29 @@ export const QrHandoffModal: React.FC<QrHandoffModalProps> = ({
           {subtitle && <div className="text-[11px] text-slate-500">{subtitle}</div>}
         </div>
 
+        <div className="inline-flex w-full rounded-xl border border-slate-200 dark:border-slate-700 p-0.5 text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => setTargetAppMode('app')}
+            className={`flex-1 py-1.5 rounded-lg transition-colors ${
+              targetAppMode === 'app' ? 'bg-indigo-600 text-white' : 'text-slate-500'
+            }`}
+          >
+            Open Mobile App
+          </button>
+          <button
+            type="button"
+            onClick={() => setTargetAppMode('web')}
+            className={`flex-1 py-1.5 rounded-lg transition-colors ${
+              targetAppMode === 'web' ? 'bg-indigo-600 text-white' : 'text-slate-500'
+            }`}
+          >
+            Open Web Browser
+          </button>
+        </div>
+
         <div className="flex justify-center p-4 rounded-2xl bg-white border border-slate-200">
-          <QRCodeSVG value={handoffUrl} size={184} includeMargin />
+          <QRCodeSVG value={finalUrl} size={184} includeMargin />
         </div>
 
         {warningNote && (
@@ -73,7 +106,7 @@ export const QrHandoffModal: React.FC<QrHandoffModalProps> = ({
           <input
             type="text"
             readOnly
-            value={handoffUrl}
+            value={finalUrl}
             className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-600 dark:text-slate-300"
           />
           <button

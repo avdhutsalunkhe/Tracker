@@ -1,6 +1,7 @@
 import { format } from 'date-fns';
-import { GateTopic, MistakeLog, Flashcard, DailyTask, GateSubject } from '../types';
+import { GateTopic, MistakeLog, Flashcard, DailyTask, GateSubject, AllottedSlot } from '../types';
 import { getRevisionStage } from './constants';
+import { apiUrl } from './apiBase';
 
 const EMAIL_PREFS_KEY = 'avdhut_smtp_email_prefs_v1';
 const LAST_AUTO_EMAIL_KEY = 'avdhut_last_auto_email_date_v1';
@@ -76,7 +77,7 @@ export async function sendSmtpEmail(params: {
           }
         : undefined;
 
-    const resp = await fetch('/api/send-email', {
+    const resp = await fetch(apiUrl('/api/send-email'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -231,4 +232,106 @@ export async function maybeSendAutoDailyEmail(params: {
       // ignore
     }
   }
+}
+
+export async function sendAutoPlannerEmail(params: {
+  slotDate: string;
+  slots: AllottedSlot[];
+  defaultEmail?: string;
+}): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
+  const prefs = loadEmailPrefs(params.defaultEmail || '');
+  if (!prefs.enabled || !prefs.recipientEmail.trim()) {
+    return { ok: false, skipped: true };
+  }
+  const daySlots = params.slots
+    .filter((s) => s.slot_date === params.slotDate)
+    .sort((a, b) => a.start_time.localeCompare(b.start_time));
+  if (daySlots.length === 0) return { ok: false, skipped: true };
+
+  const rowsHtml = daySlots
+    .map(
+      (s) =>
+        `<li><strong>${s.start_time} – ${s.end_time}</strong>: ${s.title} <em>(${s.slot_type})</em></li>`
+    )
+    .join('');
+  const textLines = daySlots.map(
+    (s) => `- ${s.start_time} - ${s.end_time}: ${s.title} (${s.slot_type})`
+  );
+
+  return sendSmtpEmail({
+    to: prefs.recipientEmail.trim(),
+    subject: `Auto-Planned Schedule for ${params.slotDate} (${daySlots.length} study slots)`,
+    html: `<div style="font-family:Inter,Arial,sans-serif;line-height:1.6;">
+      <h2>Auto-Planner Schedule (${params.slotDate})</h2>
+      <p>Your free study windows have been auto-planned:</p>
+      <ul>${rowsHtml}</ul>
+    </div>`,
+    text: `Auto-Planner Schedule (${params.slotDate}):\n\n${textLines.join('\n')}`,
+    prefs,
+  });
+}
+
+const SENT_TASK_REMINDERS_KEY = 'avdhut_sent_task_emails_v1';
+
+/**
+ * Checks today's uncompleted tasks with a `[HH:mm]` time prefix and sends
+ * an automatic SMTP email when that time arrives.
+ */
+export async function checkAndSendTimedTaskEmails(params: {
+  tasks: DailyTask[];
+  defaultEmail?: string;
+}): Promise<string[]> {
+  const prefs = loadEmailPrefs(params.defaultEmail || '');
+  if (!prefs.enabled || !prefs.recipientEmail.trim()) return [];
+
+  const now = new Date();
+  const todayStr = format(now, 'yyyy-MM-dd');
+  const nowHHMM = format(now, 'HH:mm');
+
+  let sentMap: Record<string, string> = {};
+  try {
+    const raw = localStorage.getItem(SENT_TASK_REMINDERS_KEY);
+    if (raw) sentMap = JSON.parse(raw);
+  } catch {
+    sentMap = {};
+  }
+
+  const triggered: string[] = [];
+  const todayPending = params.tasks.filter((t) => t.task_date === todayStr && !t.completed);
+
+  for (const task of todayPending) {
+    const m = task.title.match(/^\[(\d{2}:\d{2})\]\s*(.+)$/);
+    if (!m) continue;
+    const taskTime = m[1];
+    const cleanTitle = m[2];
+    const sentKey = `${todayStr}:${task.id}`;
+    if (sentMap[sentKey]) continue;
+
+    if (nowHHMM >= taskTime) {
+      const res = await sendSmtpEmail({
+        to: prefs.recipientEmail.trim(),
+        subject: `Task Reminder (${taskTime}): ${cleanTitle}`,
+        html: `<div style="font-family:Inter,Arial,sans-serif;line-height:1.6;">
+          <h3>Task Reminder — ${taskTime}</h3>
+          <p><strong>${cleanTitle}</strong> (${task.priority} priority)</p>
+        </div>`,
+        text: `Task Reminder (${taskTime}): ${cleanTitle} (${task.priority} priority)`,
+        prefs,
+      });
+      if (res.ok) {
+        sentMap[sentKey] = new Date().toISOString();
+        triggered.push(cleanTitle);
+      }
+    }
+  }
+
+  if (triggered.length > 0) {
+    try {
+      localStorage.setItem(SENT_TASK_REMINDERS_KEY, JSON.stringify(sentMap));
+    } catch {
+      // ignore
+    }
+  }
+  return triggered;
+}
 }

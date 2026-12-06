@@ -3,10 +3,12 @@ import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { DataProvider } from './context/DataContext';
+import { DataProvider, useData } from './context/DataContext';
 import { TimerProvider, useTimer } from './context/TimerContext';
 import { MusicProvider } from './context/MusicContext';
 import { GlobalMusicPlayer } from './components/common/GlobalMusicPlayer';
+import { checkAndSendTimedTaskEmails } from './lib/emailNotifications';
+import { useToast } from './context/ToastContext';
 
 // Components
 import { Header } from './components/common/Header';
@@ -49,6 +51,8 @@ import { MovieTheaterPage } from './pages/MovieTheaterPage';
 
 const AppContent: React.FC = () => {
   const { user, loading: authLoading, isPasswordRecovery, updatePassword } = useAuth();
+  const { tasks } = useData();
+  const { showToast } = useToast();
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [updatingPassword, setUpdatingPassword] = useState(false);
   const { isRunning, startTimer, pauseTimer, isScreenLocked, formattedTime, mode, phase, unlockScreen } = useTimer();
@@ -62,6 +66,27 @@ const AppContent: React.FC = () => {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
+
+  // 30-second background check for timed [HH:mm] tasks -> automatic SMTP email
+  useEffect(() => {
+    if (!user) return;
+    const runCheck = async () => {
+      const sentTitles = await checkAndSendTimedTaskEmails({
+        tasks,
+        defaultEmail: user.email || '',
+      });
+      for (const title of sentTitles) {
+        showToast({
+          type: 'info',
+          title: 'Task Email Sent',
+          message: `SMTP reminder sent for: ${title}`,
+        });
+      }
+    };
+    runCheck();
+    const id = window.setInterval(runCheck, 30_000);
+    return () => window.clearInterval(id);
+  }, [user, tasks, showToast]);
 
   // Global keyboard-first shortcuts (S: start/pause timer, T: Today, M: Tests & Mistakes)
   useEffect(() => {

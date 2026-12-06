@@ -34,6 +34,8 @@ import {
   AiModelComparisonSuite,
   ComparisonSubTab,
 } from '../components/ai/AiModelComparisonSuite';
+import { useAuth } from '../context/AuthContext';
+import { pullCloudState, pushCloudState } from '../lib/cloudSync';
 import { Briefcase, GitMerge } from 'lucide-react';
 
 type AiTab = 'models' | 'tech' | 'architect' | 'visualizer' | 'dsa' | 'codeforces' | 'career';
@@ -67,6 +69,7 @@ const CF_SOLVED_KEY = 'avdhut_ai_cf_solved_v1';
 const CF_HANDLE_KEY = 'avdhut_ai_cf_handle_v1';
 
 export const AiHubPage: React.FC = () => {
+  const { user } = useAuth();
   const [compareSubTab, setCompareSubTab] = useState<ComparisonSubTab>('explorer');
   const [activeTab, setActiveTabState] = useState<AiTab>(() => {
     try {
@@ -146,12 +149,27 @@ export const AiHubPage: React.FC = () => {
   const [cfRatingFilter, setCfRatingFilter] = useState<'All' | '800-1000' | '1100-1300' | '1400+'>('All');
 
   useEffect(() => {
+    if (!user?.id) return;
+    pullCloudState<Record<string, boolean>>(user.id, 'dsa_leetcode_solved').then((remote) => {
+      if (remote) {
+        setSolvedLc((prev) => ({ ...remote, ...prev }));
+      }
+    });
+    pullCloudState<Record<string, boolean>>(user.id, 'dsa_cf_solved').then((remote) => {
+      if (remote) {
+        setSolvedCf((prev) => ({ ...remote, ...prev }));
+      }
+    });
+  }, [user?.id]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(LC_SOLVED_KEY, JSON.stringify(solvedLc));
     } catch {
       // ignore
     }
-  }, [solvedLc]);
+    pushCloudState(user?.id, 'dsa_leetcode_solved', solvedLc);
+  }, [solvedLc, user?.id]);
 
   useEffect(() => {
     try {
@@ -159,7 +177,8 @@ export const AiHubPage: React.FC = () => {
     } catch {
       // ignore
     }
-  }, [solvedCf]);
+    pushCloudState(user?.id, 'dsa_cf_solved', solvedCf);
+  }, [solvedCf, user?.id]);
 
   const fetchLiveFreeModels = async () => {
     setLoadingLiveFree(true);

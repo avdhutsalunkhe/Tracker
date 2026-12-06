@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
-import { Mail, Lock, LogIn, UserPlus, AlertCircle, Sun, Moon, CheckCircle2 } from 'lucide-react';
+import { supabase } from '../../lib/supabase';
+import { QRCodeSVG } from 'qrcode.react';
+import { Mail, Lock, LogIn, UserPlus, AlertCircle, Sun, Moon, CheckCircle2, QrCode } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const { signIn, signUp, resetPassword, isConfigured } = useAuth();
@@ -13,6 +15,27 @@ export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [showQrLogin, setShowQrLogin] = useState(false);
+  const [pairId] = useState(() => `pair-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`);
+
+  useEffect(() => {
+    if (!showQrLogin || !supabase) return;
+    const channel = supabase.channel(`qr-login:${pairId}`);
+    channel
+      .on('broadcast', { event: 'session' }, async ({ payload }) => {
+        if (payload?.access_token && payload?.refresh_token) {
+          const { error } = await supabase!.auth.setSession({
+            access_token: payload.access_token,
+            refresh_token: payload.refresh_token,
+          });
+          if (error) setErrorMsg(error.message);
+        }
+      })
+      .subscribe();
+    return () => {
+      supabase?.removeChannel(channel);
+    };
+  }, [showQrLogin, pairId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,6 +260,35 @@ export const LoginPage: React.FC = () => {
             >
               Back to Sign In
             </button>
+          )}
+
+          {isConfigured && (
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+              <button
+                type="button"
+                onClick={() => setShowQrLogin((v) => !v)}
+                className="w-full py-2 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center gap-2"
+              >
+                <QrCode className="w-4 h-4 text-indigo-500" />
+                {showQrLogin ? 'Hide Login QR Code' : 'Login with QR Code (Scan from Logged-in Phone)'}
+              </button>
+
+              {showQrLogin && (
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col items-center gap-2.5 text-center">
+                  <div className="p-3 rounded-xl bg-white border border-slate-200">
+                    <QRCodeSVG
+                      value={`https://tracker-gamma-umber.vercel.app/settings?pair=${encodeURIComponent(pairId)}`}
+                      size={160}
+                      includeMargin
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Scan with your already-logged-in phone/browser, or enter Pair ID{' '}
+                    <code className="font-mono font-bold text-indigo-500">{pairId}</code> in Settings.
+                  </p>
+                </div>
+              )}
+            </div>
           )}
         </form>
       </div>

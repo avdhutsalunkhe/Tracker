@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { apiUrl } from '../lib/apiBase';
 import {
   Newspaper,
   Search,
@@ -298,7 +299,7 @@ export const NewsPage: React.FC = () => {
       }
 
       // Extract readable article markdown via serverless /api/read-article
-      const resp = await fetch(`/api/read-article?url=${encodeURIComponent(art.url)}`);
+      const resp = await fetch(apiUrl(`/api/read-article?url=${encodeURIComponent(art.url)}`));
       const data = await resp.json().catch(() => ({}));
       const md =
         resp.ok && data?.markdown
