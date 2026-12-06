@@ -1,42 +1,83 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Newspaper,
   Search,
   RefreshCw,
-  ExternalLink,
+  BookOpen,
   Bookmark,
   Loader2,
   Cpu,
   Brain,
   Code2,
   Sparkles,
+  Calendar,
 } from 'lucide-react';
 
 interface NewsArticle {
   id: string;
   title: string;
   url: string;
-  source: 'Hacker News' | 'Dev.to';
+  source: 'Hugging Face' | 'Hacker News' | 'Dev.to';
   author: string;
   publishedAt: string;
   pointsOrReactions?: number;
   readingTimeMins?: number;
   coverImage?: string;
   tags?: string[];
+  devtoId?: number;
+  hfMarkdown?: string;
 }
 
-type NewsCategory = 'ai' | 'ml' | 'systems' | 'tech' | 'saved';
+type NewsCategory = 'ai' | 'hf' | 'ml' | 'systems' | 'tech' | 'saved';
 
 const SAVED_NEWS_KEY = 'avdhut_saved_tech_news_v1';
 
 const CATEGORY_CONFIG: Record<
   Exclude<NewsCategory, 'saved'>,
-  { label: string; hnQuery: string; devtoTag: string; Icon: React.FC<{ className?: string }> }
+  {
+    label: string;
+    hnQuery: string;
+    devtoTag: string;
+    includeHf: boolean;
+    Icon: React.FC<{ className?: string }>;
+  }
 > = {
-  ai: { label: 'AI & LLMs', hnQuery: 'AI OR LLM OR OpenAI OR Gemini', devtoTag: 'ai', Icon: Sparkles },
-  ml: { label: 'Machine Learning', hnQuery: 'machine learning OR neural network', devtoTag: 'machinelearning', Icon: Brain },
-  systems: { label: 'Python & C / Systems', hnQuery: 'python OR C programming OR compiler', devtoTag: 'python', Icon: Code2 },
-  tech: { label: 'Top Tech & Dev', hnQuery: 'software engineering OR open source', devtoTag: 'programming', Icon: Cpu },
+  ai: {
+    label: 'AI & LLMs',
+    hnQuery: 'AI OR LLM OR OpenAI OR Gemini',
+    devtoTag: 'ai',
+    includeHf: true,
+    Icon: Sparkles,
+  },
+  hf: {
+    label: 'HF Papers',
+    hnQuery: '',
+    devtoTag: '',
+    includeHf: true,
+    Icon: Brain,
+  },
+  ml: {
+    label: 'Machine Learning',
+    hnQuery: 'machine learning OR neural network',
+    devtoTag: 'machinelearning',
+    includeHf: true,
+    Icon: Brain,
+  },
+  systems: {
+    label: 'Python & C / Systems',
+    hnQuery: 'python OR C programming OR compiler',
+    devtoTag: 'python',
+    includeHf: false,
+    Icon: Code2,
+  },
+  tech: {
+    label: 'Top Tech & Dev',
+    hnQuery: 'software engineering OR open source',
+    devtoTag: 'programming',
+    includeHf: false,
+    Icon: Cpu,
+  },
 };
 
 function loadSavedArticles(): NewsArticle[] {
@@ -50,11 +91,14 @@ function loadSavedArticles(): NewsArticle[] {
 }
 
 export const NewsPage: React.FC = () => {
+  const navigate = useNavigate();
   const [category, setCategory] = useState<NewsCategory>('ai');
   const [searchQuery, setSearchQuery] = useState('');
+  const [dateFilter, setDateFilter] = useState<'all' | 'today' | '7d' | '30d'>('all');
   const [articles, setArticles] = useState<NewsArticle[]>([]);
   const [savedArticles, setSavedArticles] = useState<NewsArticle[]>(loadSavedArticles);
   const [loading, setLoading] = useState(false);
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const fetchNews = async (cat: Exclude<NewsCategory, 'saved'>, customQuery = '') => {
@@ -63,18 +107,69 @@ export const NewsPage: React.FC = () => {
     try {
       const cfg = CATEGORY_CONFIG[cat];
       const q = customQuery.trim() || cfg.hnQuery;
+      const filterLower = customQuery.trim().toLowerCase();
 
-      const [hnRes, devtoRes] = await Promise.allSettled([
-        fetch(
-          `https://hn.algolia.com/api/v1/search_by_date?tags=story&query=${encodeURIComponent(q)}&hitsPerPage=12`
-        ).then((r) => r.json()),
-        fetch(
-          `https://dev.to/api/articles?tag=${encodeURIComponent(cfg.devtoTag)}&per_page=12`
-        ).then((r) => r.json()),
-      ]);
+      const requests: Array<Promise<any>> = [
+        cfg.hnQuery
+          ? fetch(
+              `https://hn.algolia.com/api/v1/search_by_date?tags=story&query=${encodeURIComponent(q)}&hitsPerPage=12`
+            ).then((r) => r.json())
+          : Promise.resolve(null),
+        cfg.devtoTag
+          ? fetch(
+              `https://dev.to/api/articles?tag=${encodeURIComponent(cfg.devtoTag)}&per_page=12`
+            ).then((r) => r.json())
+          : Promise.resolve(null),
+        cfg.includeHf
+          ? fetch('https://huggingface.co/api/daily_papers?limit=15').then((r) => r.json())
+          : Promise.resolve(null),
+      ];
 
+      const [hnRes, devtoRes, hfRes] = await Promise.allSettled(requests);
       const merged: NewsArticle[] = [];
 
+      // Hugging Face Daily Papers
+      if (hfRes.status === 'fulfilled' && Array.isArray(hfRes.value)) {
+        for (const item of hfRes.value) {
+          const p = item?.paper;
+          if (!p?.id || !p?.title) continue;
+          if (filterLower && !p.title.toLowerCase().includes(filterLower) && !(p.summary || '').toLowerCase().includes(filterLower)) {
+            continue;
+          }
+          const authors = Array.isArray(p.authors)
+            ? p.authors.slice(0, 4).map((a: any) => a?.name).filter(Boolean).join(', ')
+            : 'Hugging Face Research';
+          const paperUrl = `https://huggingface.co/papers/${p.id}`;
+          const hfMarkdown = [
+            `# ${p.title}`,
+            '',
+            `**Authors:** ${authors}`,
+            `**Upvotes:** ${p.upvotes ?? 0} | **Published:** ${p.publishedAt ? new Date(p.publishedAt).toDateString() : 'Recent'}`,
+            '',
+            `## Abstract`,
+            '',
+            p.summary || 'No summary available.',
+            '',
+            `---`,
+            `[View Paper on Hugging Face](${paperUrl})`,
+          ].join('\n');
+
+          merged.push({
+            id: `hf-${p.id}`,
+            title: p.title,
+            url: paperUrl,
+            source: 'Hugging Face',
+            author: authors || 'HF Research',
+            publishedAt: p.publishedAt || item.publishedAt || '',
+            pointsOrReactions: p.upvotes || 0,
+            coverImage: item.thumbnail || undefined,
+            tags: ['research', 'paper'],
+            hfMarkdown,
+          });
+        }
+      }
+
+      // Hacker News Algolia
       if (hnRes.status === 'fulfilled' && Array.isArray(hnRes.value?.hits)) {
         for (const h of hnRes.value.hits) {
           if (!h.title) continue;
@@ -90,13 +185,11 @@ export const NewsPage: React.FC = () => {
         }
       }
 
+      // Dev.to
       if (devtoRes.status === 'fulfilled' && Array.isArray(devtoRes.value)) {
         for (const d of devtoRes.value) {
           if (!d.title) continue;
-          if (
-            customQuery.trim() &&
-            !d.title.toLowerCase().includes(customQuery.trim().toLowerCase())
-          ) {
+          if (filterLower && !d.title.toLowerCase().includes(filterLower)) {
             continue;
           }
           merged.push({
@@ -110,6 +203,7 @@ export const NewsPage: React.FC = () => {
             readingTimeMins: d.reading_time_minutes || undefined,
             coverImage: d.cover_image || undefined,
             tags: Array.isArray(d.tag_list) ? d.tag_list.slice(0, 3) : undefined,
+            devtoId: d.id,
           });
         }
       }
@@ -144,7 +238,94 @@ export const NewsPage: React.FC = () => {
     }
   };
 
-  const displayedArticles = category === 'saved' ? savedArticles : articles;
+  const handleOpenInBookReader = async (art: NewsArticle) => {
+    if (art.hfMarkdown) {
+      navigate('/reader', {
+        state: {
+          title: art.title,
+          subtitle: `${art.source} • ${art.author}`,
+          markdown: art.hfMarkdown,
+          sourceUrl: art.url,
+        },
+      });
+      return;
+    }
+
+    setOpeningId(art.id);
+    try {
+      if (art.source === 'Dev.to' && art.devtoId) {
+        const resp = await fetch(`https://dev.to/api/articles/${art.devtoId}`);
+        const data = await resp.json();
+        const md = `# ${art.title}\n\n*By ${art.author} • Dev.to*\n\n---\n\n${data.body_markdown || data.description || ''}`;
+        navigate('/reader', {
+          state: {
+            title: art.title,
+            subtitle: `Dev.to • ${art.author}`,
+            markdown: md,
+            sourceUrl: art.url,
+          },
+        });
+        return;
+      }
+
+      // Extract readable article markdown via serverless /api/read-article
+      const resp = await fetch(`/api/read-article?url=${encodeURIComponent(art.url)}`);
+      const data = await resp.json().catch(() => ({}));
+      const md =
+        resp.ok && data?.markdown
+          ? data.markdown
+          : `# ${art.title}\n\nCould not extract full article text automatically.\n\n[Open Original Article](${art.url})`;
+      navigate('/reader', {
+        state: {
+          title: art.title,
+          subtitle: `${art.source} • ${art.author}`,
+          markdown: md,
+          sourceUrl: art.url,
+        },
+      });
+    } catch {
+      navigate('/reader', {
+        state: {
+          title: art.title,
+          subtitle: `${art.source} • ${art.author}`,
+          markdown: `# ${art.title}\n\nCould not fetch article offline.\n\n[Open Original Article](${art.url})`,
+          sourceUrl: art.url,
+        },
+      });
+    } finally {
+      setOpeningId(null);
+    }
+  };
+
+  const displayedArticles = useMemo(() => {
+    const base = category === 'saved' ? savedArticles : articles;
+    const q = searchQuery.trim().toLowerCase();
+    const now = Date.now();
+    const maxAgeMs =
+      dateFilter === 'today'
+        ? 24 * 60 * 60 * 1000
+        : dateFilter === '7d'
+        ? 7 * 24 * 60 * 60 * 1000
+        : dateFilter === '30d'
+        ? 30 * 24 * 60 * 60 * 1000
+        : null;
+
+    return base.filter((a) => {
+      if (maxAgeMs !== null && a.publishedAt) {
+        const ts = new Date(a.publishedAt).getTime();
+        if (!Number.isNaN(ts) && now - ts > maxAgeMs) return false;
+      }
+      if (q) {
+        return (
+          a.title.toLowerCase().includes(q) ||
+          a.author.toLowerCase().includes(q) ||
+          a.source.toLowerCase().includes(q) ||
+          (a.tags || []).some((t) => t.toLowerCase().includes(q))
+        );
+      }
+      return true;
+    });
+  }, [category, savedArticles, articles, searchQuery, dateFilter]);
 
   return (
     <div className="space-y-5 pb-20 md:pb-6 animate-in fade-in duration-200">
@@ -156,7 +337,7 @@ export const NewsPage: React.FC = () => {
             AI &amp; Tech News Feed
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Live AI, ML, Python, C &amp; Developer articles pulled automatically from Hacker News &amp; Dev.to.
+            Live papers &amp; articles from Hugging Face, Hacker News &amp; Dev.to — opens in your Book Reader.
           </p>
         </div>
 
@@ -166,9 +347,9 @@ export const NewsPage: React.FC = () => {
             if (category === 'saved') setCategory('ai');
             else fetchNews(category, searchQuery);
           }}
-          className="flex items-center gap-2"
+          className="flex flex-wrap items-center gap-2"
         >
-          <div className="relative flex-1 sm:w-56">
+          <div className="relative flex-1 sm:w-52">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -177,6 +358,19 @@ export const NewsPage: React.FC = () => {
               placeholder="Search AI / Tech..."
               className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
+          </div>
+          <div className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs">
+            <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <select
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value as 'all' | 'today' | '7d' | '30d')}
+              className="bg-transparent text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none"
+            >
+              <option value="all">All Dates</option>
+              <option value="today">Today (24h)</option>
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+            </select>
           </div>
           <button
             type="submit"
@@ -235,7 +429,7 @@ export const NewsPage: React.FC = () => {
       {loading ? (
         <div className="py-16 flex items-center justify-center gap-2 text-xs text-slate-500">
           <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
-          Fetching latest AI &amp; Tech articles...
+          Fetching Hugging Face, Hacker News &amp; Dev.to...
         </div>
       ) : displayedArticles.length === 0 ? (
         <div className="py-16 text-center text-xs text-slate-400 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
@@ -247,6 +441,7 @@ export const NewsPage: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {displayedArticles.map((art) => {
             const isSaved = savedIds.has(art.id);
+            const isOpening = openingId === art.id;
             const dateStr = art.publishedAt
               ? new Date(art.publishedAt).toLocaleDateString('en-IN', {
                   day: '2-digit',
@@ -270,7 +465,9 @@ export const NewsPage: React.FC = () => {
                     <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wide">
                       <span
                         className={`px-2 py-0.5 rounded-full ${
-                          art.source === 'Hacker News'
+                          art.source === 'Hugging Face'
+                            ? 'bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300'
+                            : art.source === 'Hacker News'
                             ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
                             : 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300'
                         }`}
@@ -319,14 +516,19 @@ export const NewsPage: React.FC = () => {
                     >
                       <Bookmark className="w-3.5 h-3.5" />
                     </button>
-                    <a
-                      href={art.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold"
+                    <button
+                      type="button"
+                      disabled={isOpening}
+                      onClick={() => handleOpenInBookReader(art)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11px] font-semibold"
                     >
-                      Read <ExternalLink className="w-3 h-3" />
-                    </a>
+                      {isOpening ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <BookOpen className="w-3 h-3" />
+                      )}
+                      {isOpening ? 'Opening...' : 'Read Book'}
+                    </button>
                   </div>
                 </div>
               </div>

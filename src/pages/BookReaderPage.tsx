@@ -21,6 +21,7 @@ import {
   Pause,
   Headphones,
   Clock,
+  ExternalLink,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -28,6 +29,7 @@ interface BookReaderState {
   subtitle?: string;
   markdown?: string;
   storagePath?: string;
+  sourceUrl?: string;
 }
 
 type ReaderTheme = 'light' | 'sepia' | 'night';
@@ -371,6 +373,18 @@ export const BookReaderPage: React.FC = () => {
                 <List className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Index</span>
               </button>
+            )}
+
+            {state.sourceUrl && (
+              <a
+                href={state.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open original source"
+                className="p-1.5 rounded-xl border border-current/15 opacity-75 hover:opacity-100"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
             )}
           </div>
         </header>
