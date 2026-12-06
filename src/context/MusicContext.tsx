@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 
 export const YT_PLAYLIST_STORAGE_KEY = 'avdhut_yt_playlist_url_v1';
 export const YT_PLAYLISTS_STORAGE_KEY = 'avdhut_yt_playlists_v1';
@@ -50,6 +50,7 @@ interface MusicContextType {
   setCurrentIdx: (idx: number) => void;
   activeTrack: YtTrack | null;
   isPlaying: boolean;
+  isPaused: boolean;
   setIsPlaying: (playing: boolean) => void;
   mediaMode: MediaMode;
   setMediaMode: (mode: MediaMode) => void;
@@ -57,6 +58,20 @@ interface MusicContextType {
   setShuffleOn: (val: boolean) => void;
   loopOn: boolean;
   setLoopOn: (val: boolean) => void;
+  currentTime: number;
+  duration: number;
+  volume: number;
+  isMuted: boolean;
+  playbackRate: number;
+  setProgress: (cur: number, dur: number) => void;
+  setPlayerPausedState: (paused: boolean) => void;
+  registerIframe: (el: HTMLIFrameElement | null) => void;
+  togglePlayPause: () => void;
+  seekTo: (seconds: number) => void;
+  skipBy: (deltaSeconds: number) => void;
+  setVolumeLevel: (vol: number) => void;
+  toggleMute: () => void;
+  setSpeed: (rate: number) => void;
   loadingPlaylist: boolean;
   playlistError: string;
   fetchPlaylist: (urlOrId: string) => Promise<string | null>;
@@ -82,11 +97,33 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [tracks, setTracks] = useState<YtTrack[]>([]);
   const [currentIdx, setCurrentIdx] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
   const [mediaMode, setMediaMode] = useState<MediaMode>('mp3');
   const [shuffleOn, setShuffleOn] = useState<boolean>(false);
   const [loopOn, setLoopOn] = useState<boolean>(false);
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [duration, setDuration] = useState<number>(0);
+  const [volume, setVolume] = useState<number>(85);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [loadingPlaylist, setLoadingPlaylist] = useState<boolean>(false);
   const [playlistError, setPlaylistError] = useState<string>('');
+
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const registerIframe = useCallback((el: HTMLIFrameElement | null) => {
+    iframeRef.current = el;
+  }, []);
+
+  const sendCommand = useCallback((func: string, args: unknown[] = []) => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const persistPlaylists = (next: SavedPlaylist[]) => {
     setPlaylists(next);
@@ -128,8 +165,11 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setPlaylistTitle(resolvedTitle);
       setTracks(data.tracks || []);
       setCurrentIdx(0);
+      setCurrentTime(0);
+      setDuration(0);
       if ((data.tracks || []).length > 0) {
         setIsPlaying(true);
+        setIsPaused(false);
       }
       return resolvedTitle;
     } catch (err: unknown) {
@@ -165,6 +205,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } else {
         setTracks([]);
         setIsPlaying(false);
+        setIsPaused(false);
       }
     }
   };
@@ -187,13 +228,19 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const playTrackAt = (idx: number) => {
     setCurrentIdx(idx);
+    setCurrentTime(0);
+    setDuration(0);
     setIsPlaying(true);
+    setIsPaused(false);
   };
 
   const playPrev = () => {
     if (tracks.length === 0) return;
     setCurrentIdx((i) => (i - 1 + tracks.length) % tracks.length);
+    setCurrentTime(0);
+    setDuration(0);
     setIsPlaying(true);
+    setIsPaused(false);
   };
 
   const playNext = () => {
@@ -205,12 +252,78 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } else {
       setCurrentIdx((i) => (i + 1) % tracks.length);
     }
+    setCurrentTime(0);
+    setDuration(0);
     setIsPlaying(true);
+    setIsPaused(false);
+  };
+
+  const togglePlayPause = () => {
+    if (!isPlaying) {
+      if (tracks.length > 0) {
+        setIsPlaying(true);
+        setIsPaused(false);
+      }
+      return;
+    }
+    if (isPaused) {
+      sendCommand('playVideo');
+      setIsPaused(false);
+    } else {
+      sendCommand('pauseVideo');
+      setIsPaused(true);
+    }
+  };
+
+  const seekTo = (seconds: number) => {
+    const clamped = Math.max(0, duration > 0 ? Math.min(duration, seconds) : seconds);
+    setCurrentTime(clamped);
+    sendCommand('seekTo', [clamped, true]);
+  };
+
+  const skipBy = (deltaSeconds: number) => {
+    seekTo(currentTime + deltaSeconds);
+  };
+
+  const setVolumeLevel = (vol: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(vol)));
+    setVolume(clamped);
+    if (clamped > 0 && isMuted) {
+      sendCommand('unMute');
+      setIsMuted(false);
+    }
+    sendCommand('setVolume', [clamped]);
+  };
+
+  const toggleMute = () => {
+    if (isMuted) {
+      sendCommand('unMute');
+      setIsMuted(false);
+    } else {
+      sendCommand('mute');
+      setIsMuted(true);
+    }
+  };
+
+  const setSpeed = (rate: number) => {
+    setPlaybackRate(rate);
+    sendCommand('setPlaybackRate', [rate]);
   };
 
   const stopPlayback = () => {
     setIsPlaying(false);
+    setIsPaused(false);
+    setCurrentTime(0);
   };
+
+  const setProgress = useCallback((cur: number, dur: number) => {
+    if (!Number.isNaN(cur)) setCurrentTime(cur);
+    if (!Number.isNaN(dur) && dur > 0) setDuration(dur);
+  }, []);
+
+  const setPlayerPausedState = useCallback((paused: boolean) => {
+    setIsPaused(paused);
+  }, []);
 
   return (
     <MusicContext.Provider
@@ -228,6 +341,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setCurrentIdx,
         activeTrack,
         isPlaying,
+        isPaused,
         setIsPlaying,
         mediaMode,
         setMediaMode,
@@ -235,6 +349,20 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setShuffleOn,
         loopOn,
         setLoopOn,
+        currentTime,
+        duration,
+        volume,
+        isMuted,
+        playbackRate,
+        setProgress,
+        setPlayerPausedState,
+        registerIframe,
+        togglePlayPause,
+        seekTo,
+        skipBy,
+        setVolumeLevel,
+        toggleMute,
+        setSpeed,
         loadingPlaylist,
         playlistError,
         fetchPlaylist,

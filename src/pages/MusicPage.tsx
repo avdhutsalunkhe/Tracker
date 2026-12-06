@@ -21,9 +21,22 @@ import {
   Video,
   Plus,
   X,
+  Volume2,
+  VolumeX,
+  RotateCcw,
+  RotateCw,
+  Square,
 } from 'lucide-react';
 
 export { YT_PLAYLIST_STORAGE_KEY } from '../context/MusicContext';
+
+const formatSec = (sec: number) => {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const total = Math.floor(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+};
 
 interface LocalAudioTrack {
   id: string;
@@ -57,6 +70,18 @@ export const MusicPage: React.FC = () => {
     playNext,
     playPrev,
     stopPlayback,
+    isPaused,
+    currentTime,
+    duration,
+    volume,
+    isMuted,
+    playbackRate,
+    togglePlayPause,
+    seekTo,
+    skipBy,
+    setVolumeLevel,
+    toggleMute,
+    setSpeed,
   } = useMusic();
 
   // Offline Focus Soundscapes
@@ -407,16 +432,20 @@ export const MusicPage: React.FC = () => {
                 <div className="min-w-0 flex-1">
                   <span
                     className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase mb-1 ${
-                      activeTrack
+                      activeTrack && !isPaused
                         ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        : activeTrack && isPaused
+                          ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
                     }`}
                   >
                     {activeTrack
-                      ? mediaMode === 'mp3'
-                        ? 'Playing Background MP3'
-                        : 'Playing Video (MP4)'
-                      : 'Paused'}
+                      ? isPaused
+                        ? 'Paused (Continue anytime)'
+                        : mediaMode === 'mp3'
+                          ? 'Playing Background MP3'
+                          : 'Playing Video (MP4)'
+                      : 'Ready'}
                   </span>
                   <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                     {selectedTrack.title}
@@ -425,15 +454,57 @@ export const MusicPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* YouTube-style Seek Bar */}
+              <div className="space-y-1">
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(duration || 1, 1)}
+                  step={1}
+                  value={Math.min(currentTime, duration || currentTime || 0)}
+                  onChange={(e) => seekTo(Number(e.target.value))}
+                  disabled={!activeTrack || !duration}
+                  aria-label="Seek track position"
+                  className="w-full h-1.5 accent-indigo-600 cursor-pointer disabled:opacity-40"
+                />
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
+                  <span>{formatSec(currentTime)}</span>
+                  <span>{duration > 0 ? formatSec(duration) : '--:--'}</span>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => (activeTrack ? stopPlayback() : playTrackAt(currentIdx))}
+                    onClick={() => (activeTrack ? togglePlayPause() : playTrackAt(currentIdx))}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
                   >
-                    {activeTrack ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                    {activeTrack ? 'Stop' : 'Play'}
+                    {activeTrack && !isPaused ? (
+                      <Pause className="w-3.5 h-3.5" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5" />
+                    )}
+                    {activeTrack ? (isPaused ? 'Continue' : 'Pause') : 'Play'}
+                  </button>
+                  {activeTrack && (
+                    <button
+                      type="button"
+                      onClick={stopPlayback}
+                      title="Stop & Close Player"
+                      className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800"
+                    >
+                      <Square className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => skipBy(-10)}
+                    disabled={!activeTrack}
+                    title="Rewind 10s"
+                    className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
@@ -450,6 +521,15 @@ export const MusicPage: React.FC = () => {
                     className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800"
                   >
                     <SkipForward className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => skipBy(10)}
+                    disabled={!activeTrack}
+                    title="Forward 10s"
+                    className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
@@ -478,6 +558,55 @@ export const MusicPage: React.FC = () => {
                   >
                     <Repeat className="w-3.5 h-3.5" />
                   </button>
+                </div>
+              </div>
+
+              {/* Volume & Playback Speed */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                <div className="flex items-center gap-2 min-w-[140px]">
+                  <button
+                    type="button"
+                    onClick={toggleMute}
+                    title={isMuted ? 'Unmute' : 'Mute'}
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800"
+                  >
+                    {isMuted || volume === 0 ? (
+                      <VolumeX className="w-3.5 h-3.5" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={isMuted ? 0 : volume}
+                    onChange={(e) => setVolumeLevel(Number(e.target.value))}
+                    aria-label="Volume"
+                    className="w-24 h-1.5 accent-indigo-600 cursor-pointer"
+                  />
+                  <span className="text-[10px] font-mono text-slate-500 w-7 text-right">
+                    {isMuted ? 0 : volume}%
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] font-semibold text-slate-500 mr-1">Speed</span>
+                  {[0.75, 1, 1.25, 1.5, 2].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setSpeed(r)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors ${
+                        playbackRate === r
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                      }`}
+                    >
+                      {r}x
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>

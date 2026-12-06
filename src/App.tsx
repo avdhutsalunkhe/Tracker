@@ -166,6 +166,7 @@ const AppContent: React.FC = () => {
           <Route path="/reader" element={<BookReaderPage />} />
         </Routes>
         <ToastContainer />
+        <GlobalMusicPlayer />
       </div>
     );
   }

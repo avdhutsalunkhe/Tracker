@@ -254,9 +254,35 @@ interface MarkdownRendererProps {
   className?: string;
 }
 
+function unescapeLiquidKatex(tex: string): string {
+  return tex
+    .replace(/\\_/g, '_')
+    .replace(/\\\\(?=[a-zA-Z!;,|(){}\[\]^_])/g, '\\')
+    .trim();
+}
+
+function normalizeLiquidKatex(raw: string): string {
+  // Preserve fenced code blocks untouched
+  const parts = raw.split(/(```[\s\S]*?```)/g);
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1) return part;
+      return part
+        .replace(/\{%-?\s*katex\s+inline\s*-?%\}([\s\S]*?)\{%-?\s*endkatex\s*-?%\}/gi, (_, inner) => {
+          const cleaned = unescapeLiquidKatex(inner).replace(/\s*\n\s*/g, ' ');
+          return `$${cleaned}$`;
+        })
+        .replace(/\{%-?\s*katex\s*-?%\}([\s\S]*?)\{%-?\s*endkatex\s*-?%\}/gi, (_, inner) => {
+          const cleaned = unescapeLiquidKatex(inner);
+          return `\n$$\n${cleaned}\n$$\n`;
+        });
+    })
+    .join('');
+}
+
 function renderInline(line: string): React.ReactNode[] {
-  // Split by inline code (`...`), bold (**...**), italic (*...*), or markdown links [label](url)
-  const tokens = line.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\([^)]+\))/g);
+  // Split by inline code (`...`), inline math ($...$), bold (**...**), italic (*...*), or markdown links [label](url)
+  const tokens = line.split(/(`[^`]+`|\$[^$\n]+?\$|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\([^)]+\))/g);
   return tokens.map((tok, i) => {
     if (tok.startsWith('`') && tok.endsWith('`') && tok.length >= 2) {
       return (
@@ -267,6 +293,9 @@ function renderInline(line: string): React.ReactNode[] {
           {tok.slice(1, -1)}
         </code>
       );
+    }
+    if (tok.startsWith('$') && tok.endsWith('$') && tok.length >= 2) {
+      return <MathText key={i} text={tok} />;
     }
     if (tok.startsWith('**') && tok.endsWith('**') && tok.length >= 4) {
       return (
@@ -307,7 +336,8 @@ function renderInline(line: string): React.ReactNode[] {
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, className = '' }) => {
   if (!text) return null;
 
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const normalizedText = normalizeLiquidKatex(text.replace(/\r\n/g, '\n'));
+  const lines = normalizedText.split('\n');
   const blocks: React.ReactNode[] = [];
   let i = 0;
 
@@ -330,6 +360,39 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
           lang={lang}
           initialCode={codeLines.join('\n')}
         />
+      );
+      continue;
+    }
+
+    // Multi-line or standalone block math $$ ... $$
+    const trimmedLine = line.trim();
+    if (trimmedLine.startsWith('$$')) {
+      if (trimmedLine.length > 2 && trimmedLine.endsWith('$$')) {
+        blocks.push(
+          <div key={`math-${i}`} className="my-2 overflow-x-auto">
+            <MathText text={trimmedLine} />
+          </div>
+        );
+        i++;
+        continue;
+      }
+      const mathLines: string[] = [];
+      const firstRest = trimmedLine.slice(2).trim();
+      if (firstRest) mathLines.push(firstRest);
+      i++;
+      while (i < lines.length && !lines[i].trim().endsWith('$$')) {
+        mathLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) {
+        const lastRest = lines[i].trim().slice(0, -2).trim();
+        if (lastRest) mathLines.push(lastRest);
+        i++; // skip closing $$
+      }
+      blocks.push(
+        <div key={`math-${i}`} className="my-2 overflow-x-auto">
+          <MathText text={`$$\n${mathLines.join('\n')}\n$$`} />
+        </div>
       );
       continue;
     }
