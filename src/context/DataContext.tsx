@@ -1592,13 +1592,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setData((prev) => ({
       ...prev,
-      timetableBlocks: [...(prev.timetableBlocks || []), ...seeded].sort((a, b) =>
+      timetableBlocks: [...seeded].sort((a, b) =>
         a.start_time.localeCompare(b.start_time)
       ),
     }));
-    showToast({ type: 'success', title: 'Sample Routine Loaded', message: `Added ${seeded.length} routine blocks.` });
+    showToast({ type: 'success', title: 'Working Routine Loaded', message: `Loaded ${seeded.length} Mon–Sat routine blocks.` });
 
     if (user?.id && isSupabaseConfigured && supabase) {
+      await supabase.from('timetable_blocks').delete().eq('user_id', user.id);
       await supabase.from('timetable_blocks').insert(seeded).then(({ error }) => {
         if (error) console.warn('sample routine sync:', error.message);
       });

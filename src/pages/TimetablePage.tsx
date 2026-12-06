@@ -24,12 +24,17 @@ import {
   Edit2,
   Clock,
   Target,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 export const TimetablePage: React.FC = () => {
   const navigate = useNavigate();
   const {
     selectedDate,
+    goToPrevDay,
+    goToToday,
+    goToNextDay,
     timetableBlocks,
     allottedSlots,
     subjects,
@@ -258,15 +263,13 @@ export const TimetablePage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          {timetableBlocks.length === 0 && (
-            <button
-              type="button"
-              onClick={loadSampleRoutine}
-              className="px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 text-xs font-semibold hover:bg-indigo-100 transition-colors"
-            >
-              Load Working Routine (Mon–Sat)
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={loadSampleRoutine}
+            className="px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 text-xs font-semibold hover:bg-indigo-100 transition-colors"
+          >
+            Load Working Routine (Mon–Sat)
+          </button>
           <button
             type="button"
             onClick={() => updateSettings({ daily_study_goal_hours: Math.min(16, Math.max(1, totalFreeHours)) })}
@@ -280,10 +283,37 @@ export const TimetablePage: React.FC = () => {
 
       {/* Vertical Daily Timeline */}
       <div className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 sm:p-5 shadow-sm space-y-3">
-        <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            Visual Timeline ({selectedDate})
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              Visual Timeline ({selectedDate} · {new Date(`${selectedDate}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })})
+            </h2>
+            <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={goToPrevDay}
+                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                title="Previous day"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={goToToday}
+                className="px-2 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 border-x border-slate-200 dark:border-slate-700"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={goToNextDay}
+                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                title="Next day"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
           <span className="text-[11px] text-slate-400 tabular-nums">
             Now: {String(Math.floor(nowMins / 60)).padStart(2, '0')}:{String(nowMins % 60).padStart(2, '0')}
           </span>
