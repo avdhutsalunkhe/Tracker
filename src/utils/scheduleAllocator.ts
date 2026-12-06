@@ -174,11 +174,12 @@ export function autoAllocateStudySlots(params: {
   if (rawChunks.length === 0) return lockedSlots;
 
   const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const refDateStr = dateStr > todayStr ? dateStr : todayStr;
   const subjectMap = new Map(subjects.map((s) => [s.id, s]));
 
-  // 1. Overdue & Due-Today Revisions
+  // 1. Overdue & Due-Today Revisions (includes any topic checkmarked with next_revision_date)
   const dueRevisions = topics
-    .filter((t) => t.status === 'Completed' && t.next_revision_date && t.next_revision_date <= todayStr)
+    .filter((t) => Boolean(t.next_revision_date) && t.next_revision_date! <= refDateStr)
     .sort((a, b) => (a.next_revision_date || '').localeCompare(b.next_revision_date || ''));
 
   // 2. High-Weightage + Low-Confidence GATE Topics
@@ -196,7 +197,10 @@ export function autoAllocateStudySlots(params: {
   const reviewCards = flashcards.filter((f) => f.needs_review);
 
   const totalChunks = rawChunks.length;
-  const revTarget = Math.max(dueRevisions.length > 0 ? 1 : 0, Math.round(totalChunks * 0.25));
+  const revTarget =
+    dueRevisions.length > 0
+      ? Math.min(dueRevisions.length, Math.max(1, Math.round(totalChunks * 0.4)))
+      : 0;
   const pyqTarget = Math.max(1, Math.round(totalChunks * 0.2));
 
   const generated: AllottedSlot[] = [...lockedSlots];
