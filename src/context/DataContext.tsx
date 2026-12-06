@@ -229,7 +229,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!userSettings) {
           const defaultSettings: UserSettings = {
             user_id: currentUserId,
-            gate_exam_date: '2027-02-06',
+            gate_exam_date: '2028-02-05',
             daily_study_goal_hours: 6.0,
             pomodoro_focus_mins: 50,
             pomodoro_break_mins: 10,

@@ -79,7 +79,7 @@ export const AnalyticsPage: React.FC = () => {
     ctx.fillStyle = '#64748B';
     ctx.font = '16px Inter, system-ui, sans-serif';
     ctx.fillText(
-      `Target Exam: ${settings?.gate_exam_date || '2027-02-06'} · Daily Goal: ${settings?.daily_study_goal_hours || 6}h/day`,
+      `Target Exam: ${settings?.gate_exam_date || '2028-02-05'} · Daily Goal: ${settings?.daily_study_goal_hours || 6}h/day`,
       56,
       410
     );

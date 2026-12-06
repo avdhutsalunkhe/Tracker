@@ -127,6 +127,10 @@ export const SAMPLE_ROUTINE_BLOCKS: Array<Omit<TimetableBlock, 'id' | 'user_id' 
   // 18:00 - 20:30 (2.5 hrs) stays free for Auto-Planned Self-Study
   { title: 'Evening Lecture', start_time: '20:30', end_time: '22:00', day_type: 'Mon-Sat', category: 'Fixed' },
   // 22:00 - 23:30 (1.5 hrs) stays free for Auto-Planned Revision / Practice
+  // Human Sunday Rest & Personal Blocks (leaves ~09:00-12:30 & 16:00-19:00 for Revision/Mock)
+  { title: 'Sunday Morning Rest & Breakfast', start_time: '06:00', end_time: '09:00', day_type: 'Sunday', category: 'Rest' },
+  { title: 'Sunday Lunch, Nap & Recharge', start_time: '12:30', end_time: '16:00', day_type: 'Sunday', category: 'Rest' },
+  { title: 'Sunday Evening Family & Wind-Down', start_time: '19:00', end_time: '23:30', day_type: 'Sunday', category: 'Personal' },
 ];
 
 export function autoAllocateStudySlots(params: {
@@ -171,7 +175,11 @@ export function autoAllocateStudySlots(params: {
     }
   }
 
-  if (rawChunks.length === 0) return lockedSlots;
+  const isSunday = new Date(`${dateStr}T12:00:00`).getDay() === 0;
+  // On Sunday, keep study human & balanced (max 4 chunks / ~4.5 hrs, leaving rest of day for recovery)
+  const effectiveChunks = isSunday ? rawChunks.slice(0, 4) : rawChunks;
+
+  if (effectiveChunks.length === 0) return lockedSlots;
 
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   const refDateStr = dateStr > todayStr ? dateStr : todayStr;
@@ -196,7 +204,7 @@ export function autoAllocateStudySlots(params: {
   // 3. PYQ Drills / Formula Vault
   const reviewCards = flashcards.filter((f) => f.needs_review);
 
-  const totalChunks = rawChunks.length;
+  const totalChunks = effectiveChunks.length;
   const revTarget =
     dueRevisions.length > 0
       ? Math.min(dueRevisions.length, Math.max(1, Math.round(totalChunks * 0.4)))
@@ -207,7 +215,7 @@ export function autoAllocateStudySlots(params: {
   let revIdx = 0;
   let topicIdx = 0;
 
-  rawChunks.forEach((chunk, idx) => {
+  effectiveChunks.forEach((chunk, idx) => {
     const id =
       typeof crypto !== 'undefined' && crypto.randomUUID
         ? crypto.randomUUID()

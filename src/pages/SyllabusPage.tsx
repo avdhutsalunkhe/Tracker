@@ -194,7 +194,7 @@ export const SyllabusPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <FileText className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-            GATE 2027 Syllabus
+            GATE 2028 Syllabus
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {activePaper.organizingInstitute} — Click any section card to inspect & track topics.

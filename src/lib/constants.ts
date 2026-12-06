@@ -90,7 +90,7 @@ export function getRevisionStage(revisionCount: number): RevisionStageInfo {
 }
 
 // Default GATE exam target date
-export const DEFAULT_GATE_EXAM_DATE = '2027-02-06';
+export const DEFAULT_GATE_EXAM_DATE = '2028-02-05';
 export const DEFAULT_DAILY_STUDY_GOAL_HOURS = 6.0;
 
 // Color palette choices for subjects

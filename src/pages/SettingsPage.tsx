@@ -166,7 +166,7 @@ export const SettingsPage: React.FC = () => {
   const [pendingImport, setPendingImport] = useState<StorageData | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [examDate, setExamDate] = useState(settings?.gate_exam_date || '2027-02-06');
+  const [examDate, setExamDate] = useState(settings?.gate_exam_date || '2028-02-05');
   const [dailyGoalHours, setDailyGoalHours] = useState(settings?.daily_study_goal_hours || 6.0);
   const [pomodoroFocus, setPomodoroFocus] = useState(settings?.pomodoro_focus_mins || 50);
   const [pomodoroBreak, setPomodoroBreak] = useState(settings?.pomodoro_break_mins || 10);

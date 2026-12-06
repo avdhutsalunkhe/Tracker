@@ -21,7 +21,7 @@ export const GATE_SYLLABUS_PAPERS: GatePaperSyllabus[] = [
   {
     code: 'CS',
     name: 'Computer Science and Information Technology',
-    organizingInstitute: 'GATE 2027 · IIT Madras',
+    organizingInstitute: 'GATE 2028',
     sections: [
       {
         sectionNumber: 1,
@@ -213,7 +213,7 @@ export const GATE_SYLLABUS_PAPERS: GatePaperSyllabus[] = [
   {
     code: 'DA',
     name: 'Data Science and Artificial Intelligence',
-    organizingInstitute: 'GATE 2027 · IIT Madras',
+    organizingInstitute: 'GATE 2028',
     sections: [
       {
         sectionNumber: 1,
