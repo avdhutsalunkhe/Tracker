@@ -317,8 +317,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
           : level === 2
             ? 'text-[13px] font-bold text-slate-900 dark:text-slate-100 mt-2.5 mb-1'
             : 'text-xs font-bold text-slate-800 dark:text-slate-200 mt-2 mb-0.5';
+      const headingTextPlain = content.replace(/[*`]/g, '').trim();
       blocks.push(
-        <div key={`h-${i}`} className={cls}>
+        <div key={`h-${i}`} data-md-heading={headingTextPlain} className={cls}>
           {renderInline(content)}
         </div>
       );

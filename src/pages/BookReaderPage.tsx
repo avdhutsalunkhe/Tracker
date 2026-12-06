@@ -144,14 +144,24 @@ export const BookReaderPage: React.FC = () => {
   const jumpToHeading = (headingText: string) => {
     const el = scrollRef.current;
     if (!el) return;
-    const candidates = Array.from(el.querySelectorAll('h1, h2, h3, h4, p, strong'));
-    const target = candidates.find((node) =>
-      (node.textContent || '').trim().toLowerCase().includes(headingText.toLowerCase())
-    );
+    const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+    const wanted = norm(headingText);
+    const headings = Array.from(el.querySelectorAll('[data-md-heading], h1, h2, h3, h4'));
+    const target =
+      headings.find((node) => {
+        const attr = node.getAttribute('data-md-heading');
+        return norm(attr || node.textContent || '') === wanted;
+      }) ||
+      headings.find((node) => {
+        const attr = node.getAttribute('data-md-heading');
+        return norm(attr || node.textContent || '').includes(wanted);
+      });
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-    setShowToc(false);
+    if (window.innerWidth < 640) {
+      setShowToc(false);
+    }
   };
 
   const themeClasses: Record<ReaderTheme, string> = {
