@@ -256,8 +256,9 @@ interface MarkdownRendererProps {
 
 function unescapeLiquidKatex(tex: string): string {
   return tex
-    .replace(/\\_/g, '_')
-    .replace(/\\\\(?=[a-zA-Z!;,|(){}\[\]^_])/g, '\\')
+    .replace(/\\\\/g, '\u0000')
+    .replace(/\\([_*\[\]])/g, '$1')
+    .replace(/\u0000/g, '\\')
     .trim();
 }
 
