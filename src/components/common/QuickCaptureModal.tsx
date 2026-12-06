@@ -70,9 +70,9 @@ export const QuickCaptureModal: React.FC = () => {
         type="button"
         onClick={() => setIsOpen(true)}
         title="Quick Capture (Ctrl+Shift+N)"
-        className="fixed bottom-20 md:bottom-6 left-4 z-30 inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-lg"
+        className="fixed bottom-20 md:bottom-6 left-3 sm:left-4 z-30 inline-flex items-center justify-center gap-1.5 w-11 h-11 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-lg active:scale-95 transition-transform"
       >
-        <Plus className="w-4 h-4" />
+        <Plus className="w-5 h-5 sm:w-4 sm:h-4" />
         <span className="hidden sm:inline">Quick Capture</span>
       </button>
 
