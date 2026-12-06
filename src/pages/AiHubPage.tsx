@@ -30,6 +30,10 @@ import {
 
 import { AiArchitectStudio } from '../components/ai/AiArchitectStudio';
 import { AlgoAndTransformerVisualizer } from '../components/ai/AlgoAndTransformerVisualizer';
+import {
+  AiModelComparisonSuite,
+  ComparisonSubTab,
+} from '../components/ai/AiModelComparisonSuite';
 import { Briefcase, GitMerge } from 'lucide-react';
 
 type AiTab = 'models' | 'tech' | 'architect' | 'visualizer' | 'dsa' | 'codeforces' | 'career';
@@ -63,6 +67,7 @@ const CF_SOLVED_KEY = 'avdhut_ai_cf_solved_v1';
 const CF_HANDLE_KEY = 'avdhut_ai_cf_handle_v1';
 
 export const AiHubPage: React.FC = () => {
+  const [compareSubTab, setCompareSubTab] = useState<ComparisonSubTab>('explorer');
   const [activeTab, setActiveTabState] = useState<AiTab>(() => {
     try {
       const saved = sessionStorage.getItem('avdhut_ai_active_tab_v1') as AiTab | null;
@@ -387,8 +392,16 @@ export const AiHubPage: React.FC = () => {
         </div>
       </div>
 
-      {/* ================= TAB 1: AI MODELS & SCORES ================= */}
+      {/* ================= TAB 1: AI MODELS & COMPARISON SUITE ================= */}
       {activeTab === 'models' && (
+        <AiModelComparisonSuite
+          activeSubTab={compareSubTab}
+          onChangeSubTab={setCompareSubTab}
+        />
+      )}
+
+      {/* Legacy quick cards kept hidden unless needed — replaced by AiModelComparisonSuite */}
+      {false && activeTab === 'models' && (
         <div className="space-y-4">
           {/* Quick Highlights */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
