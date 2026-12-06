@@ -268,6 +268,74 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+export interface SupabaseStorageStats {
+  usedBytes: number;
+  fileCount: number;
+  docsBytes: number;
+  formulaImagesBytes: number;
+  source: 'cloud' | 'local-cache';
+}
+
+export async function fetchSupabaseStorageStats(userId?: string): Promise<SupabaseStorageStats> {
+  const effectiveId = userId || 'local_guest_user';
+  const cachedDocs = getCachedStudyDocuments(effectiveId);
+  const cachedBytes = cachedDocs.reduce((acc, d) => acc + (Number(d.file_size) || 0), 0);
+
+  if (!userId || !isSupabaseConfigured || !supabase) {
+    return {
+      usedBytes: cachedBytes,
+      fileCount: cachedDocs.length,
+      docsBytes: cachedBytes,
+      formulaImagesBytes: 0,
+      source: 'local-cache',
+    };
+  }
+
+  let docsBytes = 0;
+  let docsCount = 0;
+  let formulaImagesBytes = 0;
+  let formulaCount = 0;
+
+  try {
+    const { data: docRows } = await supabase
+      .from('study_documents')
+      .select('file_size')
+      .eq('user_id', userId);
+    if (Array.isArray(docRows)) {
+      docsCount = docRows.length;
+      docsBytes = docRows.reduce((sum, r) => sum + (Number((r as { file_size?: number }).file_size) || 0), 0);
+    }
+  } catch {
+    docsBytes = cachedBytes;
+    docsCount = cachedDocs.length;
+  }
+
+  try {
+    const { data: imgFiles } = await supabase.storage
+      .from(BUCKET)
+      .list(`${userId}/formula-images`, { limit: 500 });
+    if (Array.isArray(imgFiles)) {
+      for (const f of imgFiles) {
+        const sz = Number((f as { metadata?: { size?: number } }).metadata?.size || 0);
+        if (sz > 0) {
+          formulaImagesBytes += sz;
+          formulaCount++;
+        }
+      }
+    }
+  } catch {
+    // ignore storage list errors
+  }
+
+  return {
+    usedBytes: docsBytes + formulaImagesBytes,
+    fileCount: docsCount + formulaCount,
+    docsBytes,
+    formulaImagesBytes,
+    source: 'cloud',
+  };
+}
+
 export async function uploadFormulaImage(userId: string, file: File): Promise<string> {
   if (!userId || !isSupabaseConfigured || !supabase) {
     throw new Error('Sign in with your Supabase account to upload formula images.');

@@ -20,6 +20,7 @@ import {
   Music,
   Newspaper,
   Sparkles,
+  Film,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 
@@ -42,6 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
     { to: '/music', label: 'Focus Music', icon: Music },
     { to: '/news', label: 'AI & Tech News', icon: Newspaper },
     { to: '/ai', label: 'AI Hub & DSA', icon: Sparkles },
+    { to: '/movie', label: 'Movie Theater', icon: Film },
     { to: '/analytics', label: 'Analytics', icon: BarChart3 },
     { to: '/settings', label: 'Settings', icon: Settings },
   ];

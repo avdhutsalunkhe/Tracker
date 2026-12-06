@@ -20,6 +20,11 @@ import {
 } from '../lib/emailNotifications';
 import { StorageData } from '../lib/storage';
 import {
+  fetchSupabaseStorageStats,
+  formatFileSize,
+  SupabaseStorageStats,
+} from '../lib/studyDocuments';
+import {
   Settings,
   Calendar,
   Download,
@@ -34,6 +39,8 @@ import {
   Mail,
   Send,
   Music,
+  HardDrive,
+  RefreshCw,
 } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
@@ -58,6 +65,30 @@ export const SettingsPage: React.FC = () => {
   const [resetting, setResetting] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [habitToDelete, setHabitToDelete] = useState<{ id: string; title: string } | null>(null);
+  const [storageStats, setStorageStats] = useState<SupabaseStorageStats | null>(null);
+  const [loadingStorageStats, setLoadingStorageStats] = useState(false);
+  const [storagePlanGb, setStoragePlanGb] = useState<1 | 100>(() => {
+    try {
+      return localStorage.getItem('avdhut_supabase_plan_gb') === '100' ? 100 : 1;
+    } catch {
+      return 1;
+    }
+  });
+
+  const refreshSupabaseStorage = async () => {
+    setLoadingStorageStats(true);
+    try {
+      const stats = await fetchSupabaseStorageStats(user?.id);
+      setStorageStats(stats);
+    } finally {
+      setLoadingStorageStats(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshSupabaseStorage();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
   const [pendingImport, setPendingImport] = useState<StorageData | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -878,6 +909,92 @@ export const SettingsPage: React.FC = () => {
             </span>
           </div>
         </div>
+
+        {/* Supabase Storage Remaining Meter */}
+        {(() => {
+          const quotaBytes = storagePlanGb * 1024 * 1024 * 1024;
+          const usedBytes = storageStats?.usedBytes ?? 0;
+          const remainingBytes = Math.max(0, quotaBytes - usedBytes);
+          const pctUsed = Math.min(100, (usedBytes / quotaBytes) * 100);
+          const formatQuota = (b: number) =>
+            b >= 1024 * 1024 * 1024
+              ? `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`
+              : formatFileSize(b);
+          return (
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
+                  <HardDrive className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Supabase Storage Remaining</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={storagePlanGb}
+                    onChange={(e) => {
+                      const val = Number(e.target.value) === 100 ? 100 : 1;
+                      setStoragePlanGb(val);
+                      try {
+                        localStorage.setItem('avdhut_supabase_plan_gb', String(val));
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold"
+                  >
+                    <option value={1}>Free Tier (1 GB)</option>
+                    <option value={100}>Pro Plan (100 GB)</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={refreshSupabaseStorage}
+                    disabled={loadingStorageStats}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${loadingStorageStats ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                <div
+                  className={`h-full transition-all ${
+                    pctUsed > 85 ? 'bg-rose-500' : pctUsed > 60 ? 'bg-amber-500' : 'bg-emerald-500'
+                  }`}
+                  style={{ width: `${Math.max(pctUsed, usedBytes > 0 ? 2 : 0)}%` }}
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center pt-0.5">
+                <div className="p-2 rounded-lg bg-white dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700">
+                  <div className="text-[10px] text-slate-500">Used</div>
+                  <div className="font-bold text-slate-800 dark:text-slate-100">
+                    {formatFileSize(usedBytes)}
+                  </div>
+                </div>
+                <div className="p-2 rounded-lg bg-white dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700">
+                  <div className="text-[10px] text-slate-500">Remaining</div>
+                  <div className="font-bold text-emerald-600 dark:text-emerald-400">
+                    {formatQuota(remainingBytes)}
+                  </div>
+                </div>
+                <div className="p-2 rounded-lg bg-white dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700">
+                  <div className="text-[10px] text-slate-500">Cloud Files</div>
+                  <div className="font-bold text-indigo-600 dark:text-indigo-400">
+                    {storageStats?.fileCount ?? 0}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[10px] text-slate-500 flex justify-between">
+                <span>
+                  Docs: {formatFileSize(storageStats?.docsBytes ?? 0)} • Formula Images:{' '}
+                  {formatFileSize(storageStats?.formulaImagesBytes ?? 0)}
+                </span>
+                <span>{pctUsed.toFixed(2)}% of {storagePlanGb} GB used</span>
+              </div>
+            </div>
+          );
+        })()}
 
         {user && (
           <div className="pt-2 flex justify-end">
