@@ -24,9 +24,20 @@ export function minutesToTime(totalMins: number): string {
 export function isBlockActiveOnDate(block: TimetableBlock, dateStr: string): boolean {
   if (block.day_type === 'All Days') return true;
   const d = new Date(`${dateStr}T12:00:00`);
-  const day = d.getDay(); // 0 = Sun, 6 = Sat
+  const day = d.getDay(); // 0 = Sun, 1..6 = Mon..Sat
+  if (block.day_type === 'Mon-Sat') return day >= 1 && day <= 6;
+  if (block.day_type === 'Sunday') return day === 0;
   const isWeekend = day === 0 || day === 6;
   return block.day_type === 'Weekends' ? isWeekend : !isWeekend;
+}
+
+function dayScopesOverlap(a: TimetableBlock['day_type'], b: TimetableBlock['day_type']): boolean {
+  if (a === 'All Days' || b === 'All Days' || a === b) return true;
+  if (a === 'Sunday') return b === 'Weekends';
+  if (b === 'Sunday') return a === 'Weekends';
+  if (a === 'Mon-Sat') return b === 'Weekdays' || b === 'Weekends';
+  if (b === 'Mon-Sat') return a === 'Weekdays' || a === 'Weekends';
+  return false;
 }
 
 export function hasTimeOverlap(
@@ -42,9 +53,7 @@ export function hasTimeOverlap(
 
   for (const b of blocks) {
     if (ignoreId && b.id === ignoreId) continue;
-    const sameScope =
-      b.day_type === 'All Days' || dayType === 'All Days' || b.day_type === dayType;
-    if (!sameScope) continue;
+    if (!dayScopesOverlap(b.day_type, dayType)) continue;
     const bStart = timeToMinutes(b.start_time);
     const bEnd = timeToMinutes(b.end_time);
     if (start < bEnd && end > bStart) {
@@ -57,7 +66,7 @@ export function hasTimeOverlap(
 export function detectFreeWindows(
   blocks: TimetableBlock[],
   dateStr: string,
-  dayStartMins = 6 * 60, // 06:00
+  dayStartMins = 5 * 60 + 30, // 05:30
   dayEndMins = 23 * 60 + 30 // 23:30
 ): FreeWindow[] {
   const active = blocks
@@ -109,11 +118,15 @@ export function detectFreeWindows(
 }
 
 export const SAMPLE_ROUTINE_BLOCKS: Array<Omit<TimetableBlock, 'id' | 'user_id' | 'created_at'>> = [
-  { title: 'Morning Walk & Breakfast', start_time: '06:30', end_time: '07:30', day_type: 'All Days', category: 'Personal' },
-  { title: 'College / Classes / Work', start_time: '09:30', end_time: '13:00', day_type: 'Weekdays', category: 'Fixed' },
-  { title: 'Lunch & Power Nap', start_time: '13:00', end_time: '14:15', day_type: 'All Days', category: 'Rest' },
-  { title: 'Evening Tea & Exercise', start_time: '17:30', end_time: '18:30', day_type: 'All Days', category: 'Personal' },
-  { title: 'Dinner & Wind Down', start_time: '21:00', end_time: '21:45', day_type: 'All Days', category: 'Rest' },
+  { title: 'Wake Up & Freshen Up', start_time: '05:30', end_time: '06:00', day_type: 'All Days', category: 'Personal' },
+  { title: 'Morning DA Lectures (2 Lectures)', start_time: '06:00', end_time: '08:30', day_type: 'Mon-Sat', category: 'Fixed' },
+  { title: 'Commute to Job', start_time: '08:30', end_time: '09:00', day_type: 'Mon-Sat', category: 'Commute' },
+  { title: 'Job / Office Hours', start_time: '09:00', end_time: '17:00', day_type: 'Mon-Sat', category: 'Fixed' },
+  { title: 'Commute Home', start_time: '17:00', end_time: '17:30', day_type: 'Mon-Sat', category: 'Commute' },
+  { title: 'Freshen Up & Break', start_time: '17:30', end_time: '18:00', day_type: 'Mon-Sat', category: 'Rest' },
+  // 18:00 - 20:30 (2.5 hrs) stays free for Auto-Planned Self-Study
+  { title: 'Evening Lecture', start_time: '20:30', end_time: '22:00', day_type: 'Mon-Sat', category: 'Fixed' },
+  // 22:00 - 23:30 (1.5 hrs) stays free for Auto-Planned Revision / Practice
 ];
 
 export function autoAllocateStudySlots(params: {

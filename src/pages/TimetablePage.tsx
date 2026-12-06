@@ -264,7 +264,7 @@ export const TimetablePage: React.FC = () => {
               onClick={loadSampleRoutine}
               className="px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 text-xs font-semibold hover:bg-indigo-100 transition-colors"
             >
-              Load Sample Routine
+              Load Working Routine (Mon–Sat)
             </button>
           )}
           <button
@@ -298,7 +298,7 @@ export const TimetablePage: React.FC = () => {
                 onClick={loadSampleRoutine}
                 className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50"
               >
-                Load Sample Routine
+                Load Working Routine (Mon–Sat)
               </button>
               <button
                 type="button"
@@ -521,8 +521,10 @@ export const TimetablePage: React.FC = () => {
                 className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs outline-none"
               >
                 <option value="All Days">All Days</option>
-                <option value="Weekdays">Weekdays</option>
-                <option value="Weekends">Weekends</option>
+                <option value="Mon-Sat">Mon–Sat (Working Days)</option>
+                <option value="Sunday">Sunday</option>
+                <option value="Weekdays">Mon–Fri (Weekdays)</option>
+                <option value="Weekends">Sat–Sun (Weekends)</option>
               </select>
             </div>
             <div>
