@@ -3,7 +3,21 @@ import { useNavigate } from 'react-router-dom';
 import { MathText } from './MathText';
 import { getStudyDocumentUrl } from '../../lib/studyDocuments';
 import { executeCode, CodeRunResult, SupportedLanguage } from '../../lib/codeRunner';
-import { Play, Copy, Check, Loader2, Terminal } from 'lucide-react';
+import { Play, Copy, Check, Loader2, Terminal, X } from 'lucide-react';
+
+function dedentCode(raw: string): string {
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const nonEmpty = lines.filter((l) => l.trim().length > 0);
+  if (nonEmpty.length === 0) return raw;
+  const minIndent = Math.min(
+    ...nonEmpty.map((l) => {
+      const m = l.match(/^[ \t]*/);
+      return m ? m[0].length : 0;
+    })
+  );
+  if (minIndent <= 0) return lines.join('\n');
+  return lines.map((l) => (l.length >= minIndent ? l.slice(minIndent) : l.trimStart())).join('\n');
+}
 
 const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
   lang,
@@ -17,13 +31,21 @@ const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
         ? 'c'
         : null;
 
-  const [code, setCode] = useState(initialCode);
+  const [code, setCode] = useState(() => dedentCode(initialCode));
   const [editing, setEditing] = useState(false);
   const [stdin, setStdin] = useState('');
   const [showStdin, setShowStdin] = useState(false);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<CodeRunResult | null>(null);
   const [copied, setCopied] = useState(false);
+
+  const isCompilerOpen = editing || showStdin || result !== null;
+
+  const handleCloseCompiler = () => {
+    setEditing(false);
+    setShowStdin(false);
+    setResult(null);
+  };
 
   const handleCopy = async () => {
     try {
@@ -92,6 +114,17 @@ const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
           >
             {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
           </button>
+          {runnableLang && isCompilerOpen && (
+            <button
+              type="button"
+              onClick={handleCloseCompiler}
+              title="Close compiler"
+              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-slate-800 hover:bg-rose-900/60 text-[10px] font-semibold text-slate-300 hover:text-rose-200 transition-colors"
+            >
+              <X className="w-3 h-3" />
+              Close
+            </button>
+          )}
         </div>
       </div>
 
@@ -128,9 +161,19 @@ const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
             <span className="inline-flex items-center gap-1 text-slate-400">
               <Terminal className="w-3 h-3" /> Output
             </span>
-            <span className={result.ok ? 'text-emerald-400' : 'text-rose-400'}>
-              {result.ok ? `Executed in ${result.durationMs} ms` : 'Error'}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className={result.ok ? 'text-emerald-400' : 'text-rose-400'}>
+                {result.ok ? `Executed in ${result.durationMs} ms` : 'Error'}
+              </span>
+              <button
+                type="button"
+                onClick={handleCloseCompiler}
+                title="Close output"
+                className="p-0.5 rounded text-slate-400 hover:text-rose-300 hover:bg-slate-800"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
           </div>
           {result.compileError && (
             <pre className="text-[11px] font-mono text-rose-400 whitespace-pre-wrap overflow-x-auto">
