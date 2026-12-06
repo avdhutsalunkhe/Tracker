@@ -40,7 +40,7 @@ export const SpacedRepetitionList: React.FC = () => {
     const noDateList: GateTopic[] = [];
 
     topics
-      .filter((t) => t.status === 'Completed')
+      .filter((t) => t.status === 'Completed' || Boolean(t.next_revision_date))
       .forEach((t) => {
         if (!t.next_revision_date) {
           noDateList.push(t);

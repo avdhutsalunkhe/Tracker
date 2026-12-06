@@ -680,6 +680,25 @@ export const NotesPage: React.FC = () => {
     await updateTopic(activeTopic.id, { status });
   };
 
+  const toggleWantToRevise = async (topic: GateTopic) => {
+    const isQueued = Boolean(topic.next_revision_date);
+    if (isQueued) {
+      await updateTopic(topic.id, { next_revision_date: null });
+      showToast({
+        type: 'info',
+        title: 'Removed from Revision Queue',
+        message: `"${topic.topic_name}" unchecked from revisions.`,
+      });
+    } else {
+      await updateTopic(topic.id, { next_revision_date: todayStr });
+      showToast({
+        type: 'success',
+        title: 'Added to Revision Queue',
+        message: `"${topic.topic_name}" is now marked for revision today.`,
+      });
+    }
+  };
+
   const renderSubtopicList = (items: SubtopicItem[], depth = 0): React.ReactNode => {
     return items.map((sub) => (
       <div key={sub.id} className={depth > 0 ? 'pl-5 border-l border-slate-200 dark:border-slate-700 ml-2' : ''}>
@@ -1296,9 +1315,27 @@ export const NotesPage: React.FC = () => {
                         <GripVertical className="w-4 h-4" />
                       </span>
                       <div className="min-w-0 space-y-1.5 flex-1">
-                        <span className="inline-block px-2 py-0.5 rounded bg-sky-50 dark:bg-indigo-950/60 text-sky-700 dark:text-indigo-300 text-[10px] font-bold tracking-wide tabular-nums">
-                          CH - {chNum}
-                        </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-block px-2 py-0.5 rounded bg-sky-50 dark:bg-indigo-950/60 text-sky-700 dark:text-indigo-300 text-[10px] font-bold tracking-wide tabular-nums">
+                            CH - {chNum}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleWantToRevise(t);
+                            }}
+                            title={t.next_revision_date ? 'Marked for revision (click to uncheck)' : 'Checkmark to add to revision queue'}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
+                              t.next_revision_date
+                                ? 'bg-emerald-50 dark:bg-emerald-900/40 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-indigo-400 hover:text-indigo-600'
+                            }`}
+                          >
+                            <Check className="w-3 h-3" />
+                            {t.next_revision_date ? 'Revise ✓' : 'Revise'}
+                          </button>
+                        </div>
                         <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                           {t.topic_name}
                         </div>
@@ -1761,7 +1798,19 @@ export const NotesPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleWantToRevise(activeTopic)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+                        activeTopic.next_revision_date
+                          ? 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      {activeTopic.next_revision_date ? 'In Revision Queue' : 'Mark to Revise'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => setHistoryTopic(activeTopic)}
