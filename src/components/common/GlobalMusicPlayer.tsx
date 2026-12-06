@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMusic } from '../../context/MusicContext';
 import {
@@ -33,6 +33,7 @@ export const GlobalMusicPlayer: React.FC = () => {
     setAutoPlayNext,
     currentTime,
     duration,
+    resumeStartSeconds,
     volume,
     isMuted,
     playbackRate,
@@ -49,12 +50,102 @@ export const GlobalMusicPlayer: React.FC = () => {
   } = useMusic();
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const playerBoxRef = useRef<HTMLDivElement | null>(null);
   const playNextRef = useRef(playNext);
   playNextRef.current = playNext;
   const loopOnRef = useRef(loopOn);
   loopOnRef.current = loopOn;
   const autoPlayNextRef = useRef(autoPlayNext);
   autoPlayNextRef.current = autoPlayNext;
+
+  // Capture initial start time & paused state per track load so iframe src never reloads on tick
+  const loadedTrackStartRef = useRef<{ videoId: string; start: number; autoplay: number }>({
+    videoId: '',
+    start: 0,
+    autoplay: 1,
+  });
+  if (activeTrack && loadedTrackStartRef.current.videoId !== activeTrack.videoId) {
+    loadedTrackStartRef.current = {
+      videoId: activeTrack.videoId,
+      start: Math.max(0, Math.floor(resumeStartSeconds || 0)),
+      autoplay: isPaused ? 0 : 1,
+    };
+  }
+
+  // Draggable floating player position (persisted in localStorage)
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const raw = localStorage.getItem('avdhut_music_player_pos_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
+          return { x: parsed.x, y: parsed.y };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+  const dragRef = useRef<{
+    dragging: boolean;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  }>({ dragging: false, startX: 0, startY: 0, origX: 0, origY: 0 });
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (!dragRef.current.dragging) return;
+      const box = playerBoxRef.current;
+      const width = box?.offsetWidth || 320;
+      const height = box?.offsetHeight || 110;
+      const nextX = Math.max(
+        8,
+        Math.min(window.innerWidth - width - 8, dragRef.current.origX + (e.clientX - dragRef.current.startX))
+      );
+      const nextY = Math.max(
+        8,
+        Math.min(window.innerHeight - height - 8, dragRef.current.origY + (e.clientY - dragRef.current.startY))
+      );
+      setPos({ x: nextX, y: nextY });
+    };
+    const onUp = () => {
+      if (!dragRef.current.dragging) return;
+      dragRef.current.dragging = false;
+      setPos((latest) => {
+        if (latest) {
+          try {
+            localStorage.setItem('avdhut_music_player_pos_v1', JSON.stringify(latest));
+          } catch {
+            // ignore
+          }
+        }
+        return latest;
+      });
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button, input, select, a')) return;
+    const rect = playerBoxRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragRef.current = {
+      dragging: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: rect.left,
+      origY: rect.top,
+    };
+  };
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -113,6 +204,19 @@ export const GlobalMusicPlayer: React.FC = () => {
         JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'] }),
         '*'
       );
+      win.postMessage(
+        JSON.stringify({ event: 'command', func: 'setVolume', args: [volume] }),
+        '*'
+      );
+      if (isMuted) {
+        win.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*');
+      }
+      if (playbackRate !== 1) {
+        win.postMessage(
+          JSON.stringify({ event: 'command', func: 'setPlaybackRate', args: [playbackRate] }),
+          '*'
+        );
+      }
     } catch {
       // ignore
     }
@@ -120,10 +224,15 @@ export const GlobalMusicPlayer: React.FC = () => {
 
   return (
     <div
-      className={`fixed z-40 transition-all shadow-2xl border border-slate-700/80 bg-slate-900/95 text-slate-100 backdrop-blur-md rounded-2xl overflow-hidden ${
+      ref={playerBoxRef}
+      onPointerDown={handlePointerDown}
+      style={pos ? { left: `${pos.x}px`, top: `${pos.y}px` } : undefined}
+      className={`fixed z-40 shadow-2xl border border-slate-700/80 bg-slate-900/95 text-slate-100 backdrop-blur-md rounded-2xl overflow-hidden cursor-grab active:cursor-grabbing select-none touch-none ${
+        pos ? '' : 'bottom-20 md:bottom-5 right-4'
+      } ${
         isOnMusicPage && showVideoBox
-          ? 'bottom-20 md:bottom-5 right-4 w-72 sm:w-96'
-          : 'bottom-20 md:bottom-5 right-4 w-72 sm:w-80'
+          ? 'w-72 sm:w-96'
+          : 'w-72 sm:w-80'
       }`}
     >
       {/* Persistent iframe */}
@@ -141,7 +250,7 @@ export const GlobalMusicPlayer: React.FC = () => {
           }}
           key={activeTrack.videoId}
           onLoad={registerYouTubeEvents}
-          src={`https://www.youtube-nocookie.com/embed/${activeTrack.videoId}?rel=0&modestbranding=1&autoplay=1&enablejsapi=1${loopOn ? `&loop=1&playlist=${activeTrack.videoId}` : ''}`}
+          src={`https://www.youtube-nocookie.com/embed/${activeTrack.videoId}?rel=0&modestbranding=1&autoplay=${loadedTrackStartRef.current.autoplay}&start=${loadedTrackStartRef.current.start}&enablejsapi=1${loopOn ? `&loop=1&playlist=${activeTrack.videoId}` : ''}`}
           title={activeTrack.title}
           allow="autoplay; encrypted-media; picture-in-picture"
           allowFullScreen

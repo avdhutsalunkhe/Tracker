@@ -149,31 +149,29 @@ const AppContent: React.FC = () => {
     );
   }
 
-  if (isCbtExam) {
-    return (
-      <div className="fixed inset-0 z-50 bg-[#1a2235] text-slate-100 overflow-hidden">
-        <Routes>
-          <Route path="/cbt/exam" element={<CbtExamPage />} />
-        </Routes>
-        <ToastContainer />
-      </div>
-    );
-  }
+  const renderBody = () => {
+    if (isCbtExam) {
+      return (
+        <div className="fixed inset-0 z-50 bg-[#1a2235] text-slate-100 overflow-hidden">
+          <Routes>
+            <Route path="/cbt/exam" element={<CbtExamPage />} />
+          </Routes>
+        </div>
+      );
+    }
 
-  if (isBookReader) {
-    return (
-      <div className="fixed inset-0 z-50 overflow-hidden">
-        <Routes>
-          <Route path="/reader" element={<BookReaderPage />} />
-        </Routes>
-        <ToastContainer />
-        <GlobalMusicPlayer />
-      </div>
-    );
-  }
+    if (isBookReader) {
+      return (
+        <div className="fixed inset-0 z-50 overflow-hidden">
+          <Routes>
+            <Route path="/reader" element={<BookReaderPage />} />
+          </Routes>
+        </div>
+      );
+    }
 
-  return (
-    <div className="min-h-screen flex flex-col bg-lightBg dark:bg-darkBg text-slate-900 dark:text-slate-100 transition-colors">
+    return (
+      <div className="min-h-screen flex flex-col bg-lightBg dark:bg-darkBg text-slate-900 dark:text-slate-100 transition-colors">
       {/* Persistent App Header */}
       <Header
         onOpenSearch={() => setIsSearchOpen(true)}
@@ -232,12 +230,6 @@ const AppContent: React.FC = () => {
       {/* Supabase Auth Modal */}
       <AuthModal isOpen={isAuthOpen} onClose={() => setIsAuthOpen(false)} />
 
-      {/* Toast Notifications */}
-      <ToastContainer />
-
-      {/* Persistent Background Music Player (MP3 Audio / MP4 Video) */}
-      <GlobalMusicPlayer />
-
       {/* Strict Focus Lock Overlay (Requires PIN to unlock) */}
       {isScreenLocked && (
         <div className="fixed inset-0 z-[100] bg-[#0B1120] text-white flex flex-col items-center justify-center p-6 text-center select-none">
@@ -295,6 +287,15 @@ const AppContent: React.FC = () => {
         </div>
       )}
     </div>
+    );
+  };
+
+  return (
+    <>
+      {renderBody()}
+      <ToastContainer />
+      {!isCbtExam && <GlobalMusicPlayer />}
+    </>
   );
 };
 

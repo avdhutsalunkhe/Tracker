@@ -62,6 +62,7 @@ interface MusicContextType {
   setAutoPlayNext: (val: boolean) => void;
   currentTime: number;
   duration: number;
+  resumeStartSeconds: number;
   volume: number;
   isMuted: boolean;
   playbackRate: number;
@@ -85,24 +86,71 @@ interface MusicContextType {
 
 const MusicContext = createContext<MusicContextType | undefined>(undefined);
 
+const PLAYBACK_CACHE_KEY = 'avdhut_music_playback_cache_v1';
+
+interface PlaybackCache {
+  activePlaylistId?: string | null;
+  playlistTitle?: string;
+  tracks?: YtTrack[];
+  currentIdx?: number;
+  currentTime?: number;
+  duration?: number;
+  isPlaying?: boolean;
+  isPaused?: boolean;
+  mediaMode?: MediaMode;
+  volume?: number;
+  isMuted?: boolean;
+  playbackRate?: number;
+  shuffleOn?: boolean;
+  loopOn?: boolean;
+}
+
+function loadPlaybackCache(): PlaybackCache {
+  try {
+    const raw = localStorage.getItem(PLAYBACK_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
 export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const initialCache = useRef<PlaybackCache>(loadPlaybackCache()).current;
   const [playlists, setPlaylists] = useState<SavedPlaylist[]>(loadSavedPlaylists);
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(() => {
     const initial = loadSavedPlaylists();
+    if (initialCache.activePlaylistId && initial.some((p) => p.id === initialCache.activePlaylistId)) {
+      return initialCache.activePlaylistId;
+    }
     return initial[0]?.id || null;
   });
   const [playlistInput, setPlaylistInputState] = useState<string>(() => {
     const initial = loadSavedPlaylists();
-    return initial[0]?.url || '';
+    const matched = initialCache.activePlaylistId
+      ? initial.find((p) => p.id === initialCache.activePlaylistId)
+      : undefined;
+    return matched?.url || initial[0]?.url || '';
   });
-  const [playlistTitle, setPlaylistTitle] = useState<string>('Your YouTube Playlist');
-  const [tracks, setTracks] = useState<YtTrack[]>([]);
-  const [currentIdx, setCurrentIdx] = useState<number>(0);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [isPaused, setIsPaused] = useState<boolean>(false);
-  const [mediaMode, setMediaMode] = useState<MediaMode>('mp3');
-  const [shuffleOn, setShuffleOn] = useState<boolean>(false);
-  const [loopOn, setLoopOn] = useState<boolean>(false);
+  const [playlistTitle, setPlaylistTitle] = useState<string>(
+    initialCache.playlistTitle || 'Your YouTube Playlist'
+  );
+  const [tracks, setTracks] = useState<YtTrack[]>(
+    Array.isArray(initialCache.tracks) ? initialCache.tracks : []
+  );
+  const [currentIdx, setCurrentIdx] = useState<number>(() => {
+    const len = Array.isArray(initialCache.tracks) ? initialCache.tracks.length : 0;
+    const idx = typeof initialCache.currentIdx === 'number' ? initialCache.currentIdx : 0;
+    return len > 0 ? Math.max(0, Math.min(idx, len - 1)) : 0;
+  });
+  const [isPlaying, setIsPlaying] = useState<boolean>(Boolean(initialCache.isPlaying));
+  const [isPaused, setIsPaused] = useState<boolean>(Boolean(initialCache.isPaused));
+  const [mediaMode, setMediaMode] = useState<MediaMode>(initialCache.mediaMode === 'mp4' ? 'mp4' : 'mp3');
+  const [shuffleOn, setShuffleOn] = useState<boolean>(Boolean(initialCache.shuffleOn));
+  const [loopOn, setLoopOn] = useState<boolean>(Boolean(initialCache.loopOn));
   const [autoPlayNext, setAutoPlayNextState] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('avdhut_music_auto_next_v1');
@@ -119,11 +167,22 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // ignore
     }
   }, []);
-  const [currentTime, setCurrentTime] = useState<number>(0);
-  const [duration, setDuration] = useState<number>(0);
-  const [volume, setVolume] = useState<number>(85);
-  const [isMuted, setIsMuted] = useState<boolean>(false);
-  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [currentTime, setCurrentTime] = useState<number>(
+    typeof initialCache.currentTime === 'number' ? initialCache.currentTime : 0
+  );
+  const [duration, setDuration] = useState<number>(
+    typeof initialCache.duration === 'number' ? initialCache.duration : 0
+  );
+  const [resumeStartSeconds, setResumeStartSeconds] = useState<number>(
+    typeof initialCache.currentTime === 'number' ? Math.floor(initialCache.currentTime) : 0
+  );
+  const [volume, setVolume] = useState<number>(
+    typeof initialCache.volume === 'number' ? initialCache.volume : 85
+  );
+  const [isMuted, setIsMuted] = useState<boolean>(Boolean(initialCache.isMuted));
+  const [playbackRate, setPlaybackRate] = useState<number>(
+    typeof initialCache.playbackRate === 'number' ? initialCache.playbackRate : 1
+  );
   const [loadingPlaylist, setLoadingPlaylist] = useState<boolean>(false);
   const [playlistError, setPlaylistError] = useState<string>('');
 
@@ -185,6 +244,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCurrentIdx(0);
       setCurrentTime(0);
       setDuration(0);
+      setResumeStartSeconds(0);
       if ((data.tracks || []).length > 0) {
         setIsPlaying(true);
         setIsPaused(false);
@@ -248,6 +308,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentIdx(idx);
     setCurrentTime(0);
     setDuration(0);
+    setResumeStartSeconds(0);
     setIsPlaying(true);
     setIsPaused(false);
   };
@@ -257,6 +318,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentIdx((i) => (i - 1 + tracks.length) % tracks.length);
     setCurrentTime(0);
     setDuration(0);
+    setResumeStartSeconds(0);
     setIsPlaying(true);
     setIsPaused(false);
   };
@@ -272,6 +334,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     setCurrentTime(0);
     setDuration(0);
+    setResumeStartSeconds(0);
     setIsPlaying(true);
     setIsPaused(false);
   };
@@ -332,7 +395,51 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsPlaying(false);
     setIsPaused(false);
     setCurrentTime(0);
+    setResumeStartSeconds(0);
   };
+
+  // Persist playback cache (tracks, currentIdx, currentTime, volume, speed, etc.)
+  useEffect(() => {
+    const saveCache = () => {
+      try {
+        const payload: PlaybackCache = {
+          activePlaylistId,
+          playlistTitle,
+          tracks,
+          currentIdx,
+          currentTime,
+          duration,
+          isPlaying,
+          isPaused,
+          mediaMode,
+          volume,
+          isMuted,
+          playbackRate,
+          shuffleOn,
+          loopOn,
+        };
+        localStorage.setItem(PLAYBACK_CACHE_KEY, JSON.stringify(payload));
+      } catch {
+        // ignore
+      }
+    };
+    saveCache();
+  }, [
+    activePlaylistId,
+    playlistTitle,
+    tracks,
+    currentIdx,
+    currentTime,
+    duration,
+    isPlaying,
+    isPaused,
+    mediaMode,
+    volume,
+    isMuted,
+    playbackRate,
+    shuffleOn,
+    loopOn,
+  ]);
 
   const setProgress = useCallback((cur: number, dur: number) => {
     if (!Number.isNaN(cur)) setCurrentTime(cur);
@@ -371,6 +478,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setAutoPlayNext,
         currentTime,
         duration,
+        resumeStartSeconds,
         volume,
         isMuted,
         playbackRate,
