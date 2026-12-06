@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { fetchStudyDocumentText } from '../lib/studyDocuments';
+import { useTimer } from '../context/TimerContext';
+import { soundscape, SoundscapeType } from '../lib/soundscape';
 import {
   ArrowLeft,
   BookOpen,
@@ -13,6 +15,12 @@ import {
   FileText,
   Loader2,
   X,
+  Maximize2,
+  Minimize2,
+  Play,
+  Pause,
+  Headphones,
+  Clock,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -34,6 +42,7 @@ export const BookReaderPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state || {}) as BookReaderState;
+  const { formattedTime, isRunning, startTimer, pauseTimer } = useTimer();
 
   const [markdown, setMarkdown] = useState<string>(state.markdown || '');
   const [loading, setLoading] = useState<boolean>(
@@ -60,6 +69,9 @@ export const BookReaderPage: React.FC = () => {
   });
   const [scrollPct, setScrollPct] = useState(0);
   const [showToc, setShowToc] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [activeHeading, setActiveHeading] = useState<string>('');
+  const [soundType, setSoundType] = useState<SoundscapeType>(() => soundscape.getType());
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -106,6 +118,13 @@ export const BookReaderPage: React.FC = () => {
     }
   }, [fontSize]);
 
+  // Estimated reading time (200 words/min)
+  const readingMinutes = useMemo(() => {
+    if (!markdown.trim()) return 0;
+    const words = markdown.trim().split(/\s+/).length;
+    return Math.max(1, Math.round(words / 200));
+  }, [markdown]);
+
   // Extract headings for Book Table of Contents
   const tocHeadings = useMemo<TocHeading[]>(() => {
     if (!markdown) return [];
@@ -136,9 +155,24 @@ export const BookReaderPage: React.FC = () => {
     const max = el.scrollHeight - el.clientHeight;
     if (max <= 0) {
       setScrollPct(100);
-      return;
+    } else {
+      setScrollPct(Math.min(100, Math.max(0, Math.round((el.scrollTop / max) * 100))));
     }
-    setScrollPct(Math.min(100, Math.max(0, Math.round((el.scrollTop / max) * 100))));
+
+    // Track currently visible section heading
+    const headingEls = Array.from(el.querySelectorAll('[data-md-heading]')) as HTMLElement[];
+    const containerTop = el.getBoundingClientRect().top;
+    let current = '';
+    for (const h of headingEls) {
+      if (h.getBoundingClientRect().top - containerTop <= 120) {
+        current = h.getAttribute('data-md-heading') || '';
+      } else {
+        break;
+      }
+    }
+    if (current && current !== activeHeading) {
+      setActiveHeading(current);
+    }
   };
 
   const jumpToHeading = (headingText: string) => {
@@ -158,141 +192,201 @@ export const BookReaderPage: React.FC = () => {
       });
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setActiveHeading(headingText);
     }
     if (window.innerWidth < 640) {
       setShowToc(false);
     }
   };
 
+  const cycleSoundscape = () => {
+    const order: SoundscapeType[] = ['off', 'brown', 'rain'];
+    const next = order[(order.indexOf(soundType) + 1) % order.length];
+    setSoundType(next);
+    if (next === 'off') soundscape.stop();
+    else soundscape.start(next, 0.2);
+  };
+
   const themeClasses: Record<ReaderTheme, string> = {
-    light: 'bg-white text-slate-800',
-    sepia: 'bg-[#fbf5e6] text-[#3d2e1e]',
-    night: 'bg-[#0f172a] text-slate-100',
+    light: 'bg-[#fcfcfd] text-slate-800',
+    sepia: 'bg-[#faf4e8] text-[#3a2c1d]',
+    night: 'bg-[#0b1120] text-slate-200',
   };
 
   const barClasses: Record<ReaderTheme, string> = {
-    light: 'bg-white/95 border-slate-200 text-slate-800',
-    sepia: 'bg-[#f5ecd7]/95 border-[#e3d5b8] text-[#3d2e1e]',
-    night: 'bg-slate-900/95 border-slate-800 text-slate-100',
+    light: 'bg-white/90 border-slate-200/80 text-slate-800',
+    sepia: 'bg-[#f4ebd8]/90 border-[#e2d4b7] text-[#3a2c1d]',
+    night: 'bg-slate-900/90 border-slate-800/80 text-slate-100',
   };
 
   return (
-    <div className={`h-[100dvh] flex flex-col overflow-hidden transition-colors ${themeClasses[theme]}`}>
-      {/* Reading Progress Bar */}
+    <div className={`h-[100dvh] flex flex-col overflow-hidden transition-colors duration-300 ${themeClasses[theme]}`}>
+      {/* Slim Top Reading Progress Bar */}
       <div className="h-1 w-full bg-black/10 dark:bg-white/10 shrink-0">
         <div
-          className="h-full bg-indigo-600 transition-all duration-150"
+          className="h-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-200"
           style={{ width: `${scrollPct}%` }}
         />
       </div>
 
-      {/* Slim Book Reader Toolbar */}
-      <header
-        className={`shrink-0 border-b px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2 backdrop-blur-sm ${barClasses[theme]}`}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Back</span>
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-xs sm:text-sm font-bold truncate">
-              {state.title || 'Book Reader'}
-            </h1>
-            {state.subtitle && (
-              <p className="text-[10px] opacity-65 truncate">{state.subtitle}</p>
+      {/* Distraction-Free Toolbar (Hidden in Focus Mode) */}
+      {!focusMode && (
+        <header
+          className={`shrink-0 border-b px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2 backdrop-blur-md transition-all ${barClasses[theme]}`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold shrink-0 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-xs sm:text-sm font-bold truncate">
+                {state.title || 'Book Reader'}
+              </h1>
+              <div className="flex items-center gap-2 text-[10px] opacity-65 truncate">
+                {state.subtitle && <span className="truncate">{state.subtitle}</span>}
+                {readingMinutes > 0 && (
+                  <span className="inline-flex items-center gap-1 shrink-0 tabular-nums">
+                    • <Clock className="w-2.5 h-2.5" /> {readingMinutes} min read • {scrollPct}%
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Live Study Timer Pill */}
+            <button
+              type="button"
+              onClick={() => (isRunning ? pauseTimer() : startTimer())}
+              title={isRunning ? 'Pause study timer' : 'Start study timer'}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold tabular-nums transition-colors ${
+                isRunning
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              {isRunning ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+              {formattedTime}
+            </button>
+
+            {/* Ambient Soundscape Toggle */}
+            <button
+              type="button"
+              onClick={cycleSoundscape}
+              title={`Focus Sound: ${soundType}`}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+                soundType !== 'off'
+                  ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                  : 'border-current/15 opacity-75 hover:opacity-100'
+              }`}
+            >
+              <Headphones className="w-3.5 h-3.5" />
+              <span className="hidden md:inline capitalize">{soundType === 'off' ? 'Sound' : soundType}</span>
+            </button>
+
+            {/* Font Size Controls */}
+            <div className="inline-flex items-center rounded-xl border border-current/15 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.max(13, s - 1))}
+                title="Smaller text"
+                className="px-2 py-1.5 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-bold"
+              >
+                <Minus className="w-3 h-3" />
+              </button>
+              <span className="px-1.5 text-[11px] font-semibold tabular-nums">{fontSize}</span>
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.min(22, s + 1))}
+                title="Larger text"
+                className="px-2 py-1.5 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-bold"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
+
+            {/* Paper Theme Switcher */}
+            <div className="inline-flex items-center rounded-xl border border-current/15 p-0.5 gap-0.5">
+              <button
+                type="button"
+                onClick={() => setTheme('light')}
+                title="Light Paper"
+                className={`p-1.5 rounded-lg text-xs transition-colors ${
+                  theme === 'light' ? 'bg-indigo-600 text-white' : 'opacity-70 hover:opacity-100'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('sepia')}
+                title="Warm Book Paper"
+                className={`p-1.5 rounded-lg text-xs transition-colors ${
+                  theme === 'sepia' ? 'bg-amber-700 text-white' : 'opacity-70 hover:opacity-100'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('night')}
+                title="Night Mode"
+                className={`p-1.5 rounded-lg text-xs transition-colors ${
+                  theme === 'night' ? 'bg-indigo-500 text-white' : 'opacity-70 hover:opacity-100'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Focus Mode Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                setFocusMode(true);
+                setShowToc(false);
+              }}
+              title="Deep Focus Mode (hide bars)"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Focus</span>
+            </button>
+
+            {/* Table of Contents */}
+            {tocHeadings.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowToc((v) => !v)}
+                title="Table of Contents"
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-current/15 text-xs font-semibold transition-colors ${
+                  showToc ? 'bg-indigo-600 text-white border-indigo-600' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Index</span>
+              </button>
             )}
           </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {/* Font Size Controls */}
-          <div className="inline-flex items-center rounded-xl border border-current/15 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setFontSize((s) => Math.max(13, s - 1))}
-              title="Smaller text"
-              className="px-2 py-1.5 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-bold"
-            >
-              <Minus className="w-3 h-3" />
-            </button>
-            <span className="px-1.5 text-[11px] font-semibold tabular-nums">{fontSize}</span>
-            <button
-              type="button"
-              onClick={() => setFontSize((s) => Math.min(22, s + 1))}
-              title="Larger text"
-              className="px-2 py-1.5 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-bold"
-            >
-              <Plus className="w-3 h-3" />
-            </button>
-          </div>
-
-          {/* Paper Theme Switcher */}
-          <div className="inline-flex items-center rounded-xl border border-current/15 p-0.5 gap-0.5">
-            <button
-              type="button"
-              onClick={() => setTheme('light')}
-              title="Light Paper"
-              className={`p-1.5 rounded-lg text-xs ${
-                theme === 'light' ? 'bg-indigo-600 text-white' : 'opacity-70 hover:opacity-100'
-              }`}
-            >
-              <Sun className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setTheme('sepia')}
-              title="Warm Book Paper"
-              className={`p-1.5 rounded-lg text-xs ${
-                theme === 'sepia' ? 'bg-amber-700 text-white' : 'opacity-70 hover:opacity-100'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setTheme('night')}
-              title="Night Mode"
-              className={`p-1.5 rounded-lg text-xs ${
-                theme === 'night' ? 'bg-indigo-500 text-white' : 'opacity-70 hover:opacity-100'
-              }`}
-            >
-              <Moon className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Table of Contents */}
-          {tocHeadings.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowToc((v) => !v)}
-              title="Chapters / Contents"
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-current/15 text-xs font-semibold ${
-                showToc ? 'bg-indigo-600 text-white border-indigo-600' : 'hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Index</span>
-            </button>
-          )}
-        </div>
-      </header>
+        </header>
+      )}
 
       {/* Main Book Body + Optional TOC Drawer */}
       <div className="flex-1 min-h-0 flex relative overflow-hidden">
-        {showToc && tocHeadings.length > 0 && (
+        {!focusMode && showToc && tocHeadings.length > 0 && (
           <aside
-            className={`w-64 sm:w-72 shrink-0 border-r overflow-y-auto p-4 space-y-2 z-20 ${
+            className={`w-64 sm:w-72 shrink-0 border-r overflow-y-auto p-4 space-y-2 z-20 transition-all ${
               theme === 'night'
-                ? 'bg-slate-900 border-slate-800'
+                ? 'bg-slate-900/95 border-slate-800'
                 : theme === 'sepia'
-                ? 'bg-[#f5ecd7] border-[#e3d5b8]'
-                : 'bg-slate-50 border-slate-200'
-            } absolute inset-y-0 left-0 sm:static shadow-xl sm:shadow-none`}
+                ? 'bg-[#f4ebd8]/95 border-[#e2d4b7]'
+                : 'bg-slate-50/95 border-slate-200'
+            } absolute inset-y-0 left-0 sm:static shadow-xl sm:shadow-none backdrop-blur-sm`}
           >
             <div className="flex items-center justify-between pb-2 border-b border-current/10">
               <span className="text-[11px] font-bold uppercase tracking-wider opacity-70">
@@ -306,18 +400,27 @@ export const BookReaderPage: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="space-y-1">
-              {tocHeadings.map((h) => (
-                <button
-                  key={h.id}
-                  type="button"
-                  onClick={() => jumpToHeading(h.text)}
-                  style={{ paddingLeft: `${(h.level - 1) * 10 + 8}px` }}
-                  className="w-full text-left py-1.5 pr-2 rounded-lg text-xs hover:bg-black/5 dark:hover:bg-white/10 leading-snug truncate"
-                >
-                  {h.text}
-                </button>
-              ))}
+            <div className="space-y-0.5">
+              {tocHeadings.map((h) => {
+                const isCurrent =
+                  activeHeading &&
+                  activeHeading.toLowerCase() === h.text.toLowerCase();
+                return (
+                  <button
+                    key={h.id}
+                    type="button"
+                    onClick={() => jumpToHeading(h.text)}
+                    style={{ paddingLeft: `${(h.level - 1) * 10 + 10}px` }}
+                    className={`w-full text-left py-1.5 pr-2 rounded-lg text-xs leading-snug truncate transition-colors ${
+                      isCurrent
+                        ? 'bg-indigo-600/15 text-indigo-600 dark:text-indigo-300 font-bold'
+                        : 'hover:bg-black/5 dark:hover:bg-white/10 opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    {h.text}
+                  </button>
+                );
+              })}
             </div>
           </aside>
         )}
@@ -326,10 +429,10 @@ export const BookReaderPage: React.FC = () => {
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10"
+          className="flex-1 min-w-0 overflow-y-auto scroll-smooth px-4 sm:px-10 py-6 sm:py-12"
         >
           <article
-            className="max-w-3xl mx-auto leading-relaxed overflow-x-auto pb-16"
+            className="max-w-[70ch] mx-auto leading-[1.85] overflow-x-auto pb-24"
             style={{ fontSize: `${fontSize}px` }}
           >
             {loading ? (
@@ -348,11 +451,23 @@ export const BookReaderPage: React.FC = () => {
               </div>
             ) : (
               <div className={theme === 'night' ? 'dark' : ''}>
-                <MarkdownRenderer text={markdown} className="!text-[length:inherit]" />
+                <MarkdownRenderer text={markdown} className="!text-[length:inherit] space-y-1.5" />
               </div>
             )}
           </article>
         </div>
+
+        {/* Floating Exit Focus Mode Pill */}
+        {focusMode && (
+          <button
+            type="button"
+            onClick={() => setFocusMode(false)}
+            className="fixed bottom-5 right-5 z-30 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-slate-900/85 hover:bg-slate-900 text-white text-xs font-semibold shadow-lg backdrop-blur-md border border-white/15 transition-all"
+          >
+            <Minimize2 className="w-3.5 h-3.5" />
+            Exit Focus ({scrollPct}%)
+          </button>
+        )}
       </div>
     </div>
   );
