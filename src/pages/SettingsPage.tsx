@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { YT_PLAYLIST_STORAGE_KEY } from './MusicPage';
 import { useData } from '../../src/context/DataContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { useToast } from '../../src/context/ToastContext';
@@ -31,6 +33,7 @@ import {
   Smartphone,
   Mail,
   Send,
+  Music,
 } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
@@ -73,6 +76,13 @@ export const SettingsPage: React.FC = () => {
   const [showCustomSmtp, setShowCustomSmtp] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [emailStatusMsg, setEmailStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [ytPlaylistUrl, setYtPlaylistUrl] = useState<string>(() => {
+    try {
+      return localStorage.getItem(YT_PLAYLIST_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
 
   useEffect(() => {
     if (user?.email && !emailPrefs.recipientEmail.trim()) {
@@ -652,6 +662,56 @@ export const SettingsPage: React.FC = () => {
             {emailStatusMsg.text}
           </div>
         )}
+      </div>
+
+      {/* 2c. Focus Music & YouTube Playlist Link */}
+      <div className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-5 sm:p-6 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Music className="w-4 h-4 text-indigo-500" />
+              Focus Music — YouTube Playlist Link
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Paste your YouTube Playlist URL or ID so the Music section automatically pulls your tracks.
+            </p>
+          </div>
+          <Link
+            to="/music"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/50 self-start sm:self-auto"
+          >
+            <Music className="w-3.5 h-3.5" />
+            Open Music Player
+          </Link>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={ytPlaylistUrl}
+            onChange={(e) => setYtPlaylistUrl(e.target.value)}
+            placeholder="https://www.youtube.com/playlist?list=PL..."
+            className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                localStorage.setItem(YT_PLAYLIST_STORAGE_KEY, ytPlaylistUrl.trim());
+              } catch {
+                // ignore
+              }
+              showToast({
+                type: 'success',
+                title: 'Playlist Saved',
+                message: 'Your YouTube playlist is linked to the Music section.',
+              });
+            }}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0"
+          >
+            Save Playlist Link
+          </button>
+        </div>
       </div>
 
       {/* 3. Manage & Reorder Habits */}

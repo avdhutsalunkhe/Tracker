@@ -38,6 +38,8 @@ import { CbtExamPage } from './pages/CbtExamPage';
 import { CbtResultPage } from './pages/CbtResultPage';
 import { BookReaderPage } from './pages/BookReaderPage';
 import { CompilerPage } from './pages/CompilerPage';
+import { MusicPage } from './pages/MusicPage';
+import { NewsPage } from './pages/NewsPage';
 
 const AppContent: React.FC = () => {
   const { user, loading: authLoading, isPasswordRecovery, updatePassword } = useAuth();
@@ -202,6 +204,8 @@ const AppContent: React.FC = () => {
             <Route path="/cbt/result" element={<CbtResultPage />} />
             <Route path="/reader" element={<BookReaderPage />} />
             <Route path="/compiler" element={<CompilerPage />} />
+            <Route path="/music" element={<MusicPage />} />
+            <Route path="/news" element={<NewsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

@@ -16,6 +16,8 @@ import {
   FileText,
   CalendarClock,
   MonitorPlay,
+  Music,
+  Newspaper,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -36,6 +38,8 @@ export const MoreDrawer: React.FC<MoreDrawerProps> = ({ isOpen, onClose, onOpenA
     { to: '/timetable', label: 'Daily Timetable', icon: CalendarClock, desc: 'Fixed routine & auto study allocator' },
     { to: '/cbt', label: 'CBT Simulator', icon: MonitorPlay, desc: 'GATE-style computer-based test, MCQ/MSQ/NAT' },
     { to: '/notes', label: 'Study Hub', icon: FileText, desc: 'Subjects, Chapters, Notes, DPPs, Tests, Formulas & Revisions' },
+    { to: '/music', label: 'Focus Music', icon: Music, desc: 'Auto-synced YouTube playlist, offline soundscapes & local MP3s' },
+    { to: '/news', label: 'AI & Tech News', icon: Newspaper, desc: 'Live AI, ML, Python & Tech feed from HN & Dev.to' },
     { to: '/analytics', label: 'Analytics & Heatmap', icon: BarChart3, desc: '365-day consistency, hours chart & radar' },
     { to: '/settings', label: 'Settings', icon: Settings, desc: 'Exam date, daily goals & habit management' },
   ];
