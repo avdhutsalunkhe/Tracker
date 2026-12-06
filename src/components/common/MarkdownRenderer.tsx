@@ -3,13 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { MathText } from './MathText';
 import { getStudyDocumentUrl } from '../../lib/studyDocuments';
 import { executeCode, CodeRunResult, SupportedLanguage } from '../../lib/codeRunner';
-import { Play, Copy, Check, Loader2, Terminal, ExternalLink } from 'lucide-react';
+import { Play, Copy, Check, Loader2, Terminal } from 'lucide-react';
 
 const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
   lang,
   initialCode,
 }) => {
-  const navigate = useNavigate();
   const normalized = lang.trim().toLowerCase();
   const runnableLang: SupportedLanguage | null =
     normalized === 'python' || normalized === 'py'
@@ -69,18 +68,6 @@ const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
                 className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-slate-300 transition-colors"
               >
                 Input
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  navigate('/compiler', {
-                    state: { language: runnableLang, code },
-                  })
-                }
-                title="Open in full Compiler"
-                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
-              >
-                <ExternalLink className="w-3 h-3" />
               </button>
               <button
                 type="button"
