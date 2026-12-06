@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import { useTimer } from './TimerContext';
 
 export const YT_PLAYLIST_STORAGE_KEY = 'avdhut_yt_playlist_url_v1';
 export const YT_PLAYLISTS_STORAGE_KEY = 'avdhut_yt_playlists_v1';
@@ -60,6 +61,8 @@ interface MusicContextType {
   setLoopOn: (val: boolean) => void;
   autoPlayNext: boolean;
   setAutoPlayNext: (val: boolean) => void;
+  pomodoroSync: boolean;
+  setPomodoroSync: (val: boolean) => void;
   currentTime: number;
   duration: number;
   resumeStartSeconds: number;
@@ -163,6 +166,21 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setAutoPlayNextState(val);
     try {
       localStorage.setItem('avdhut_music_auto_next_v1', String(val));
+    } catch {
+      // ignore
+    }
+  }, []);
+  const [pomodoroSync, setPomodoroSyncState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('avdhut_music_pomodoro_sync_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const setPomodoroSync = useCallback((val: boolean) => {
+    setPomodoroSyncState(val);
+    try {
+      localStorage.setItem('avdhut_music_pomodoro_sync_v1', String(val));
     } catch {
       // ignore
     }
@@ -398,6 +416,30 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setResumeStartSeconds(0);
   };
 
+  // Pomodoro-synced music: auto-play on focus start, pause on break/stop
+  const { isRunning: timerRunning, phase: timerPhase } = useTimer();
+  const prevTimerRunningRef = useRef(timerRunning);
+  useEffect(() => {
+    if (!pomodoroSync) {
+      prevTimerRunningRef.current = timerRunning;
+      return;
+    }
+    const wasRunning = prevTimerRunningRef.current;
+    prevTimerRunningRef.current = timerRunning;
+    if (timerRunning && timerPhase === 'focus' && !wasRunning) {
+      if (!isPlaying && tracks.length > 0) {
+        setIsPlaying(true);
+        setIsPaused(false);
+      } else if (isPaused) {
+        sendCommand('playVideo');
+        setIsPaused(false);
+      }
+    } else if ((!timerRunning || timerPhase !== 'focus') && isPlaying && !isPaused) {
+      sendCommand('pauseVideo');
+      setIsPaused(true);
+    }
+  }, [pomodoroSync, timerRunning, timerPhase, isPlaying, isPaused, tracks.length, sendCommand]);
+
   // Persist playback cache (tracks, currentIdx, currentTime, volume, speed, etc.)
   useEffect(() => {
     const saveCache = () => {
@@ -476,6 +518,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setLoopOn,
         autoPlayNext,
         setAutoPlayNext,
+        pomodoroSync,
+        setPomodoroSync,
         currentTime,
         duration,
         resumeStartSeconds,

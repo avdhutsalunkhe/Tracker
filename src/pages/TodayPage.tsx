@@ -7,12 +7,22 @@ import { TaskList } from '../components/today/TaskList';
 import { TodayScheduleWidget } from '../components/today/TodayScheduleWidget';
 import { TodayGateTopicsWidget } from '../components/today/TodayGateTopicsWidget';
 import { WeeklyReviewCard } from '../components/analytics/WeeklyReviewCard';
+import { DailyCheckInCard } from '../components/today/DailyCheckInCard';
 
 export const TodayPage: React.FC = () => {
-  const isSunday = new Date().getDay() === 0;
+  const now = new Date();
+  const isSunday = now.getDay() === 0;
+  const isWindDown = now.getHours() >= 23 && now.getMinutes() >= 20;
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
+      {isWindDown && (
+        <div className="p-3.5 rounded-2xl bg-indigo-950/90 border border-indigo-500/40 text-indigo-100 text-xs flex items-center justify-between gap-3">
+          <span>
+            <strong>23:20 Wind-Down Guard:</strong> Wrap up &amp; log your 15-second Daily Check-In below so you're fresh for your 05:30 wake-up routine.
+          </span>
+        </div>
+      )}
       {/* 1. Motivating GATE Countdown & Daily Goal Header */}
       <GateCountdown />
 
@@ -36,6 +46,9 @@ export const TodayPage: React.FC = () => {
         <HabitList />
         <TaskList />
       </div>
+
+      {/* 6. 15-Second Daily Check-In */}
+      <DailyCheckInCard />
     </div>
   );
 };

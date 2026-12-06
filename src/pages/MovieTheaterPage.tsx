@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Film,
   Play,
@@ -18,7 +19,16 @@ import {
   Sliders,
   Trash2,
   Clock,
+  QrCode,
+  Camera,
+  Repeat,
+  FastForward,
+  Code2,
 } from 'lucide-react';
+import { QrHandoffModal } from '../components/common/QrHandoffModal';
+import { useToast } from '../context/ToastContext';
+import { useTimer } from '../context/TimerContext';
+import { loadExternalStorageConfig, uploadToCloudinary } from '../lib/externalStorage';
 
 type SoundPreset = 'standard' | 'dolby' | 'dialogue' | 'imax' | 'night';
 type AspectMode = 'fit' | 'cinema' | 'fill';
@@ -106,10 +116,34 @@ function createSpatialImpulse(ctx: AudioContext, seconds = 0.45, decay = 3.2): A
 }
 
 export const MovieTheaterPage: React.FC = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { showToast } = useToast();
+  const { isRunning: timerRunning, phase: timerPhase, pauseTimer } = useTimer();
+  const [shieldBypassed, setShieldBypassed] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [activeUrl, setActiveUrl] = useState('');
   const [videoTitle, setVideoTitle] = useState('Cinema Theater');
   const [subtitleUrl, setSubtitleUrl] = useState<string | null>(null);
+  const [showQrModal, setShowQrModal] = useState(false);
+
+  // Lecture Power Tools: A-B Loop, Skip Silence, Notes, Subtitle Offset
+  const [loopA, setLoopA] = useState<number | null>(null);
+  const [loopB, setLoopB] = useState<number | null>(null);
+  const [skipSilenceOn, setSkipSilenceOn] = useState(false);
+  const [isSkippingSilence, setIsSkippingSilence] = useState(false);
+  const [subOffsetSec, setSubOffsetSec] = useState(0);
+  const [lectureNoteInput, setLectureNoteInput] = useState('');
+  const [lectureNotes, setLectureNotes] = useState<
+    Array<{ id: string; timeSec: number; text: string; frameUrl?: string }>
+  >(() => {
+    try {
+      const raw = localStorage.getItem('avdhut_movie_lecture_notes_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [history, setHistory] = useState<MovieHistoryItem[]>(() => {
     try {
@@ -163,8 +197,27 @@ export const MovieTheaterPage: React.FC = () => {
   const dryGainRef = useRef<GainNode | null>(null);
   const wetGainRef = useRef<GainNode | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const silenceSinceRef = useRef<number>(0);
 
   const parsed = useMemo(() => parseEmbedUrl(activeUrl), [activeUrl]);
+
+  // Restore ?url=...&t=... from QR Handoff
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const qUrl = params.get('url');
+    const qTime = Number(params.get('t') || '0');
+    if (qUrl) {
+      setUrlInput(qUrl);
+      setActiveUrl(qUrl);
+      const name = qUrl.split('/').pop()?.split('?')[0] || 'Shared Video';
+      setVideoTitle(name);
+      if (qTime > 0) {
+        saveToHistory(qUrl, name, qTime);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search]);
 
   const initAudioDsp = () => {
     const videoEl = videoRef.current;
@@ -207,9 +260,12 @@ export const MovieTheaterPage: React.FC = () => {
       const dryGain = ctx.createGain();
       const wetGain = ctx.createGain();
       const masterGain = ctx.createGain();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
 
-      // Graph: source -> bass -> dialogue -> treble -> comp -> (dry + convolver->wet) -> masterGain -> destination
-      source.connect(bass);
+      // Graph: source -> analyser -> bass -> dialogue -> treble -> comp -> (dry + convolver->wet) -> masterGain -> destination
+      source.connect(analyser);
+      analyser.connect(bass);
       bass.connect(dialogue);
       dialogue.connect(treble);
       treble.connect(comp);
@@ -224,6 +280,7 @@ export const MovieTheaterPage: React.FC = () => {
 
       audioCtxRef.current = ctx;
       sourceNodeRef.current = source;
+      analyserRef.current = analyser;
       bassFilterRef.current = bass;
       dialogueFilterRef.current = dialogue;
       trebleFilterRef.current = treble;
@@ -409,6 +466,105 @@ export const MovieTheaterPage: React.FC = () => {
     }
   };
 
+  const captureFrameNote = async (customText?: string) => {
+    const v = videoRef.current;
+    const t = v ? v.currentTime : currentTime;
+    let frameUrl: string | undefined;
+
+    if (v && v.videoWidth > 0) {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.min(v.videoWidth, 960);
+        canvas.height = Math.round((canvas.width / v.videoWidth) * v.videoHeight);
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+          const cfg = loadExternalStorageConfig();
+          if (cfg.provider === 'cloudinary' && cfg.cloudinaryCloudName && cfg.cloudinaryUploadPreset) {
+            const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.82));
+            if (blob) {
+              frameUrl = await uploadToCloudinary(blob, `frame-${Date.now()}.jpg`, cfg).catch(() => undefined);
+            }
+          }
+          if (!frameUrl) {
+            frameUrl = canvas.toDataURL('image/jpeg', 0.72);
+          }
+        }
+      } catch {
+        // Cross-origin video without CORS headers cannot export canvas pixels
+      }
+    }
+
+    const noteText =
+      (customText ?? lectureNoteInput).trim() ||
+      `Frame snapshot at [${fmtTime(t)}] from ${videoTitle}`;
+    const entry = {
+      id: `ln-${Date.now()}`,
+      timeSec: t,
+      text: noteText,
+      frameUrl,
+    };
+    setLectureNotes((prev) => {
+      const next = [entry, ...prev].slice(0, 40);
+      try {
+        localStorage.setItem('avdhut_movie_lecture_notes_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    try {
+      const raw = localStorage.getItem('avdhut_quick_notes_v1');
+      const qList = raw ? JSON.parse(raw) : [];
+      qList.unshift({
+        id: entry.id,
+        title: `[${fmtTime(t)}] ${videoTitle}`,
+        body: noteText,
+        createdAt: new Date().toISOString(),
+      });
+      localStorage.setItem('avdhut_quick_notes_v1', JSON.stringify(qList.slice(0, 50)));
+    } catch {
+      // ignore
+    }
+    setLectureNoteInput('');
+    showToast({ type: 'success', title: 'Frame Captured', message: `Saved [${fmtTime(t)}] to Notes` });
+  };
+
+  // Auto-Skip Silence speed ramp (samples AnalyserNode RMS every 150ms)
+  useEffect(() => {
+    if (!skipSilenceOn || !isPlaying || parsed.type !== 'video') {
+      setIsSkippingSilence(false);
+      if (videoRef.current) videoRef.current.playbackRate = playbackRate;
+      return;
+    }
+    const buf = new Uint8Array(256);
+    const id = window.setInterval(() => {
+      const analyser = analyserRef.current;
+      const v = videoRef.current;
+      if (!analyser || !v || v.paused) return;
+      analyser.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const d = (buf[i] - 128) / 128;
+        sum += d * d;
+      }
+      const rms = Math.sqrt(sum / buf.length);
+      const now = Date.now();
+      if (rms < 0.014) {
+        if (!silenceSinceRef.current) silenceSinceRef.current = now;
+        if (now - silenceSinceRef.current > 550) {
+          v.playbackRate = Math.max(2.25, playbackRate);
+          setIsSkippingSilence(true);
+        }
+      } else {
+        silenceSinceRef.current = 0;
+        if (v.playbackRate !== playbackRate) v.playbackRate = playbackRate;
+        setIsSkippingSilence(false);
+      }
+    }, 150);
+    return () => window.clearInterval(id);
+  }, [skipSilenceOn, isPlaying, playbackRate, parsed.type]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -420,6 +576,9 @@ export const MovieTheaterPage: React.FC = () => {
         toggleFullscreen();
       } else if (e.key === 't' || e.key === 'T') {
         setLightsOff((v) => !v);
+      } else if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        captureFrameNote();
       } else if (e.key === 'm' || e.key === 'M') {
         setIsMuted((v) => !v);
       } else if (e.key === 'ArrowRight') {
@@ -449,6 +608,30 @@ export const MovieTheaterPage: React.FC = () => {
           : ''
       }`}
     >
+      {/* Strict Study Focus Shield */}
+      {timerRunning && timerPhase === 'focus' && !shieldBypassed && (
+        <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <strong>Focus Timer Active:</strong> You are in a deep focus session. Finish or pause your timer before watching entertainment.
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={pauseTimer}
+              className="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold"
+            >
+              Pause Timer
+            </button>
+            <button
+              type="button"
+              onClick={() => setShieldBypassed(true)}
+              className="px-3 py-1.5 rounded-xl border border-amber-400/40 text-amber-200 font-semibold"
+            >
+              It&apos;s a Study Lecture
+            </button>
+          </div>
+        </div>
+      )}
       {/* Theater Header & URL Input */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
@@ -462,6 +645,26 @@ export const MovieTheaterPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {activeUrl && (
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700/60 bg-slate-800/60 text-slate-200 text-xs font-bold"
+              title="PC -> Phone QR Handoff"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              QR Handoff
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate('/compiler')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700/60 bg-slate-800/60 text-slate-200 text-xs font-bold"
+            title="Open Code Compiler"
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            Compiler
+          </button>
           <button
             type="button"
             onClick={() => setLightsOff((v) => !v)}
@@ -587,6 +790,9 @@ export const MovieTheaterPage: React.FC = () => {
               onTimeUpdate={(e) => {
                 const t = e.currentTarget.currentTime;
                 setCurrentTime(t);
+                if (loopA !== null && loopB !== null && loopB > loopA && t >= loopB) {
+                  e.currentTarget.currentTime = loopA;
+                }
                 if (Math.floor(t) % 5 === 0) {
                   saveToHistory(activeUrl, videoTitle, t);
                 }
@@ -679,6 +885,53 @@ export const MovieTheaterPage: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => captureFrameNote()}
+                  title="Snap Frame & Timestamp Note (S)"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold"
+                >
+                  <Camera className="w-3 h-3" />
+                  Snap (S)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSkipSilenceOn((v) => !v)}
+                  title="Auto-skip silent pauses at 2.25x"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                    skipSilenceOn
+                      ? 'bg-indigo-600 border-indigo-500 text-white'
+                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <FastForward className="w-3 h-3" />
+                  {isSkippingSilence ? '2.25x Skip' : 'Skip Silence'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (loopA === null) setLoopA(currentTime);
+                    else if (loopB === null) setLoopB(currentTime);
+                    else {
+                      setLoopA(null);
+                      setLoopB(null);
+                    }
+                  }}
+                  title="Set A-B Loop points"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                    loopA !== null && loopB !== null
+                      ? 'bg-amber-600 border-amber-500 text-white'
+                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <Repeat className="w-3 h-3" />
+                  {loopA === null
+                    ? 'A-B'
+                    : loopB === null
+                    ? `A:${fmtTime(loopA)}`
+                    : `${fmtTime(loopA)}-${fmtTime(loopB)}`}
+                </button>
+
                 {/* Aspect Ratio */}
                 {(['fit', 'cinema', 'fill'] as AspectMode[]).map((mode) => (
                   <button
@@ -967,6 +1220,96 @@ export const MovieTheaterPage: React.FC = () => {
               </div>
             )}
           </div>
+        </div>
+      )}
+      <QrHandoffModal
+        isOpen={showQrModal}
+        onClose={() => setShowQrModal(false)}
+        title={videoTitle}
+        subtitle={`Scan to continue at ${fmtTime(currentTime)} on your phone`}
+        warningNote={
+          activeUrl.startsWith('blob:')
+            ? 'Local files live only on this PC. Paste a direct URL or YouTube/Drive link to open on your phone.'
+            : undefined
+        }
+        handoffUrl={`${window.location.origin}/movie?url=${encodeURIComponent(activeUrl)}&t=${Math.floor(currentTime)}`}
+      />
+
+      {/* Timestamped Lecture Notes & Captured Frames */}
+      {activeUrl && parsed.type === 'video' && (
+        <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3 text-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-extrabold">
+              Timestamped Lecture Notes & Frame Captures ({lectureNotes.length})
+            </h3>
+            <div className="flex items-center gap-1.5 text-[11px]">
+              <span className="text-slate-400">Sub Offset: {subOffsetSec > 0 ? `+${subOffsetSec}` : subOffsetSec}s</span>
+              <button
+                type="button"
+                onClick={() => setSubOffsetSec((s) => Number((s - 0.5).toFixed(1)))}
+                className="px-2 py-0.5 rounded bg-slate-800 text-slate-300"
+              >
+                -0.5s
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubOffsetSec((s) => Number((s + 0.5).toFixed(1)))}
+                className="px-2 py-0.5 rounded bg-slate-800 text-slate-300"
+              >
+                +0.5s
+              </button>
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={lectureNoteInput}
+              onChange={(e) => setLectureNoteInput(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && captureFrameNote(lectureNoteInput)}
+              placeholder={`Add note at [${fmtTime(currentTime)}] (or press S to snap frame)...`}
+              className="flex-1 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => captureFrameNote(lectureNoteInput)}
+              className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+            >
+              Save at {fmtTime(currentTime)}
+            </button>
+          </div>
+
+          {lectureNotes.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+              {lectureNotes.map((n) => (
+                <div
+                  key={n.id}
+                  className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-start gap-2.5 text-xs"
+                >
+                  {n.frameUrl && (
+                    <img
+                      src={n.frameUrl}
+                      alt="Captured frame"
+                      className="w-20 h-12 rounded-lg object-cover shrink-0 border border-slate-700"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (videoRef.current) videoRef.current.currentTime = n.timeSec;
+                        setCurrentTime(n.timeSec);
+                      }}
+                      className="text-[11px] font-mono font-bold text-indigo-400 hover:underline"
+                    >
+                      [{fmtTime(n.timeSec)}] Jump
+                    </button>
+                    <p className="text-[11px] text-slate-300 line-clamp-2">{n.text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

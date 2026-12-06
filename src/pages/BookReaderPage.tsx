@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
+import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { fetchStudyDocumentText } from '../lib/studyDocuments';
 import { useTimer } from '../context/TimerContext';
 import { useMusic } from '../context/MusicContext';
+import { useData } from '../context/DataContext';
+import { useToast } from '../context/ToastContext';
 import { soundscape, SoundscapeType } from '../lib/soundscape';
 import {
   ArrowLeft,
@@ -28,6 +31,8 @@ import {
   SkipForward,
   Volume2,
   VolumeX,
+  QrCode,
+  Highlighter,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -59,6 +64,17 @@ export const BookReaderPage: React.FC = () => {
       }
       return incoming;
     }
+    const params = new URLSearchParams(location.search);
+    const qUrl = params.get('url');
+    const qDoc = params.get('doc');
+    const qTitle = params.get('title');
+    if (qUrl || qDoc) {
+      return {
+        title: qTitle || 'Shared Reading',
+        sourceUrl: qUrl || undefined,
+        storagePath: qDoc || undefined,
+      };
+    }
     try {
       const cached = sessionStorage.getItem('avdhut_reader_last_state_v1');
       if (cached) return JSON.parse(cached) as BookReaderState;
@@ -66,8 +82,21 @@ export const BookReaderPage: React.FC = () => {
       // ignore
     }
     return {};
-  }, [location.state]);
+  }, [location.state, location.search]);
   const { formattedTime, isRunning, startTimer, pauseTimer } = useTimer();
+  const { addFlashcard } = useData();
+  const { showToast } = useToast();
+  const [ttsSpeaking, setTtsSpeaking] = useState(false);
+  const [ttsRate, setTtsRate] = useState<number>(1.25);
+  const [selectedText, setSelectedText] = useState<string>('');
+  const [highlights, setHighlights] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('avdhut_reader_highlights_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
   const {
     playlists,
     activePlaylistId,
@@ -90,6 +119,23 @@ export const BookReaderPage: React.FC = () => {
     playPrev,
   } = useMusic();
   const [showMusicPanel, setShowMusicPanel] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+
+  // If opened via QR handoff (?url=...), extract readable article
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const qUrl = params.get('url');
+    if (!qUrl || state.markdown || state.storagePath) return;
+    setLoading(true);
+    fetch(`/api/read-article?url=${encodeURIComponent(qUrl)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.markdown) setMarkdown(d.markdown);
+        else setError('Could not extract article on this device.');
+      })
+      .catch(() => setError('Could not fetch shared article.'))
+      .finally(() => setLoading(false));
+  }, [location.search, state.markdown, state.storagePath]);
 
   const [markdown, setMarkdown] = useState<string>(state.markdown || '');
   const [loading, setLoading] = useState<boolean>(
@@ -196,6 +242,80 @@ export const BookReaderPage: React.FC = () => {
     return out;
   }, [markdown]);
 
+  const docProgressKey = state.storagePath || state.sourceUrl || state.title || '';
+
+  // Restore saved reading scroll % when markdown finishes loading
+  useEffect(() => {
+    if (!markdown || !docProgressKey) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    try {
+      const raw = localStorage.getItem('avdhut_reader_progress_v1');
+      const map = raw ? JSON.parse(raw) : {};
+      const pct = Number(map[docProgressKey] || 0);
+      if (pct > 2 && pct < 99) {
+        window.setTimeout(() => {
+          const max = el.scrollHeight - el.clientHeight;
+          if (max > 0) el.scrollTop = (pct / 100) * max;
+        }, 180);
+      }
+    } catch {
+      // ignore
+    }
+  }, [markdown, docProgressKey]);
+
+  // Stop TTS on unmount
+  useEffect(() => {
+    return () => {
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
+
+  const toggleTts = () => {
+    if (!('speechSynthesis' in window)) {
+      showToast({ type: 'error', title: 'TTS Unavailable', message: 'Text-to-Speech not supported in this browser' });
+      return;
+    }
+    if (ttsSpeaking) {
+      window.speechSynthesis.cancel();
+      setTtsSpeaking(false);
+      return;
+    }
+    const plain = markdown
+      .replace(/```[\s\S]*?```/g, ' code block ')
+      .replace(/[#*_`>\[\]]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 12000);
+    if (!plain) return;
+    const utter = new SpeechSynthesisUtterance(plain);
+    utter.rate = ttsRate;
+    utter.onend = () => setTtsSpeaking(false);
+    utter.onerror = () => setTtsSpeaking(false);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utter);
+    setTtsSpeaking(true);
+  };
+
+  const handleSaveHighlightAsCard = async () => {
+    const clean = selectedText.trim();
+    if (!clean) return;
+    const nextH = [clean, ...highlights.filter((h) => h !== clean)].slice(0, 50);
+    setHighlights(nextH);
+    try {
+      localStorage.setItem('avdhut_reader_highlights_v1', JSON.stringify(nextH));
+    } catch {
+      // ignore
+    }
+    await addFlashcard(null, `From: ${state.title || 'Reader Highlight'}`, clean);
+    setSelectedText('');
+    showToast({ type: 'success', title: 'Highlight Saved', message: 'Saved Highlight & Flashcard!' });
+  };
+
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -203,7 +323,18 @@ export const BookReaderPage: React.FC = () => {
     if (max <= 0) {
       setScrollPct(100);
     } else {
-      setScrollPct(Math.min(100, Math.max(0, Math.round((el.scrollTop / max) * 100))));
+      const pct = Math.min(100, Math.max(0, Math.round((el.scrollTop / max) * 100)));
+      setScrollPct(pct);
+      if (docProgressKey && pct % 5 === 0) {
+        try {
+          const raw = localStorage.getItem('avdhut_reader_progress_v1');
+          const map = raw ? JSON.parse(raw) : {};
+          map[docProgressKey] = pct;
+          localStorage.setItem('avdhut_reader_progress_v1', JSON.stringify(map));
+        } catch {
+          // ignore
+        }
+      }
     }
 
     // Track currently visible section heading
@@ -408,6 +539,44 @@ export const BookReaderPage: React.FC = () => {
               </button>
             </div>
 
+            {/* Listen (TTS) */}
+            <button
+              type="button"
+              onClick={toggleTts}
+              title={ttsSpeaking ? 'Stop Reading Aloud' : 'Listen to Article (TTS)'}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+                ttsSpeaking
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                  : 'border-current/15 opacity-75 hover:opacity-100'
+              }`}
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{ttsSpeaking ? 'Stop TTS' : 'Listen'}</span>
+            </button>
+            {ttsSpeaking && (
+              <button
+                type="button"
+                onClick={() => setTtsRate((r) => (r >= 2 ? 1 : Number((r + 0.25).toFixed(2))))}
+                className="px-1.5 py-1 rounded-lg border border-current/15 text-[10px] font-bold"
+                title="TTS Speed"
+              >
+                {ttsRate}x
+              </button>
+            )}
+
+            {/* QR Code PC -> Phone Handoff */}
+            {(state.sourceUrl || state.storagePath) && (
+              <button
+                type="button"
+                onClick={() => setShowQrModal(true)}
+                title="Open on Phone via QR Code"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">QR</span>
+              </button>
+            )}
+
             {/* Focus Mode Toggle */}
             <button
               type="button"
@@ -451,6 +620,19 @@ export const BookReaderPage: React.FC = () => {
           </div>
         </header>
       )}
+
+      {/* QR Handoff Modal */}
+      <QrHandoffModal
+        isOpen={showQrModal}
+        onClose={() => setShowQrModal(false)}
+        title={state.title || 'Book Reader'}
+        subtitle="Scan with your phone camera to continue reading"
+        handoffUrl={
+          state.storagePath
+            ? `${window.location.origin}/reader?doc=${encodeURIComponent(state.storagePath)}&title=${encodeURIComponent(state.title || '')}`
+            : `${window.location.origin}/reader?url=${encodeURIComponent(state.sourceUrl || '')}&title=${encodeURIComponent(state.title || '')}`
+        }
+      />
 
       {/* Combined Music & Playlist Bar inside Reader */}
       {!focusMode && showMusicPanel && (
@@ -662,8 +844,31 @@ export const BookReaderPage: React.FC = () => {
         <div
           ref={scrollRef}
           onScroll={handleScroll}
+          onMouseUp={() => {
+            const sel = window.getSelection()?.toString().trim() || '';
+            setSelectedText(sel.length > 6 ? sel.slice(0, 500) : '');
+          }}
           className="flex-1 min-w-0 overflow-y-auto scroll-smooth px-4 sm:px-10 py-6 sm:py-12"
         >
+          {selectedText && (
+            <div className="fixed bottom-24 right-6 z-50 flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-900 text-white shadow-2xl border border-slate-700 text-xs">
+              <Highlighter className="w-3.5 h-3.5 text-amber-400" />
+              <button
+                type="button"
+                onClick={handleSaveHighlightAsCard}
+                className="font-bold text-amber-300 hover:underline"
+              >
+                Save Highlight → Flashcard
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedText('')}
+                className="opacity-70 hover:opacity-100"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           <article
             className="max-w-[70ch] mx-auto leading-[1.85] overflow-x-auto pb-24"
             style={{ fontSize: `${fontSize}px` }}

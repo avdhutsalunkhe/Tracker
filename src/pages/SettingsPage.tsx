@@ -25,6 +25,13 @@ import {
   SupabaseStorageStats,
 } from '../lib/studyDocuments';
 import {
+  ExternalStorageConfig,
+  ExternalStorageProvider,
+  loadExternalStorageConfig,
+  saveExternalStorageConfig,
+} from '../lib/externalStorage';
+import { pushCloudState, pullCloudState } from '../lib/cloudSync';
+import {
   Settings,
   Calendar,
   Download,
@@ -74,6 +81,26 @@ export const SettingsPage: React.FC = () => {
       return 1;
     }
   });
+  const [extStorageCfg, setExtStorageCfg] = useState<ExternalStorageConfig>(
+    loadExternalStorageConfig
+  );
+
+  useEffect(() => {
+    if (!user?.id) return;
+    pullCloudState<ExternalStorageConfig>(user.id, 'external_storage_config').then((remote) => {
+      if (remote) {
+        setExtStorageCfg(remote);
+        saveExternalStorageConfig(remote);
+      }
+    });
+  }, [user?.id]);
+
+  const handleSaveExtStorage = (next: ExternalStorageConfig) => {
+    setExtStorageCfg(next);
+    saveExternalStorageConfig(next);
+    pushCloudState(user?.id, 'external_storage_config', next);
+    showToast({ type: 'success', title: 'Storage Saved', message: 'Storage connector settings saved' });
+  };
 
   const refreshSupabaseStorage = async () => {
     setLoadingStorageStats(true);
@@ -995,6 +1022,81 @@ export const SettingsPage: React.FC = () => {
             </div>
           );
         })()}
+
+        {/* External Free Storage Connectors (No Credit Card) */}
+        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-bold text-slate-800 dark:text-slate-200">
+                External Free Storage Connectors (No Credit Card)
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Offload screenshots & large PDFs to Cloudinary (25 GB) or Google Drive (15 GB).
+              </div>
+            </div>
+            <select
+              value={extStorageCfg.provider}
+              onChange={(e) =>
+                handleSaveExtStorage({
+                  ...extStorageCfg,
+                  provider: e.target.value as ExternalStorageProvider,
+                })
+              }
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+            >
+              <option value="supabase">Supabase Storage (1 GB)</option>
+              <option value="cloudinary">Cloudinary (25 GB Free)</option>
+              <option value="gdrive">Google Drive (15 GB Free)</option>
+            </select>
+          </div>
+
+          {extStorageCfg.provider === 'cloudinary' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={extStorageCfg.cloudinaryCloudName}
+                onChange={(e) =>
+                  setExtStorageCfg({ ...extStorageCfg, cloudinaryCloudName: e.target.value })
+                }
+                placeholder="Cloudinary Cloud Name"
+                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+              />
+              <input
+                type="text"
+                value={extStorageCfg.cloudinaryUploadPreset}
+                onChange={(e) =>
+                  setExtStorageCfg({ ...extStorageCfg, cloudinaryUploadPreset: e.target.value })
+                }
+                placeholder="Unsigned Upload Preset"
+                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+              />
+            </div>
+          )}
+
+          {extStorageCfg.provider === 'gdrive' && (
+            <input
+              type="text"
+              value={extStorageCfg.gdriveWebhookUrl}
+              onChange={(e) =>
+                setExtStorageCfg({ ...extStorageCfg, gdriveWebhookUrl: e.target.value })
+              }
+              placeholder="Google Apps Script Web App URL (POST endpoint)"
+              className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+            />
+          )}
+
+          {extStorageCfg.provider !== 'supabase' && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => handleSaveExtStorage(extStorageCfg)}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold"
+              >
+                Save Connector Config
+              </button>
+            </div>
+          )}
+        </div>
 
         {user && (
           <div className="pt-2 flex justify-end">

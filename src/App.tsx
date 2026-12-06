@@ -14,6 +14,8 @@ import { Sidebar } from './components/common/Sidebar';
 import { BottomNav } from './components/common/BottomNav';
 import { MoreDrawer } from './components/common/MoreDrawer';
 import { CommandPalette } from './components/common/CommandPalette';
+import { KeyboardShortcutsModal } from './components/common/KeyboardShortcutsModal';
+import { QuickCaptureModal } from './components/common/QuickCaptureModal';
 import { ToastContainer } from './components/common/ToastContainer';
 import { AuthModal } from './components/auth/AuthModal';
 import { LoginPage } from './components/auth/LoginPage';
@@ -295,6 +297,8 @@ const AppContent: React.FC = () => {
   return (
     <>
       {renderBody()}
+      <KeyboardShortcutsModal />
+      {!isCbtExam && <QuickCaptureModal />}
       <ToastContainer />
       {!isCbtExam && <GlobalMusicPlayer />}
     </>

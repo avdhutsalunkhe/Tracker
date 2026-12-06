@@ -28,7 +28,10 @@ import {
   AiModelEntry,
 } from '../data/aiAndDsaData';
 
-type AiTab = 'models' | 'tech' | 'dsa' | 'codeforces';
+import { AiArchitectStudio } from '../components/ai/AiArchitectStudio';
+import { Briefcase } from 'lucide-react';
+
+type AiTab = 'models' | 'tech' | 'architect' | 'dsa' | 'codeforces' | 'career';
 type ModelSort = 'arenaElo' | 'sweBench' | 'gpqaDiamond' | 'aime2025';
 
 interface OpenRouterFreeModel {
@@ -62,7 +65,14 @@ export const AiHubPage: React.FC = () => {
   const [activeTab, setActiveTabState] = useState<AiTab>(() => {
     try {
       const saved = sessionStorage.getItem('avdhut_ai_active_tab_v1') as AiTab | null;
-      if (saved === 'models' || saved === 'tech' || saved === 'dsa' || saved === 'codeforces') {
+      if (
+        saved === 'models' ||
+        saved === 'tech' ||
+        saved === 'architect' ||
+        saved === 'dsa' ||
+        saved === 'codeforces' ||
+        saved === 'career'
+      ) {
         return saved;
       }
     } catch {
@@ -348,8 +358,10 @@ export const AiHubPage: React.FC = () => {
           {[
             { id: 'models' as AiTab, label: 'AI Models & Scores', icon: Brain },
             { id: 'tech' as AiTab, label: 'AI Tech, Defence & Agri', icon: Shield },
+            { id: 'architect' as AiTab, label: 'AI Architect & System Design', icon: Cpu },
             { id: 'dsa' as AiTab, label: 'DSA Syllabus & LeetCode', icon: Code2 },
             { id: 'codeforces' as AiTab, label: 'Codeforces & Ladder', icon: Trophy },
+            { id: 'career' as AiTab, label: 'SQL, Snippets & Jobs', icon: Briefcase },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1029,6 +1041,11 @@ export const AiHubPage: React.FC = () => {
           </div>
         </div>
       )}
+      {/* ================= TAB 5: AI ARCHITECT & SYSTEM DESIGN ================= */}
+      {activeTab === 'architect' && <AiArchitectStudio mode="architect" />}
+
+      {/* ================= TAB 6: SQL, SNIPPETS & JOB KANBAN ================= */}
+      {activeTab === 'career' && <AiArchitectStudio mode="career" />}
     </div>
   );
 };

@@ -6,6 +6,7 @@ import { SubjectDonutChart } from '../components/analytics/SubjectDonutChart';
 import { PriorityMatrix } from '../components/analytics/PriorityMatrix';
 import { ForecastAndPeakChart } from '../components/analytics/ForecastAndPeakChart';
 import { WeeklyReviewCard } from '../components/analytics/WeeklyReviewCard';
+import { DevActivitySyncCard } from '../components/analytics/DevActivitySyncCard';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { BarChart3, Share2 } from 'lucide-react';
@@ -131,6 +132,9 @@ export const AnalyticsPage: React.FC = () => {
 
       {/* 5. Priority Weakness Matrix */}
       <PriorityMatrix />
+
+      {/* 6. Developer & Coding Activity Sync (GitHub + LeetCode + Codeforces) */}
+      <DevActivitySyncCard />
     </div>
   );
 };

@@ -42,7 +42,7 @@ interface CommandPaletteProps {
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose }) => {
   const navigate = useNavigate();
-  const { topics, subjects, flashcards } = useData();
+  const { topics, subjects, flashcards, mistakes } = useData();
   const { theme, toggleTheme } = useTheme();
   const { startTimer } = useTimer();
 
@@ -143,12 +143,58 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       }));
   }, [query, flashcards, navigate]);
 
+  // Filtered mistakes & quick notes (Full-content search)
+  const filteredMistakesAndNotes = useMemo<CommandItem[]>(() => {
+    if (!query.trim()) return [];
+    const q = query.toLowerCase();
+    const mistakeHits: CommandItem[] = mistakes
+      .filter(
+        (m) =>
+          m.title.toLowerCase().includes(q) ||
+          (m.fix_note && m.fix_note.toLowerCase().includes(q))
+      )
+      .slice(0, 3)
+      .map((m) => ({
+        id: `m-${m.id}`,
+        title: m.title,
+        subtitle: (m.fix_note || m.category).slice(0, 60),
+        badge: 'Mistake Log',
+        icon: FileText,
+        category: 'Mistakes',
+        action: () => navigate('/notes'),
+      }));
+
+    let quickHits: CommandItem[] = [];
+    try {
+      const raw = localStorage.getItem('avdhut_quick_notes_v1');
+      const list = raw ? (JSON.parse(raw) as Array<{ id: string; title: string; body: string }>) : [];
+      quickHits = list
+        .filter(
+          (n) =>
+            n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q)
+        )
+        .slice(0, 3)
+        .map((n) => ({
+          id: `qn-${n.id}`,
+          title: n.title,
+          subtitle: n.body.slice(0, 60),
+          badge: 'Quick Note',
+          icon: FileText,
+          category: 'Quick Notes',
+          action: () => navigate('/notes'),
+        }));
+    } catch {
+      // ignore
+    }
+    return [...mistakeHits, ...quickHits];
+  }, [query, mistakes, navigate]);
+
   // Combined command list
   const allResults = useMemo<CommandItem[]>(() => {
     const q = query.toLowerCase();
     const matchedCommands = staticCommands.filter((c) => c.title.toLowerCase().includes(q));
-    return [...matchedCommands, ...filteredTopics, ...filteredCards];
-  }, [query, staticCommands, filteredTopics, filteredCards]);
+    return [...matchedCommands, ...filteredTopics, ...filteredCards, ...filteredMistakesAndNotes];
+  }, [query, staticCommands, filteredTopics, filteredCards, filteredMistakesAndNotes]);
 
   useEffect(() => {
     setSelectedIndex(0);
