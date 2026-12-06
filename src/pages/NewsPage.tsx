@@ -112,13 +112,13 @@ export const NewsPage: React.FC = () => {
       const requests: Array<Promise<any>> = [
         cfg.hnQuery
           ? fetch(
-              `https://hn.algolia.com/api/v1/search_by_date?tags=story&query=${encodeURIComponent(q)}&hitsPerPage=12`
-            ).then((r) => r.json())
+            `https://hn.algolia.com/api/v1/search_by_date?tags=story&query=${encodeURIComponent(q)}&hitsPerPage=12`
+          ).then((r) => r.json())
           : Promise.resolve(null),
         cfg.devtoTag
           ? fetch(
-              `https://dev.to/api/articles?tag=${encodeURIComponent(cfg.devtoTag)}&per_page=12`
-            ).then((r) => r.json())
+            `https://dev.to/api/articles?tag=${encodeURIComponent(cfg.devtoTag)}&per_page=12`
+          ).then((r) => r.json())
           : Promise.resolve(null),
         cfg.includeHf
           ? fetch('https://huggingface.co/api/daily_papers?limit=15').then((r) => r.json())
@@ -141,6 +141,7 @@ export const NewsPage: React.FC = () => {
             : 'Hugging Face Research';
           const paperUrl = `https://huggingface.co/papers/${p.id}`;
           const hfMarkdown = [
+            ...(item.thumbnail ? [`![${p.title}](${item.thumbnail})`, ''] : []),
             `# ${p.title}`,
             '',
             `**Authors:** ${authors}`,
@@ -256,7 +257,8 @@ export const NewsPage: React.FC = () => {
       if (art.source === 'Dev.to' && art.devtoId) {
         const resp = await fetch(`https://dev.to/api/articles/${art.devtoId}`);
         const data = await resp.json();
-        const md = `# ${art.title}\n\n*By ${art.author} • Dev.to*\n\n---\n\n${data.body_markdown || data.description || ''}`;
+        const coverLine = data.cover_image ? `![${art.title}](${data.cover_image})\n\n` : '';
+        const md = `${coverLine}# ${art.title}\n\n*By ${art.author} • Dev.to*\n\n---\n\n${data.body_markdown || data.description || ''}`;
         navigate('/reader', {
           state: {
             title: art.title,
@@ -305,10 +307,10 @@ export const NewsPage: React.FC = () => {
       dateFilter === 'today'
         ? 24 * 60 * 60 * 1000
         : dateFilter === '7d'
-        ? 7 * 24 * 60 * 60 * 1000
-        : dateFilter === '30d'
-        ? 30 * 24 * 60 * 60 * 1000
-        : null;
+          ? 7 * 24 * 60 * 60 * 1000
+          : dateFilter === '30d'
+            ? 30 * 24 * 60 * 60 * 1000
+            : null;
 
     return base.filter((a) => {
       if (maxAgeMs !== null && a.publishedAt) {
@@ -394,11 +396,10 @@ export const NewsPage: React.FC = () => {
               key={key}
               type="button"
               onClick={() => setCategory(key)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap transition-colors ${
-                active
-                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap transition-colors ${active
+                ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                }`}
             >
               <Icon className="w-3.5 h-3.5" />
               {cfg.label}
@@ -408,11 +409,10 @@ export const NewsPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setCategory('saved')}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap transition-colors ${
-            category === 'saved'
-              ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
-              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
-          }`}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border whitespace-nowrap transition-colors ${category === 'saved'
+            ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+            }`}
         >
           <Bookmark className="w-3.5 h-3.5" />
           Saved ({savedArticles.length})
@@ -444,9 +444,9 @@ export const NewsPage: React.FC = () => {
             const isOpening = openingId === art.id;
             const dateStr = art.publishedAt
               ? new Date(art.publishedAt).toLocaleDateString('en-IN', {
-                  day: '2-digit',
-                  month: 'short',
-                })
+                day: '2-digit',
+                month: 'short',
+              })
               : '';
             return (
               <div
@@ -464,13 +464,12 @@ export const NewsPage: React.FC = () => {
                   <div className="p-4 space-y-2">
                     <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wide">
                       <span
-                        className={`px-2 py-0.5 rounded-full ${
-                          art.source === 'Hugging Face'
-                            ? 'bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300'
-                            : art.source === 'Hacker News'
+                        className={`px-2 py-0.5 rounded-full ${art.source === 'Hugging Face'
+                          ? 'bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300'
+                          : art.source === 'Hacker News'
                             ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
                             : 'bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300'
-                        }`}
+                          }`}
                       >
                         {art.source}
                       </span>
@@ -508,11 +507,10 @@ export const NewsPage: React.FC = () => {
                       type="button"
                       onClick={() => toggleSave(art)}
                       title={isSaved ? 'Remove bookmark' : 'Save for later'}
-                      className={`p-1.5 rounded-lg border transition-colors ${
-                        isSaved
-                          ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-300'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-indigo-500'
-                      }`}
+                      className={`p-1.5 rounded-lg border transition-colors ${isSaved
+                        ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-indigo-500'
+                        }`}
                     >
                       <Bookmark className="w-3.5 h-3.5" />
                     </button>

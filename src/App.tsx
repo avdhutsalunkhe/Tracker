@@ -5,6 +5,8 @@ import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DataProvider } from './context/DataContext';
 import { TimerProvider, useTimer } from './context/TimerContext';
+import { MusicProvider } from './context/MusicContext';
+import { GlobalMusicPlayer } from './components/common/GlobalMusicPlayer';
 
 // Components
 import { Header } from './components/common/Header';
@@ -230,6 +232,9 @@ const AppContent: React.FC = () => {
       {/* Toast Notifications */}
       <ToastContainer />
 
+      {/* Persistent Background Music Player (MP3 Audio / MP4 Video) */}
+      <GlobalMusicPlayer />
+
       {/* Strict Focus Lock Overlay (Requires PIN to unlock) */}
       {isScreenLocked && (
         <div className="fixed inset-0 z-[100] bg-[#0B1120] text-white flex flex-col items-center justify-center p-6 text-center select-none">
@@ -298,7 +303,9 @@ export default function App() {
           <AuthProvider>
             <DataProvider>
               <TimerProvider>
-                <AppContent />
+                <MusicProvider>
+                  <AppContent />
+                </MusicProvider>
               </TimerProvider>
             </DataProvider>
           </AuthProvider>

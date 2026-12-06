@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { soundscape, SoundscapeType } from '../lib/soundscape';
+import { useMusic } from '../context/MusicContext';
 import {
   Music,
   Play,
@@ -17,17 +18,10 @@ import {
   Loader2,
   ExternalLink,
   AlertCircle,
+  Video,
 } from 'lucide-react';
 
-export const YT_PLAYLIST_STORAGE_KEY = 'avdhut_yt_playlist_url_v1';
-
-interface YtTrack {
-  videoId: string;
-  title: string;
-  author: string;
-  thumbnail: string;
-  url: string;
-}
+export { YT_PLAYLIST_STORAGE_KEY } from '../context/MusicContext';
 
 interface LocalAudioTrack {
   id: string;
@@ -36,20 +30,27 @@ interface LocalAudioTrack {
 }
 
 export const MusicPage: React.FC = () => {
-  const [playlistInput, setPlaylistInput] = useState<string>(() => {
-    try {
-      return localStorage.getItem(YT_PLAYLIST_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
-  const [playlistTitle, setPlaylistTitle] = useState<string>('Your YouTube Playlist');
-  const [tracks, setTracks] = useState<YtTrack[]>([]);
-  const [currentIdx, setCurrentIdx] = useState<number>(0);
-  const [loadingPlaylist, setLoadingPlaylist] = useState(false);
-  const [playlistError, setPlaylistError] = useState('');
-  const [shuffleOn, setShuffleOn] = useState(false);
-  const [loopOn, setLoopOn] = useState(false);
+  const {
+    playlistInput,
+    setPlaylistInput,
+    playlistTitle,
+    tracks,
+    currentIdx,
+    activeTrack,
+    mediaMode,
+    setMediaMode,
+    shuffleOn,
+    setShuffleOn,
+    loopOn,
+    setLoopOn,
+    loadingPlaylist,
+    playlistError,
+    fetchPlaylist,
+    playTrackAt,
+    playNext,
+    playPrev,
+    stopPlayback,
+  } = useMusic();
 
   // Offline Focus Soundscapes
   const [soundType, setSoundType] = useState<SoundscapeType>(() => soundscape.getType());
@@ -58,55 +59,6 @@ export const MusicPage: React.FC = () => {
   const [localTracks, setLocalTracks] = useState<LocalAudioTrack[]>([]);
   const [activeLocalId, setActiveLocalId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const fetchPlaylist = async (urlOrId: string) => {
-    const trimmed = urlOrId.trim();
-    if (!trimmed) {
-      setTracks([]);
-      setPlaylistError('');
-      return;
-    }
-    setLoadingPlaylist(true);
-    setPlaylistError('');
-    try {
-      const resp = await fetch(`/api/yt-playlist?playlistId=${encodeURIComponent(trimmed)}`);
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data.ok) {
-        throw new Error(data?.error || `Could not load playlist (HTTP ${resp.status}).`);
-      }
-      setPlaylistTitle(data.title || 'YouTube Playlist');
-      setTracks(data.tracks || []);
-      setCurrentIdx(0);
-    } catch (err: unknown) {
-      setPlaylistError((err as Error).message || 'Failed to fetch YouTube playlist.');
-    } finally {
-      setLoadingPlaylist(false);
-    }
-  };
-
-  useEffect(() => {
-    if (playlistInput.trim()) {
-      fetchPlaylist(playlistInput);
-    }
-  }, []);
-
-  const activeTrack = tracks[currentIdx] || null;
-
-  const handlePrev = () => {
-    if (tracks.length === 0) return;
-    setCurrentIdx((i) => (i - 1 + tracks.length) % tracks.length);
-  };
-
-  const handleNext = () => {
-    if (tracks.length === 0) return;
-    if (shuffleOn && tracks.length > 1) {
-      let next = Math.floor(Math.random() * tracks.length);
-      if (next === currentIdx) next = (currentIdx + 1) % tracks.length;
-      setCurrentIdx(next);
-    } else {
-      setCurrentIdx((i) => (i + 1) % tracks.length);
-    }
-  };
 
   const handleToggleSoundscape = (type: SoundscapeType) => {
     if (soundType === type) {
@@ -134,6 +86,7 @@ export const MusicPage: React.FC = () => {
   };
 
   const activeLocal = localTracks.find((t) => t.id === activeLocalId) || null;
+  const selectedTrack = tracks[currentIdx] || null;
 
   return (
     <div className="space-y-6 pb-20 md:pb-6 animate-in fade-in duration-200">
@@ -145,17 +98,45 @@ export const MusicPage: React.FC = () => {
             Focus Music &amp; YouTube Playlist
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Auto-syncs your YouTube playlist from Settings, plus offline Focus Soundscapes &amp; local MP3 playback.
+            Switch between MP3 (background audio-only) and MP4 (video) — keeps playing as you study across all pages.
           </p>
         </div>
 
-        <Link
-          to="/settings"
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 self-start sm:self-auto"
-        >
-          <Settings className="w-3.5 h-3.5" />
-          Playlist in Settings
-        </Link>
+        <div className="flex items-center gap-2">
+          {/* MP3 / MP4 Mode Toggle */}
+          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setMediaMode('mp3')}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg transition-colors ${
+                mediaMode === 'mp3'
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Music className="w-3.5 h-3.5" /> MP3 (Audio)
+            </button>
+            <button
+              type="button"
+              onClick={() => setMediaMode('mp4')}
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg transition-colors ${
+                mediaMode === 'mp4'
+                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Video className="w-3.5 h-3.5" /> MP4 (Video)
+            </button>
+          </div>
+
+          <Link
+            to="/settings"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Settings</span>
+          </Link>
+        </div>
       </div>
 
       {/* Offline Focus Soundscapes + Local MP3 Player */}
@@ -277,7 +258,7 @@ export const MusicPage: React.FC = () => {
               {playlistTitle}
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Uses privacy-enhanced YouTube embed (`youtube-nocookie.com`). Set your default playlist link in Settings.
+              Plays continuously in background across all pages. Toggle MP3 (audio-only) or MP4 (video) anytime.
             </p>
           </div>
 
@@ -285,15 +266,8 @@ export const MusicPage: React.FC = () => {
             <input
               type="text"
               value={playlistInput}
-              onChange={(e) => {
-                setPlaylistInput(e.target.value);
-                try {
-                  localStorage.setItem(YT_PLAYLIST_STORAGE_KEY, e.target.value);
-                } catch {
-                  // ignore
-                }
-              }}
-              placeholder="Paste YouTube Playlist URL or ID..."
+              onChange={(e) => setPlaylistInput(e.target.value)}
+              placeholder="Paste YouTube Playlist or Video URL..."
               className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs w-56 sm:w-64 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             <button
@@ -319,32 +293,69 @@ export const MusicPage: React.FC = () => {
           </div>
         )}
 
-        {activeTrack ? (
+        {selectedTrack ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-            {/* Player */}
-            <div className="lg:col-span-7 space-y-3">
-              <div className="aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-slate-800">
-                <iframe
-                  key={activeTrack.videoId}
-                  src={`https://www.youtube-nocookie.com/embed/${activeTrack.videoId}?rel=0&modestbranding=1&autoplay=1${loopOn ? `&loop=1&playlist=${activeTrack.videoId}` : ''}`}
-                  title={activeTrack.title}
-                  allow="autoplay; encrypted-media; picture-in-picture"
-                  allowFullScreen
-                  className="w-full h-full"
+            {/* Now Playing Card (Audio continues via GlobalMusicPlayer in App.tsx) */}
+            <div className="lg:col-span-6 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 space-y-4">
+              <div className="flex items-center gap-4">
+                <img
+                  src={selectedTrack.thumbnail}
+                  alt={selectedTrack.title}
+                  className="w-20 h-14 rounded-xl object-cover shrink-0 bg-slate-800"
                 />
+                <div className="min-w-0 flex-1">
+                  <span
+                    className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase mb-1 ${
+                      activeTrack
+                        ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {activeTrack
+                      ? mediaMode === 'mp3'
+                        ? 'Playing Background MP3'
+                        : 'Playing Video (MP4)'
+                      : 'Paused'}
+                  </span>
+                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {selectedTrack.title}
+                  </div>
+                  <div className="text-xs text-slate-500 truncate">{selectedTrack.author}</div>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                    {activeTrack.title}
-                  </div>
-                  <div className="text-xs text-slate-500 truncate">{activeTrack.author}</div>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setShuffleOn((v) => !v)}
+                    onClick={() => (activeTrack ? stopPlayback() : playTrackAt(currentIdx))}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                  >
+                    {activeTrack ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                    {activeTrack ? 'Stop' : 'Play'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={playPrev}
+                    title="Previous"
+                    className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800"
+                  >
+                    <SkipBack className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={playNext}
+                    title="Next"
+                    className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800"
+                  >
+                    <SkipForward className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShuffleOn(!shuffleOn)}
                     title="Shuffle"
                     className={`p-2 rounded-xl border text-xs ${
                       shuffleOn
@@ -356,23 +367,7 @@ export const MusicPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={handlePrev}
-                    title="Previous"
-                    className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    <SkipBack className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleNext}
-                    title="Next"
-                    className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    <SkipForward className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLoopOn((v) => !v)}
+                    onClick={() => setLoopOn(!loopOn)}
                     title="Loop track"
                     className={`p-2 rounded-xl border text-xs ${
                       loopOn
@@ -387,16 +382,16 @@ export const MusicPage: React.FC = () => {
             </div>
 
             {/* Track List */}
-            <div className="lg:col-span-5 max-h-[380px] overflow-y-auto space-y-1.5 pr-1">
+            <div className="lg:col-span-6 max-h-[380px] overflow-y-auto space-y-1.5 pr-1">
               {tracks.map((tr, idx) => {
-                const isPlaying = idx === currentIdx;
+                const isSelected = idx === currentIdx;
                 return (
                   <button
                     key={tr.videoId}
                     type="button"
-                    onClick={() => setCurrentIdx(idx)}
+                    onClick={() => playTrackAt(idx)}
                     className={`w-full flex items-center gap-3 p-2 rounded-xl border text-left transition-colors ${
-                      isPlaying
+                      isSelected
                         ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700'
                         : 'bg-slate-50/50 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800 hover:border-indigo-300'
                     }`}
@@ -429,7 +424,7 @@ export const MusicPage: React.FC = () => {
           </div>
         ) : (
           <div className="py-12 text-center text-xs text-slate-400">
-            Paste your YouTube Playlist link above (or save it in Settings) and click <strong>Sync</strong> to load your tracks automatically.
+            Paste your YouTube Playlist or Video link above (or save it in Settings) and click <strong>Sync</strong> to start playing.
           </div>
         )}
       </div>

@@ -342,6 +342,28 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
       continue;
     }
 
+    // Standard Markdown Image ![alt](url)
+    const mdImgMatch = line.trim().match(/^!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)$/);
+    if (mdImgMatch) {
+      const alt = mdImgMatch[1].trim();
+      const src = mdImgMatch[2].trim();
+      blocks.push(
+        <figure key={`mdimg-${i}`} className="my-4 space-y-1.5">
+          <img
+            src={src}
+            alt={alt || 'Article image'}
+            loading="lazy"
+            className="max-w-full max-h-[460px] w-auto rounded-xl border border-slate-200 dark:border-slate-700 object-contain bg-white dark:bg-slate-950"
+          />
+          {alt && alt !== 'Image' && (
+            <figcaption className="text-[11px] opacity-65 italic">{alt}</figcaption>
+          )}
+        </figure>
+      );
+      i++;
+      continue;
+    }
+
     // Horizontal rule
     if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
       blocks.push(<hr key={`hr-${i}`} className="my-2.5 border-slate-200 dark:border-slate-800" />);

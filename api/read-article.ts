@@ -9,38 +9,98 @@ function decodeHtml(str: string): string {
     .replace(/&#x27;/g, "'");
 }
 
-function stripTags(html: string): string {
-  return decodeHtml(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+function resolveUrl(raw: string, baseUrl: string): string {
+  const cleaned = decodeHtml(raw || '').trim();
+  if (!cleaned || cleaned.startsWith('data:')) return '';
+  try {
+    return new URL(cleaned, baseUrl).href;
+  } catch {
+    return '';
+  }
 }
 
-function htmlToCleanMarkdown(html: string): { title: string; markdown: string } {
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  const title = titleMatch ? stripTags(titleMatch[1]) : 'Article';
+function inlineHtmlToMd(html: string, baseUrl: string): string {
+  let out = html;
+  // Images inside inline html
+  out = out.replace(/<img\b[^>]*>/gi, (tag) => {
+    const srcMatch =
+      tag.match(/\bdata-src=["']([^"']+)["']/i) ||
+      tag.match(/\bsrc=["']([^"']+)["']/i);
+    const altMatch = tag.match(/\balt=["']([^"']*)["']/i);
+    const abs = srcMatch ? resolveUrl(srcMatch[1], baseUrl) : '';
+    if (!abs) return '';
+    const alt = decodeHtml(altMatch?.[1] || 'Image').replace(/[\[\]]/g, '').trim();
+    return `\n\n![${alt}](${abs})\n\n`;
+  });
+  // Links
+  out = out.replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href, text) => {
+    const abs = resolveUrl(href, baseUrl);
+    const label = decodeHtml(text.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+    if (!abs || !label) return label;
+    return `[${label}](${abs})`;
+  });
+  // Bold / Italic / Code
+  out = out
+    .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_m, _t, c) => `**${c.replace(/<[^>]+>/g, '').trim()}**`)
+    .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_m, _t, c) => `*${c.replace(/<[^>]+>/g, '').trim()}*`)
+    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, c) => `\`${decodeHtml(c.replace(/<[^>]+>/g, '')).trim()}\``);
 
-  // Prefer <article> or <main> if present
+  return decodeHtml(out.replace(/<[^>]+>/g, '')).replace(/[ \t]+/g, ' ').trim();
+}
+
+function htmlToCleanMarkdown(html: string, baseUrl: string): { title: string; markdown: string } {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? decodeHtml(titleMatch[1].replace(/<[^>]+>/g, '')).trim() : 'Article';
+
+  const ogImgMatch =
+    html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ||
+    html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i);
+  const heroImg = ogImgMatch ? resolveUrl(ogImgMatch[1], baseUrl) : '';
+
   const articleMatch =
     html.match(/<article[^>]*>([\s\S]*?)<\/article>/i) ||
     html.match(/<main[^>]*>([\s\S]*?)<\/main>/i);
   let body = articleMatch ? articleMatch[1] : html;
 
   body = body
-    .replace(/<(script|style|noscript|svg|nav|footer|header|aside|iframe)[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/gi, (_m, code) => {
-      return `\n\n\`\`\`\n${decodeHtml(code.replace(/<[^>]+>/g, '')).trim()}\n\`\`\`\n\n`;
+    .replace(/<(script|style|noscript|svg|nav|footer|header|aside|iframe|form|button)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<pre[^>]*>([\s\S]*?)<\/pre>/gi, (_m, inner) => {
+      const langMatch = inner.match(/language-([a-zA-Z0-9_+-]+)/i);
+      const lang = langMatch ? langMatch[1] : '';
+      const code = decodeHtml(inner.replace(/<[^>]+>/g, '')).trim();
+      return `\n\n\`\`\`${lang}\n${code}\n\`\`\`\n\n`;
     })
-    .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, (_m, t) => `\n\n# ${stripTags(t)}\n\n`)
-    .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, (_m, t) => `\n\n## ${stripTags(t)}\n\n`)
-    .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, (_m, t) => `\n\n### ${stripTags(t)}\n\n`)
-    .replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (_m, t) => `\n\n> ${stripTags(t)}\n\n`)
-    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_m, t) => `\n- ${stripTags(t)}`)
+    .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, (_m, t) => `\n\n# ${inlineHtmlToMd(t, baseUrl)}\n\n`)
+    .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, (_m, t) => `\n\n## ${inlineHtmlToMd(t, baseUrl)}\n\n`)
+    .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, (_m, t) => `\n\n### ${inlineHtmlToMd(t, baseUrl)}\n\n`)
+    .replace(/<h4[^>]*>([\s\S]*?)<\/h4>/gi, (_m, t) => `\n\n#### ${inlineHtmlToMd(t, baseUrl)}\n\n`)
+    .replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (_m, t) => `\n\n> ${inlineHtmlToMd(t, baseUrl)}\n\n`)
+    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_m, t) => `\n- ${inlineHtmlToMd(t, baseUrl)}`)
     .replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, (_m, t) => {
-      const clean = stripTags(t);
+      const clean = inlineHtmlToMd(t, baseUrl);
       return clean ? `\n\n${clean}\n\n` : '';
     });
 
-  const markdown = decodeHtml(body.replace(/<[^>]+>/g, ''))
+  // Catch any standalone <img> tags outside <p>
+  body = body.replace(/<img\b[^>]*>/gi, (tag) => {
+    const srcMatch =
+      tag.match(/\bdata-src=["']([^"']+)["']/i) ||
+      tag.match(/\bsrc=["']([^"']+)["']/i);
+    const altMatch = tag.match(/\balt=["']([^"']*)["']/i);
+    const abs = srcMatch ? resolveUrl(srcMatch[1], baseUrl) : '';
+    if (!abs) return '';
+    const alt = decodeHtml(altMatch?.[1] || 'Image').replace(/[\[\]]/g, '').trim();
+    return `\n\n![${alt}](${abs})\n\n`;
+  });
+
+  let markdown = decodeHtml(body.replace(/<[^>]+>/g, ''))
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+
+  if (heroImg && !markdown.includes(heroImg)) {
+    markdown = `![${title}](${heroImg})\n\n${markdown}`;
+  }
 
   return { title, markdown };
 }
@@ -71,7 +131,7 @@ export default async function handler(req: any, res: any) {
     }
 
     const html = await resp.text();
-    const { title, markdown } = htmlToCleanMarkdown(html);
+    const { title, markdown } = htmlToCleanMarkdown(html, url);
 
     if (!markdown || markdown.length < 40) {
       res.status(200).json({
