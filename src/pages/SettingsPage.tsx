@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { YT_PLAYLIST_STORAGE_KEY } from './MusicPage';
+import { useMusic } from '../context/MusicContext';
 import { useData } from '../../src/context/DataContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { useToast } from '../../src/context/ToastContext';
@@ -76,13 +76,9 @@ export const SettingsPage: React.FC = () => {
   const [showCustomSmtp, setShowCustomSmtp] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [emailStatusMsg, setEmailStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [ytPlaylistUrl, setYtPlaylistUrl] = useState<string>(() => {
-    try {
-      return localStorage.getItem(YT_PLAYLIST_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const { playlists, addPlaylist, removePlaylist } = useMusic();
+  const [ytPlaylistName, setYtPlaylistName] = useState('');
+  const [ytPlaylistUrl, setYtPlaylistUrl] = useState('');
 
   useEffect(() => {
     if (user?.email && !emailPrefs.recipientEmail.trim()) {
@@ -688,6 +684,13 @@ export const SettingsPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
+            value={ytPlaylistName}
+            onChange={(e) => setYtPlaylistName(e.target.value)}
+            placeholder="Name (e.g. Lo-Fi Focus)"
+            className="sm:w-44 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <input
+            type="text"
             value={ytPlaylistUrl}
             onChange={(e) => setYtPlaylistUrl(e.target.value)}
             placeholder="https://www.youtube.com/playlist?list=PL..."
@@ -695,23 +698,43 @@ export const SettingsPage: React.FC = () => {
           />
           <button
             type="button"
-            onClick={() => {
-              try {
-                localStorage.setItem(YT_PLAYLIST_STORAGE_KEY, ytPlaylistUrl.trim());
-              } catch {
-                // ignore
-              }
+            disabled={!ytPlaylistUrl.trim()}
+            onClick={async () => {
+              await addPlaylist(ytPlaylistName, ytPlaylistUrl);
+              setYtPlaylistName('');
+              setYtPlaylistUrl('');
               showToast({
                 type: 'success',
-                title: 'Playlist Saved',
-                message: 'Your YouTube playlist is linked to the Music section.',
+                title: 'Playlist Added',
+                message: 'Your YouTube playlist is saved and ready in Focus Music.',
               });
             }}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0"
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold shrink-0"
           >
-            Save Playlist Link
+            Add Playlist
           </button>
         </div>
+
+        {playlists.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {playlists.map((pl) => (
+              <div
+                key={pl.id}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+              >
+                <span className="font-semibold text-slate-800 dark:text-slate-100">{pl.name}</span>
+                <button
+                  type="button"
+                  onClick={() => removePlaylist(pl.id)}
+                  className="text-slate-400 hover:text-rose-500"
+                  title="Remove playlist"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 3. Manage & Reorder Habits */}

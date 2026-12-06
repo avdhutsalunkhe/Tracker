@@ -19,6 +19,8 @@ import {
   ExternalLink,
   AlertCircle,
   Video,
+  Plus,
+  X,
 } from 'lucide-react';
 
 export { YT_PLAYLIST_STORAGE_KEY } from '../context/MusicContext';
@@ -31,6 +33,11 @@ interface LocalAudioTrack {
 
 export const MusicPage: React.FC = () => {
   const {
+    playlists,
+    activePlaylistId,
+    addPlaylist,
+    removePlaylist,
+    selectPlaylist,
     playlistInput,
     setPlaylistInput,
     playlistTitle,
@@ -58,6 +65,9 @@ export const MusicPage: React.FC = () => {
   // Local MP3 / Audio files (100% ad-free)
   const [localTracks, setLocalTracks] = useState<LocalAudioTrack[]>([]);
   const [activeLocalId, setActiveLocalId] = useState<string | null>(null);
+  const [newPlName, setNewPlName] = useState('');
+  const [newPlUrl, setNewPlUrl] = useState('');
+  const [showAddPl, setShowAddPl] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleToggleSoundscape = (type: SoundscapeType) => {
@@ -262,13 +272,13 @@ export const MusicPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <input
               type="text"
               value={playlistInput}
               onChange={(e) => setPlaylistInput(e.target.value)}
               placeholder="Paste YouTube Playlist or Video URL..."
-              className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs w-56 sm:w-64 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs w-52 sm:w-64 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             <button
               type="button"
@@ -283,8 +293,88 @@ export const MusicPage: React.FC = () => {
               )}
               Sync
             </button>
+            <button
+              type="button"
+              onClick={() => setShowAddPl((v) => !v)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <Plus className="w-3.5 h-3.5" /> Save Playlist
+            </button>
           </div>
         </div>
+
+        {/* Add Playlist Form */}
+        {showAddPl && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newPlUrl.trim()) return;
+              await addPlaylist(newPlName, newPlUrl);
+              setNewPlName('');
+              setNewPlUrl('');
+              setShowAddPl(false);
+            }}
+            className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row gap-2"
+          >
+            <input
+              type="text"
+              value={newPlName}
+              onChange={(e) => setNewPlName(e.target.value)}
+              placeholder="Playlist Name (e.g. Lo-Fi Focus)"
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:w-48"
+            />
+            <input
+              type="text"
+              required
+              value={newPlUrl}
+              onChange={(e) => setNewPlUrl(e.target.value)}
+              placeholder="YouTube Playlist or Video URL..."
+              className="flex-1 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={loadingPlaylist || !newPlUrl.trim()}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+            >
+              Add &amp; Play
+            </button>
+          </form>
+        )}
+
+        {/* Quick Playlist Switcher Chips */}
+        {playlists.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {playlists.map((pl) => {
+              const isCurrent = pl.id === activePlaylistId;
+              return (
+                <div
+                  key={pl.id}
+                  className={`inline-flex items-center gap-1 rounded-xl border text-xs font-semibold transition-colors shrink-0 ${
+                    isCurrent
+                      ? 'bg-indigo-600 border-indigo-600 text-white'
+                      : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => selectPlaylist(pl.id)}
+                    className="pl-3 pr-1.5 py-1.5"
+                  >
+                    {pl.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removePlaylist(pl.id)}
+                    title="Remove playlist"
+                    className="pr-2 py-1.5 opacity-70 hover:opacity-100"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {playlistError && (
           <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">

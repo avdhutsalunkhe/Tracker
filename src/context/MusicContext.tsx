@@ -1,6 +1,13 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
 export const YT_PLAYLIST_STORAGE_KEY = 'avdhut_yt_playlist_url_v1';
+export const YT_PLAYLISTS_STORAGE_KEY = 'avdhut_yt_playlists_v1';
+
+export interface SavedPlaylist {
+  id: string;
+  name: string;
+  url: string;
+}
 
 export interface YtTrack {
   videoId: string;
@@ -12,7 +19,29 @@ export interface YtTrack {
 
 export type MediaMode = 'mp3' | 'mp4';
 
+function loadSavedPlaylists(): SavedPlaylist[] {
+  try {
+    const raw = localStorage.getItem(YT_PLAYLISTS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+    const legacy = localStorage.getItem(YT_PLAYLIST_STORAGE_KEY);
+    if (legacy && legacy.trim()) {
+      return [{ id: 'pl-default', name: 'My Playlist', url: legacy.trim() }];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
 interface MusicContextType {
+  playlists: SavedPlaylist[];
+  activePlaylistId: string | null;
+  addPlaylist: (name: string, url: string) => Promise<void>;
+  removePlaylist: (id: string) => void;
+  selectPlaylist: (id: string) => Promise<void>;
   playlistInput: string;
   setPlaylistInput: (val: string) => void;
   playlistTitle: string;
@@ -30,7 +59,7 @@ interface MusicContextType {
   setLoopOn: (val: boolean) => void;
   loadingPlaylist: boolean;
   playlistError: string;
-  fetchPlaylist: (urlOrId: string) => Promise<void>;
+  fetchPlaylist: (urlOrId: string) => Promise<string | null>;
   playTrackAt: (idx: number) => void;
   playNext: () => void;
   playPrev: () => void;
@@ -40,12 +69,14 @@ interface MusicContextType {
 const MusicContext = createContext<MusicContextType | undefined>(undefined);
 
 export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [playlists, setPlaylists] = useState<SavedPlaylist[]>(loadSavedPlaylists);
+  const [activePlaylistId, setActivePlaylistId] = useState<string | null>(() => {
+    const initial = loadSavedPlaylists();
+    return initial[0]?.id || null;
+  });
   const [playlistInput, setPlaylistInputState] = useState<string>(() => {
-    try {
-      return localStorage.getItem(YT_PLAYLIST_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
+    const initial = loadSavedPlaylists();
+    return initial[0]?.url || '';
   });
   const [playlistTitle, setPlaylistTitle] = useState<string>('Your YouTube Playlist');
   const [tracks, setTracks] = useState<YtTrack[]>([]);
@@ -57,6 +88,18 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [loadingPlaylist, setLoadingPlaylist] = useState<boolean>(false);
   const [playlistError, setPlaylistError] = useState<string>('');
 
+  const persistPlaylists = (next: SavedPlaylist[]) => {
+    setPlaylists(next);
+    try {
+      localStorage.setItem(YT_PLAYLISTS_STORAGE_KEY, JSON.stringify(next));
+      if (next[0]?.url) {
+        localStorage.setItem(YT_PLAYLIST_STORAGE_KEY, next[0].url);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const setPlaylistInput = (val: string) => {
     setPlaylistInputState(val);
     try {
@@ -66,12 +109,12 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  const fetchPlaylist = async (urlOrId: string) => {
+  const fetchPlaylist = async (urlOrId: string): Promise<string | null> => {
     const trimmed = urlOrId.trim();
     if (!trimmed) {
       setTracks([]);
       setPlaylistError('');
-      return;
+      return null;
     }
     setLoadingPlaylist(true);
     setPlaylistError('');
@@ -81,17 +124,57 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (!resp.ok || !data.ok) {
         throw new Error(data?.error || `Could not load playlist (HTTP ${resp.status}).`);
       }
-      setPlaylistTitle(data.title || 'YouTube Playlist');
+      const resolvedTitle = data.title || 'YouTube Playlist';
+      setPlaylistTitle(resolvedTitle);
       setTracks(data.tracks || []);
       setCurrentIdx(0);
       if ((data.tracks || []).length > 0) {
         setIsPlaying(true);
       }
+      return resolvedTitle;
     } catch (err: unknown) {
       setPlaylistError((err as Error).message || 'Failed to fetch YouTube playlist.');
+      return null;
     } finally {
       setLoadingPlaylist(false);
     }
+  };
+
+  const addPlaylist = async (name: string, url: string) => {
+    const cleanUrl = url.trim();
+    if (!cleanUrl) return;
+    const id = `pl-${Date.now()}`;
+    const resolvedTitle = await fetchPlaylist(cleanUrl);
+    const label = name.trim() || resolvedTitle || `Playlist ${playlists.length + 1}`;
+    const newItem: SavedPlaylist = { id, name: label, url: cleanUrl };
+    const next = [...playlists, newItem];
+    persistPlaylists(next);
+    setActivePlaylistId(id);
+    setPlaylistInputState(cleanUrl);
+  };
+
+  const removePlaylist = (id: string) => {
+    const next = playlists.filter((p) => p.id !== id);
+    persistPlaylists(next);
+    if (activePlaylistId === id) {
+      const fallback = next[0] || null;
+      setActivePlaylistId(fallback?.id || null);
+      setPlaylistInputState(fallback?.url || '');
+      if (fallback) {
+        fetchPlaylist(fallback.url);
+      } else {
+        setTracks([]);
+        setIsPlaying(false);
+      }
+    }
+  };
+
+  const selectPlaylist = async (id: string) => {
+    const target = playlists.find((p) => p.id === id);
+    if (!target) return;
+    setActivePlaylistId(target.id);
+    setPlaylistInputState(target.url);
+    await fetchPlaylist(target.url);
   };
 
   useEffect(() => {
@@ -132,6 +215,11 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   return (
     <MusicContext.Provider
       value={{
+        playlists,
+        activePlaylistId,
+        addPlaylist,
+        removePlaylist,
+        selectPlaylist,
         playlistInput,
         setPlaylistInput,
         playlistTitle,
