@@ -39,13 +39,13 @@ export default async function handler(req: any, res: any) {
     const host = (body.smtp?.host || process.env.SMTP_HOST || '').trim();
     const port = Number(body.smtp?.port || process.env.SMTP_PORT || 465);
     const user = (body.smtp?.user || process.env.SMTP_USER || '').trim();
-    const pass = (body.smtp?.pass || process.env.SMTP_PASS || '').trim();
+    const pass = (body.smtp?.pass || process.env.SMTP_PASS || '').replace(/\s+/g, '');
     const from = (body.smtp?.from || process.env.SMTP_FROM || user).trim();
 
     if (!host || !user || !pass) {
       res.status(400).json({
         error:
-          'SMTP is not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS in Vercel Environment Variables or enter custom SMTP credentials in Settings.',
+          'SMTP is not configured. Add SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS in Vercel Environment Variables OR click "Configure Custom SMTP" in Settings.',
       });
       return;
     }
@@ -54,6 +54,7 @@ export default async function handler(req: any, res: any) {
       host,
       port,
       secure: port === 465,
+      requireTLS: port === 587,
       auth: { user, pass },
     });
 

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useData } from '../../src/context/DataContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { useToast } from '../../src/context/ToastContext';
@@ -72,6 +72,15 @@ export const SettingsPage: React.FC = () => {
   );
   const [showCustomSmtp, setShowCustomSmtp] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailStatusMsg, setEmailStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    if (user?.email && !emailPrefs.recipientEmail.trim()) {
+      const next = { ...emailPrefs, recipientEmail: user.email };
+      setEmailPrefs(next);
+      saveEmailPrefs(next);
+    }
+  }, [user?.email]);
   const [saving, setSaving] = useState(false);
 
   const [notifPerm, setNotifPerm] = useState<string>(
@@ -564,12 +573,20 @@ export const SettingsPage: React.FC = () => {
               });
               setSendingEmail(false);
               if (res.ok) {
+                setEmailStatusMsg({
+                  ok: true,
+                  text: `Digest sent to ${emailPrefs.recipientEmail}. Check Inbox / Spam.`,
+                });
                 showToast({
                   type: 'success',
                   title: 'Digest Email Sent',
                   message: `Sent study & revision summary to ${emailPrefs.recipientEmail}.`,
                 });
               } else {
+                setEmailStatusMsg({
+                  ok: false,
+                  text: res.error || 'Could not send SMTP email.',
+                });
                 showToast({
                   type: 'error',
                   title: 'Email Failed',
@@ -597,12 +614,20 @@ export const SettingsPage: React.FC = () => {
               });
               setSendingEmail(false);
               if (res.ok) {
+                setEmailStatusMsg({
+                  ok: true,
+                  text: `Test email delivered to ${emailPrefs.recipientEmail}. Check Inbox / Spam.`,
+                });
                 showToast({
                   type: 'success',
                   title: 'Test Email Sent',
                   message: `Delivered test email to ${emailPrefs.recipientEmail}.`,
                 });
               } else {
+                setEmailStatusMsg({
+                  ok: false,
+                  text: res.error || 'Could not send test email.',
+                });
                 showToast({
                   type: 'error',
                   title: 'Test Email Failed',
@@ -615,6 +640,18 @@ export const SettingsPage: React.FC = () => {
             Send Test Email
           </button>
         </div>
+
+        {emailStatusMsg && (
+          <div
+            className={`p-3 rounded-xl text-xs font-medium border ${
+              emailStatusMsg.ok
+                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+            }`}
+          >
+            {emailStatusMsg.text}
+          </div>
+        )}
       </div>
 
       {/* 3. Manage & Reorder Habits */}

@@ -40,7 +40,9 @@ import { BookReaderPage } from './pages/BookReaderPage';
 import { CompilerPage } from './pages/CompilerPage';
 
 const AppContent: React.FC = () => {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, isPasswordRecovery, updatePassword } = useAuth();
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [updatingPassword, setUpdatingPassword] = useState(false);
   const { isRunning, startTimer, pauseTimer, isScreenLocked, formattedTime, mode, phase, unlockScreen } = useTimer();
   const navigate = useNavigate();
   const location = useLocation();
@@ -100,6 +102,45 @@ const AppContent: React.FC = () => {
         <LoginPage />
         <ToastContainer />
       </>
+    );
+  }
+
+  if (isPasswordRecovery) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4 bg-lightBg dark:bg-darkBg text-slate-900 dark:text-slate-100">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (newPasswordInput.length < 6) return;
+            setUpdatingPassword(true);
+            await updatePassword(newPasswordInput);
+            setUpdatingPassword(false);
+          }}
+          className="w-full max-w-sm rounded-3xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-6 space-y-4 shadow-xl"
+        >
+          <h2 className="text-base font-bold">Set New Password</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Enter a new password (at least 6 characters) for your account.
+          </p>
+          <input
+            type="password"
+            minLength={6}
+            required
+            value={newPasswordInput}
+            onChange={(e) => setNewPasswordInput(e.target.value)}
+            placeholder="New password"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <button
+            type="submit"
+            disabled={updatingPassword || newPasswordInput.length < 6}
+            className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold disabled:opacity-50"
+          >
+            {updatingPassword ? 'Updating...' : 'Update Password'}
+          </button>
+        </form>
+        <ToastContainer />
+      </div>
     );
   }
 

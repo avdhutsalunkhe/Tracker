@@ -1,7 +1,7 @@
 import { HabitTimeSlot } from '../types';
 
-// Default spaced repetition schedule (in days: Day 1, Day 3, Day 7, Day 21, Day 60, Day 90+)
-export const SPACED_REPETITION_INTERVALS = [1, 3, 7, 21, 60, 90];
+// Default spaced repetition schedule (10-stage high-frequency GATE schedule: 4 turns in Week 1)
+export const SPACED_REPETITION_INTERVALS = [1, 2, 4, 7, 10, 14, 21, 35, 60, 90];
 
 export interface RevisionStageInfo {
   stageNumber: number;
@@ -22,34 +22,62 @@ export const REVISION_STAGES: RevisionStageInfo[] = [
   {
     stageNumber: 2,
     title: '2nd Revision',
-    timing: 'Day 3',
-    days: 3,
-    action: 'Solve 10–15 basic practice problems on the topic to test if you can apply the concepts.',
+    timing: 'Day 2',
+    days: 2,
+    action: 'Re-read tricky derivations and edge cases, then solve 5 quick warm-up problems.',
   },
   {
     stageNumber: 3,
     title: '3rd Revision',
-    timing: 'Day 7 (Weekend)',
-    days: 7,
-    action: 'Condense the chapter into 1–2 pages of Short Notes (formulas, edge cases, assumptions) and solve topic-wise GATE PYQs.',
+    timing: 'Day 4',
+    days: 4,
+    action: 'Solve 10–15 basic practice problems on the topic without looking at solutions.',
   },
   {
     stageNumber: 4,
     title: '4th Revision',
-    timing: 'Day 21 (3 Weeks)',
-    days: 21,
-    action: 'Attempt a timed 30-minute topic test. Log every wrong or slow question into a separate Mistake Notebook.',
+    timing: 'Day 7 (End of Week 1)',
+    days: 7,
+    action: 'Condense the chapter into 1–2 pages of Short Notes (formulas, edge cases, assumptions) and solve topic-wise GATE PYQs.',
   },
   {
     stageNumber: 5,
     title: '5th Revision',
+    timing: 'Day 10',
+    days: 10,
+    action: 'Do a 15-minute Short Notes recall and re-solve any questions you got wrong in Week 1.',
+  },
+  {
+    stageNumber: 6,
+    title: '6th Revision',
+    timing: 'Day 14 (Week 2)',
+    days: 14,
+    action: 'Solve 15 medium-level DPPs or PYQs under a 25-minute timer.',
+  },
+  {
+    stageNumber: 7,
+    title: '7th Revision',
+    timing: 'Day 21 (Week 3)',
+    days: 21,
+    action: 'Attempt a timed 30-minute topic test. Log every wrong or slow question into your Mistake Notebook.',
+  },
+  {
+    stageNumber: 8,
+    title: '8th Revision',
+    timing: 'Day 35 (Week 5)',
+    days: 35,
+    action: 'Review Short Notes + Mistake Notebook, then solve 10 recent GATE PYQs.',
+  },
+  {
+    stageNumber: 9,
+    title: '9th Revision',
     timing: 'Day 60 (2 Months)',
     days: 60,
     action: 'Read only your Short Notes + Mistake Notebook, then solve 15–20 mixed PYQs from the last 15 years.',
   },
   {
-    stageNumber: 6,
-    title: '6th Revision',
+    stageNumber: 10,
+    title: '10th+ Revision',
     timing: 'Day 90+ (Every 3 months)',
     days: 90,
     action: 'Take a Subject-Wise Mock Test so old subjects stay fresh while you learn new ones.',

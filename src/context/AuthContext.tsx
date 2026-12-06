@@ -9,8 +9,11 @@ interface AuthContextType {
   session: Session | null;
   loading: boolean;
   isConfigured: boolean;
+  isPasswordRecovery: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signUp: (email: string, password: string) => Promise<{ error: Error | null }>;
+  resetPassword: (email: string) => Promise<{ error: Error | null }>;
+  updatePassword: (newPassword: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -20,6 +23,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const { showToast } = useToast();
 
   useEffect(() => {
@@ -48,7 +52,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      }
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
@@ -104,6 +111,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
+      // Try custom SMTP auth endpoint first (uses SUPABASE_SERVICE_ROLE_KEY + SMTP_*)
+      const customResp = await fetch('/api/auth-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'signup',
+          email,
+          password,
+          redirectTo: window.location.origin,
+        }),
+      }).catch(() => null);
+
+      if (customResp && customResp.ok) {
+        const customData = await customResp.json().catch(() => ({}));
+        if (customData.sentViaSmtp) {
+          showToast({
+            type: 'success',
+            title: 'Verification Email Sent',
+            message: 'Check your email inbox to verify and activate your account.',
+          });
+          return { error: null };
+        }
+      } else if (customResp && !customResp.ok) {
+        const errData = await customResp.json().catch(() => ({}));
+        if (errData?.error) throw new Error(errData.error);
+      }
+
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
@@ -139,6 +173,82 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const resetPassword = async (email: string) => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { error: new Error('Supabase is not configured.') };
+    }
+    try {
+      const customResp = await fetch('/api/auth-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'recovery',
+          email,
+          redirectTo: window.location.origin,
+        }),
+      }).catch(() => null);
+
+      if (customResp && customResp.ok) {
+        const customData = await customResp.json().catch(() => ({}));
+        if (customData.sentViaSmtp) {
+          showToast({
+            type: 'success',
+            title: 'Reset Email Sent',
+            message: `Password reset link sent to ${email} via SMTP.`,
+          });
+          return { error: null };
+        }
+      } else if (customResp && !customResp.ok) {
+        const errData = await customResp.json().catch(() => ({}));
+        if (errData?.error) throw new Error(errData.error);
+      }
+
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin,
+      });
+      if (error) throw error;
+      showToast({
+        type: 'success',
+        title: 'Reset Email Sent',
+        message: `Check ${email} for the password reset link.`,
+      });
+      return { error: null };
+    } catch (err: unknown) {
+      const error = err as Error;
+      showToast({
+        type: 'error',
+        title: 'Reset Failed',
+        message: error.message || 'Could not send reset email.',
+      });
+      return { error };
+    }
+  };
+
+  const updatePassword = async (newPassword: string) => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { error: new Error('Supabase is not configured.') };
+    }
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      setIsPasswordRecovery(false);
+      showToast({
+        type: 'success',
+        title: 'Password Updated',
+        message: 'Your password has been changed successfully.',
+      });
+      return { error: null };
+    } catch (err: unknown) {
+      const error = err as Error;
+      showToast({
+        type: 'error',
+        title: 'Update Failed',
+        message: error.message || 'Could not update password.',
+      });
+      return { error };
+    }
+  };
+
   const signOut = async () => {
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut().catch(() => {});
@@ -159,8 +269,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         session,
         loading,
         isConfigured: isSupabaseConfigured,
+        isPasswordRecovery,
         signIn,
         signUp,
+        resetPassword,
+        updatePassword,
         signOut,
       }}
     >
