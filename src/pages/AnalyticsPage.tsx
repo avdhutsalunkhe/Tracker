@@ -7,6 +7,7 @@ import { PriorityMatrix } from '../components/analytics/PriorityMatrix';
 import { ForecastAndPeakChart } from '../components/analytics/ForecastAndPeakChart';
 import { WeeklyReviewCard } from '../components/analytics/WeeklyReviewCard';
 import { DevActivitySyncCard } from '../components/analytics/DevActivitySyncCard';
+import { BossChallengeCard } from '../components/today/BossChallengeCard';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { BarChart3, Share2 } from 'lucide-react';
@@ -135,6 +136,9 @@ export const AnalyticsPage: React.FC = () => {
 
       {/* 6. Developer & Coding Activity Sync (GitHub + LeetCode + Codeforces) */}
       <DevActivitySyncCard />
+
+      {/* 7. Weekly Boss Challenges & Streak Freeze */}
+      <BossChallengeCard />
     </div>
   );
 };

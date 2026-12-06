@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { CbtQuestion, CbtSession } from './CbtSetupPage';
 import { useData } from '../context/DataContext';
+import { useToast } from '../context/ToastContext';
 import { recordTestAttempt } from '../lib/cbtStorage';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 
@@ -48,12 +49,15 @@ function getScoreBg(pct: number) {
 export const CbtResultPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { addMockTest } = useData();
+  const { addMockTest, addMistake, addFlashcard } = useData();
+  const { showToast } = useToast();
 
   const state: ResultState | undefined = location.state;
   const [expandedQ, setExpandedQ] = useState<number | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'wrong' | 'correct' | 'skipped'>('all');
   const [isSavedToDb, setIsSavedToDb] = useState(false);
+  const [exportingCards, setExportingCards] = useState(false);
+  const [exportedCardsCount, setExportedCardsCount] = useState<number | null>(null);
 
   const hasPersistedRef = useRef(false);
 
@@ -431,6 +435,47 @@ export const CbtResultPage: React.FC = () => {
 
       {/* Bottom Actions */}
       <div className="flex gap-3 flex-wrap">
+        {result.some((r) => !r.isCorrect) && (
+          <button
+            type="button"
+            disabled={exportingCards || exportedCardsCount !== null}
+            onClick={async () => {
+              const targets = result.filter((r) => !r.isCorrect);
+              if (targets.length === 0) return;
+              setExportingCards(true);
+              try {
+                for (const item of targets.slice(0, 25)) {
+                  const qText = item.q.prompt.slice(0, 140);
+                  const ansText = `Correct: ${item.q.correctAnswer}${
+                    item.q.explanation ? ` — ${item.q.explanation.slice(0, 180)}` : ''
+                  }`;
+                  await addMistake({
+                    title: `[${testTitle}] ${qText}`,
+                    category: item.isWrong ? 'Conceptual Gap' : 'Formula Forgotten',
+                    fix_note: ansText,
+                  });
+                  await addFlashcard(null, item.q.prompt.slice(0, 240), ansText);
+                }
+                setExportedCardsCount(targets.slice(0, 25).length);
+                showToast({
+                  type: 'success',
+                  title: 'Revision Cards Created',
+                  message: `Added ${targets.slice(0, 25).length} mistakes & flashcards!`,
+                });
+              } finally {
+                setExportingCards(false);
+              }
+            }}
+            className="flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-bold transition-colors shadow-lg shadow-emerald-500/20"
+          >
+            <BookOpen className="w-4 h-4" />
+            {exportedCardsCount !== null
+              ? `Saved ${exportedCardsCount} Revision Cards`
+              : exportingCards
+              ? 'Creating Cards...'
+              : `Turn ${result.filter((r) => !r.isCorrect).length} Wrong/Skipped into Revision Cards`}
+          </button>
+        )}
         <button
           onClick={handleRetakeTest}
           className="flex items-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold transition-colors shadow-lg shadow-indigo-500/20"

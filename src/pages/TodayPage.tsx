@@ -8,6 +8,7 @@ import { TodayScheduleWidget } from '../components/today/TodayScheduleWidget';
 import { TodayGateTopicsWidget } from '../components/today/TodayGateTopicsWidget';
 import { WeeklyReviewCard } from '../components/analytics/WeeklyReviewCard';
 import { DailyCheckInCard } from '../components/today/DailyCheckInCard';
+import { BossChallengeCard } from '../components/today/BossChallengeCard';
 
 export const TodayPage: React.FC = () => {
   const now = new Date();
@@ -47,7 +48,8 @@ export const TodayPage: React.FC = () => {
         <TaskList />
       </div>
 
-      {/* 6. 15-Second Daily Check-In */}
+      {/* 6. 15-Second Daily Check-In & Weekly Boss Challenges */}
+      <BossChallengeCard />
       <DailyCheckInCard />
     </div>
   );

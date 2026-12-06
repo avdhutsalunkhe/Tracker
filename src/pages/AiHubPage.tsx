@@ -29,9 +29,10 @@ import {
 } from '../data/aiAndDsaData';
 
 import { AiArchitectStudio } from '../components/ai/AiArchitectStudio';
-import { Briefcase } from 'lucide-react';
+import { AlgoAndTransformerVisualizer } from '../components/ai/AlgoAndTransformerVisualizer';
+import { Briefcase, GitMerge } from 'lucide-react';
 
-type AiTab = 'models' | 'tech' | 'architect' | 'dsa' | 'codeforces' | 'career';
+type AiTab = 'models' | 'tech' | 'architect' | 'visualizer' | 'dsa' | 'codeforces' | 'career';
 type ModelSort = 'arenaElo' | 'sweBench' | 'gpqaDiamond' | 'aime2025';
 
 interface OpenRouterFreeModel {
@@ -69,6 +70,7 @@ export const AiHubPage: React.FC = () => {
         saved === 'models' ||
         saved === 'tech' ||
         saved === 'architect' ||
+        saved === 'visualizer' ||
         saved === 'dsa' ||
         saved === 'codeforces' ||
         saved === 'career'
@@ -359,6 +361,7 @@ export const AiHubPage: React.FC = () => {
             { id: 'models' as AiTab, label: 'AI Models & Scores', icon: Brain },
             { id: 'tech' as AiTab, label: 'AI Tech, Defence & Agri', icon: Shield },
             { id: 'architect' as AiTab, label: 'AI Architect & System Design', icon: Cpu },
+            { id: 'visualizer' as AiTab, label: 'Algo & Transformer Visualizer', icon: GitMerge },
             { id: 'dsa' as AiTab, label: 'DSA Syllabus & LeetCode', icon: Code2 },
             { id: 'codeforces' as AiTab, label: 'Codeforces & Ladder', icon: Trophy },
             { id: 'career' as AiTab, label: 'SQL, Snippets & Jobs', icon: Briefcase },
@@ -1044,7 +1047,10 @@ export const AiHubPage: React.FC = () => {
       {/* ================= TAB 5: AI ARCHITECT & SYSTEM DESIGN ================= */}
       {activeTab === 'architect' && <AiArchitectStudio mode="architect" />}
 
-      {/* ================= TAB 6: SQL, SNIPPETS & JOB KANBAN ================= */}
+      {/* ================= TAB 6: INTERACTIVE ALGO & TRANSFORMER VISUALIZER ================= */}
+      {activeTab === 'visualizer' && <AlgoAndTransformerVisualizer />}
+
+      {/* ================= TAB 7: SQL, SNIPPETS & JOB KANBAN ================= */}
       {activeTab === 'career' && <AiArchitectStudio mode="career" />}
     </div>
   );

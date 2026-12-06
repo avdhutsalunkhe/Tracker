@@ -90,6 +90,7 @@ export const MusicPage: React.FC = () => {
 
   // Offline Focus Soundscapes
   const [soundType, setSoundType] = useState<SoundscapeType>(() => soundscape.getType());
+  const [ambientVol, setAmbientVol] = useState<number>(0.25);
 
   // Local MP3 / Audio files (100% ad-free)
   const [localTracks, setLocalTracks] = useState<LocalAudioTrack[]>([]);
@@ -685,6 +686,65 @@ export const MusicPage: React.FC = () => {
             Paste your YouTube Playlist or Video link above (or save it in Settings) and click <strong>Sync</strong> to start playing.
           </div>
         )}
+      </div>
+
+      {/* Dual Audio Focus Mixer (Mix Rain / Brown Noise / 40Hz Gamma under YouTube/MP3) */}
+      <div className="p-4 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <Headphones className="w-4 h-4 text-indigo-500" />
+              Dual Audio Focus Mixer (Layer Under Your Music)
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              Mix 40Hz Gamma binaural beats, Rain, or Brown Noise underneath your active playlist with an independent slider.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-mono text-slate-500">
+              Layer Vol: {Math.round(ambientVol * 100)}%
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={ambientVol}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setAmbientVol(v);
+                soundscape.setVolume(v);
+              }}
+              className="w-24 h-1.5 accent-indigo-600 cursor-pointer"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'off' as SoundscapeType, label: 'Off' },
+            { id: 'gamma40' as SoundscapeType, label: '40Hz Gamma Focus' },
+            { id: 'rain' as SoundscapeType, label: 'Soft Rain' },
+            { id: 'brown' as SoundscapeType, label: 'Brown Noise' },
+            { id: 'white' as SoundscapeType, label: 'White Noise' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                setSoundType(opt.id);
+                soundscape.start(opt.id, ambientVol);
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                soundType === opt.id
+                  ? 'bg-indigo-600 border-indigo-600 text-white'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

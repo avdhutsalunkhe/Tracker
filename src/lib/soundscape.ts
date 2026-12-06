@@ -3,11 +3,12 @@
  * Generates Brown Noise, Soft Rain (filtered pink-ish noise), and White Noise with zero external files.
  */
 
-export type SoundscapeType = 'off' | 'brown' | 'rain' | 'white';
+export type SoundscapeType = 'off' | 'brown' | 'rain' | 'white' | 'gamma40';
 
 class SoundscapeEngine {
   private ctx: AudioContext | null = null;
   private sourceNode: AudioBufferSourceNode | null = null;
+  private oscNodes: OscillatorNode[] = [];
   private gainNode: GainNode | null = null;
   private filterNode: BiquadFilterNode | null = null;
   private currentType: SoundscapeType = 'off';
@@ -35,6 +36,36 @@ class SoundscapeEngine {
 
     const ctx = this.ensureContext();
     if (!ctx) return;
+
+    if (type === 'gamma40') {
+      const gain = ctx.createGain();
+      gain.gain.value = Math.max(0, Math.min(1, volume)) * 0.14;
+      const oscL = ctx.createOscillator();
+      const oscR = ctx.createOscillator();
+      oscL.type = 'sine';
+      oscR.type = 'sine';
+      oscL.frequency.value = 200;
+      oscR.frequency.value = 240; // 40 Hz Gamma beat
+
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panL = ctx.createStereoPanner();
+        const panR = ctx.createStereoPanner();
+        panL.pan.value = -1;
+        panR.pan.value = 1;
+        oscL.connect(panL).connect(gain);
+        oscR.connect(panR).connect(gain);
+      } else {
+        oscL.connect(gain);
+        oscR.connect(gain);
+      }
+      gain.connect(ctx.destination);
+      oscL.start();
+      oscR.start();
+      this.oscNodes = [oscL, oscR];
+      this.gainNode = gain;
+      this.currentType = 'gamma40';
+      return;
+    }
 
     const bufferSize = ctx.sampleRate * 3; // 3-second seamless noise buffer
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
@@ -106,6 +137,15 @@ class SoundscapeEngine {
       }
       this.sourceNode = null;
     }
+    for (const osc of this.oscNodes) {
+      try {
+        osc.stop();
+        osc.disconnect();
+      } catch {
+        // Ignore
+      }
+    }
+    this.oscNodes = [];
     this.filterNode?.disconnect();
     this.gainNode?.disconnect();
     this.filterNode = null;
