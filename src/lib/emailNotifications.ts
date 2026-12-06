@@ -334,4 +334,3 @@ export async function checkAndSendTimedTaskEmails(params: {
   }
   return triggered;
 }
-}

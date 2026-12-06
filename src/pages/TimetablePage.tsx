@@ -33,7 +33,6 @@ import {
 export const TimetablePage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { showToast } = useToast();
   const {
     selectedDate,
     goToPrevDay,
