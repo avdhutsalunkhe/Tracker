@@ -29,6 +29,8 @@ export const GlobalMusicPlayer: React.FC = () => {
     mediaMode,
     setMediaMode,
     loopOn,
+    autoPlayNext,
+    setAutoPlayNext,
     currentTime,
     duration,
     volume,
@@ -51,6 +53,8 @@ export const GlobalMusicPlayer: React.FC = () => {
   playNextRef.current = playNext;
   const loopOnRef = useRef(loopOn);
   loopOnRef.current = loopOn;
+  const autoPlayNextRef = useRef(autoPlayNext);
+  autoPlayNextRef.current = autoPlayNext;
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -71,14 +75,14 @@ export const GlobalMusicPlayer: React.FC = () => {
           if (typeof data.info.playerState === 'number') {
             if (data.info.playerState === 2) setPlayerPausedState(true);
             if (data.info.playerState === 1) setPlayerPausedState(false);
-            if (data.info.playerState === 0 && !loopOnRef.current) {
+            if (data.info.playerState === 0 && !loopOnRef.current && autoPlayNextRef.current) {
               playNextRef.current();
             }
           }
         } else if (data.event === 'onStateChange') {
           if (data.info === 2) setPlayerPausedState(true);
           if (data.info === 1) setPlayerPausedState(false);
-          if (data.info === 0 && !loopOnRef.current) {
+          if (data.info === 0 && !loopOnRef.current && autoPlayNextRef.current) {
             playNextRef.current();
           }
         }
@@ -230,6 +234,17 @@ export const GlobalMusicPlayer: React.FC = () => {
             title="Playback Speed"
           >
             {playbackRate}x
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAutoPlayNext(!autoPlayNext)}
+            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+              autoPlayNext ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400'
+            }`}
+            title={autoPlayNext ? 'Auto-Next: ON' : 'Auto-Next: OFF'}
+          >
+            Auto
           </button>
 
           <button

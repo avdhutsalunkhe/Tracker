@@ -19,6 +19,7 @@ import {
   MonitorPlay,
   Music,
   Newspaper,
+  Sparkles,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 
@@ -40,6 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
     { to: '/notes', label: 'Study Hub', icon: FileText },
     { to: '/music', label: 'Focus Music', icon: Music },
     { to: '/news', label: 'AI & Tech News', icon: Newspaper },
+    { to: '/ai', label: 'AI Hub & DSA', icon: Sparkles },
     { to: '/analytics', label: 'Analytics', icon: BarChart3 },
     { to: '/settings', label: 'Settings', icon: Settings },
   ];

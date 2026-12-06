@@ -61,6 +61,8 @@ export const BookReaderPage: React.FC = () => {
     isPaused,
     mediaMode,
     setMediaMode,
+    autoPlayNext,
+    setAutoPlayNext,
     playbackRate,
     setSpeed,
     isMuted,
@@ -520,6 +522,19 @@ export const BookReaderPage: React.FC = () => {
               className="p-1.5 rounded-lg border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-40"
             >
               <SkipForward className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAutoPlayNext(!autoPlayNext)}
+              title="Auto-play next song"
+              className={`px-2 py-1 rounded-lg text-[10px] font-bold ${
+                autoPlayNext
+                  ? 'bg-emerald-600 text-white'
+                  : 'border border-current/15 opacity-70'
+              }`}
+            >
+              Auto-Next
             </button>
 
             {/* MP3 / MP4 Toggle */}

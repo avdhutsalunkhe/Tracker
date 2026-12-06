@@ -63,6 +63,8 @@ export const MusicPage: React.FC = () => {
     setShuffleOn,
     loopOn,
     setLoopOn,
+    autoPlayNext,
+    setAutoPlayNext,
     loadingPlaylist,
     playlistError,
     fetchPlaylist,
@@ -557,6 +559,18 @@ export const MusicPage: React.FC = () => {
                     }`}
                   >
                     <Repeat className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAutoPlayNext(!autoPlayNext)}
+                    title="Auto-play next song"
+                    className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold ${
+                      autoPlayNext
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                    }`}
+                  >
+                    Auto-Next
                   </button>
                 </div>
               </div>

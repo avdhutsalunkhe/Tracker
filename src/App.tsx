@@ -42,6 +42,7 @@ import { BookReaderPage } from './pages/BookReaderPage';
 import { CompilerPage } from './pages/CompilerPage';
 import { MusicPage } from './pages/MusicPage';
 import { NewsPage } from './pages/NewsPage';
+import { AiHubPage } from './pages/AiHubPage';
 
 const AppContent: React.FC = () => {
   const { user, loading: authLoading, isPasswordRecovery, updatePassword } = useAuth();
@@ -209,6 +210,7 @@ const AppContent: React.FC = () => {
             <Route path="/compiler" element={<CompilerPage />} />
             <Route path="/music" element={<MusicPage />} />
             <Route path="/news" element={<NewsPage />} />
+            <Route path="/ai" element={<AiHubPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

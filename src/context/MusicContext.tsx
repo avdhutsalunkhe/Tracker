@@ -58,6 +58,8 @@ interface MusicContextType {
   setShuffleOn: (val: boolean) => void;
   loopOn: boolean;
   setLoopOn: (val: boolean) => void;
+  autoPlayNext: boolean;
+  setAutoPlayNext: (val: boolean) => void;
   currentTime: number;
   duration: number;
   volume: number;
@@ -101,6 +103,22 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [mediaMode, setMediaMode] = useState<MediaMode>('mp3');
   const [shuffleOn, setShuffleOn] = useState<boolean>(false);
   const [loopOn, setLoopOn] = useState<boolean>(false);
+  const [autoPlayNext, setAutoPlayNextState] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('avdhut_music_auto_next_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const setAutoPlayNext = useCallback((val: boolean) => {
+    setAutoPlayNextState(val);
+    try {
+      localStorage.setItem('avdhut_music_auto_next_v1', String(val));
+    } catch {
+      // ignore
+    }
+  }, []);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const [volume, setVolume] = useState<number>(85);
@@ -349,6 +367,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setShuffleOn,
         loopOn,
         setLoopOn,
+        autoPlayNext,
+        setAutoPlayNext,
         currentTime,
         duration,
         volume,
