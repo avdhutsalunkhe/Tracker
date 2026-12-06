@@ -37,6 +37,7 @@ import { CbtSetupPage } from './pages/CbtSetupPage';
 import { CbtExamPage } from './pages/CbtExamPage';
 import { CbtResultPage } from './pages/CbtResultPage';
 import { BookReaderPage } from './pages/BookReaderPage';
+import { CompilerPage } from './pages/CompilerPage';
 
 const AppContent: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
@@ -159,6 +160,7 @@ const AppContent: React.FC = () => {
             <Route path="/cbt/exam" element={<CbtExamPage />} />
             <Route path="/cbt/result" element={<CbtResultPage />} />
             <Route path="/reader" element={<BookReaderPage />} />
+            <Route path="/compiler" element={<CompilerPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

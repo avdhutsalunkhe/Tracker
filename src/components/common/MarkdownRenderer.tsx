@@ -2,6 +2,174 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MathText } from './MathText';
 import { getStudyDocumentUrl } from '../../lib/studyDocuments';
+import { executeCode, CodeRunResult, SupportedLanguage } from '../../lib/codeRunner';
+import { Play, Copy, Check, Loader2, Terminal, ExternalLink } from 'lucide-react';
+
+const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
+  lang,
+  initialCode,
+}) => {
+  const navigate = useNavigate();
+  const normalized = lang.trim().toLowerCase();
+  const runnableLang: SupportedLanguage | null =
+    normalized === 'python' || normalized === 'py'
+      ? 'python'
+      : normalized === 'c'
+        ? 'c'
+        : null;
+
+  const [code, setCode] = useState(initialCode);
+  const [editing, setEditing] = useState(false);
+  const [stdin, setStdin] = useState('');
+  const [showStdin, setShowStdin] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<CodeRunResult | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleRun = async () => {
+    if (!runnableLang || running) return;
+    setRunning(true);
+    try {
+      const res = await executeCode(runnableLang, code, stdin);
+      setResult(res);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="my-2 rounded-xl overflow-hidden border border-slate-800 bg-slate-950 text-slate-100">
+      <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2">
+        <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+          {lang}
+        </span>
+        <div className="flex items-center gap-1.5">
+          {runnableLang && (
+            <>
+              <button
+                type="button"
+                onClick={() => setEditing((v) => !v)}
+                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-slate-300 transition-colors"
+              >
+                {editing ? 'Preview' : 'Edit'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowStdin((v) => !v)}
+                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-slate-300 transition-colors"
+              >
+                Input
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate('/compiler', {
+                    state: { language: runnableLang, code },
+                  })
+                }
+                title="Open in full Compiler"
+                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+              >
+                <ExternalLink className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={handleRun}
+                disabled={running}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-[10px] font-bold text-white transition-colors"
+              >
+                {running ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Play className="w-3 h-3 fill-current" />
+                )}
+                {running ? 'Running...' : 'Run'}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={handleCopy}
+            title="Copy code"
+            className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+          >
+            {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+          </button>
+        </div>
+      </div>
+
+      {editing ? (
+        <textarea
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          rows={Math.min(18, Math.max(4, code.split('\n').length + 1))}
+          spellCheck={false}
+          className="w-full p-3 bg-slate-950 text-slate-100 text-[11px] leading-relaxed font-mono focus:outline-none resize-y"
+        />
+      ) : (
+        <pre className="p-3 overflow-x-auto text-[11px] leading-relaxed font-mono">
+          <code>{code}</code>
+        </pre>
+      )}
+
+      {showStdin && (
+        <div className="px-3 py-2 border-t border-slate-800 bg-slate-900/70">
+          <div className="text-[10px] font-semibold text-slate-400 mb-1">Standard Input (stdin):</div>
+          <textarea
+            value={stdin}
+            onChange={(e) => setStdin(e.target.value)}
+            rows={2}
+            placeholder="Optional input lines..."
+            className="w-full p-2 rounded-lg bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-200 focus:outline-none"
+          />
+        </div>
+      )}
+
+      {result && (
+        <div className="px-3 py-2.5 border-t border-slate-800 bg-[#0b1120] space-y-1">
+          <div className="flex items-center justify-between text-[10px] font-semibold">
+            <span className="inline-flex items-center gap-1 text-slate-400">
+              <Terminal className="w-3 h-3" /> Output
+            </span>
+            <span className={result.ok ? 'text-emerald-400' : 'text-rose-400'}>
+              {result.ok ? `Executed in ${result.durationMs} ms` : 'Error'}
+            </span>
+          </div>
+          {result.compileError && (
+            <pre className="text-[11px] font-mono text-rose-400 whitespace-pre-wrap overflow-x-auto">
+              {result.compileError}
+            </pre>
+          )}
+          {result.stdout && (
+            <pre className="text-[11px] font-mono text-emerald-300 whitespace-pre-wrap overflow-x-auto">
+              {result.stdout}
+            </pre>
+          )}
+          {result.stderr && (
+            <pre className="text-[11px] font-mono text-rose-400 whitespace-pre-wrap overflow-x-auto">
+              {result.stderr}
+            </pre>
+          )}
+          {!result.compileError && !result.stdout && !result.stderr && (
+            <div className="text-[11px] font-mono text-slate-500 italic">
+              (Program finished with no output)
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const FormulaImage: React.FC<{ storagePath: string }> = ({ storagePath }) => {
   const navigate = useNavigate();
@@ -127,14 +295,11 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
       }
       i++; // skip closing ```
       blocks.push(
-        <div key={`code-${i}`} className="my-2 rounded-xl overflow-hidden border border-slate-800 bg-slate-950 text-slate-100">
-          <div className="px-3 py-1 bg-slate-900 border-b border-slate-800 text-[10px] font-mono uppercase tracking-wider text-slate-400">
-            {lang}
-          </div>
-          <pre className="p-3 overflow-x-auto text-[11px] leading-relaxed font-mono">
-            <code>{codeLines.join('\n')}</code>
-          </pre>
-        </div>
+        <RunnableCodeBlock
+          key={`code-${i}`}
+          lang={lang}
+          initialCode={codeLines.join('\n')}
+        />
       );
       continue;
     }
