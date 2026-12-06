@@ -59,7 +59,25 @@ const CF_SOLVED_KEY = 'avdhut_ai_cf_solved_v1';
 const CF_HANDLE_KEY = 'avdhut_ai_cf_handle_v1';
 
 export const AiHubPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<AiTab>('models');
+  const [activeTab, setActiveTabState] = useState<AiTab>(() => {
+    try {
+      const saved = sessionStorage.getItem('avdhut_ai_active_tab_v1') as AiTab | null;
+      if (saved === 'models' || saved === 'tech' || saved === 'dsa' || saved === 'codeforces') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'models';
+  });
+  const setActiveTab = (tab: AiTab) => {
+    setActiveTabState(tab);
+    try {
+      sessionStorage.setItem('avdhut_ai_active_tab_v1', tab);
+    } catch {
+      // ignore
+    }
+  };
 
   // --- Tab 1: AI Models state ---
   const [modelSearch, setModelSearch] = useState('');

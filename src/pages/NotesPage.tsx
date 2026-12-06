@@ -204,16 +204,43 @@ export const NotesPage: React.FC = () => {
   const { showToast } = useToast();
   const userId = user?.id || 'local_guest_user';
 
-  const [paperFilter, setPaperFilter] = useState<'ALL' | 'DA' | 'CS'>('ALL');
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>('ALL');
+  const savedNav = (() => {
+    try {
+      const raw = sessionStorage.getItem('avdhut_notes_nav_state_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  })();
+
+  const [paperFilter, setPaperFilter] = useState<'ALL' | 'DA' | 'CS'>(savedNav.paperFilter || 'ALL');
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(savedNav.selectedSubjectId || 'ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [subjectPaperMap] = useState<Record<string, 'DA' | 'CS'>>(loadSubjectPaperMap);
 
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'subjects' | 'chapters' | 'workspace'>('subjects');
-  const [subjectSubTab, setSubjectSubTab] = useState<'chapters' | 'syllabus'>('chapters');
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(savedNav.selectedTopicId || null);
+  const [viewMode, setViewMode] = useState<'subjects' | 'chapters' | 'workspace'>(savedNav.viewMode || 'subjects');
+  const [subjectSubTab, setSubjectSubTab] = useState<'chapters' | 'syllabus'>(savedNav.subjectSubTab || 'chapters');
   const [mobileChapterOpen, setMobileChapterOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<HubTab>('All');
+  const [activeTab, setActiveTab] = useState<HubTab>(savedNav.activeTab || 'All');
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        'avdhut_notes_nav_state_v1',
+        JSON.stringify({
+          paperFilter,
+          selectedSubjectId,
+          selectedTopicId,
+          viewMode,
+          subjectSubTab,
+          activeTab,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [paperFilter, selectedSubjectId, selectedTopicId, viewMode, subjectSubTab, activeTab]);
   const [chapterOrderMap, setChapterOrderMap] = useState<Record<string, string[]>>(loadChapterOrderMap);
   const [subjectSyllabusMdMap, setSubjectSyllabusMdMap] = useState<
     Record<string, { title: string; content: string }>

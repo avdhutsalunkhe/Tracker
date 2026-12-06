@@ -49,7 +49,24 @@ interface TocHeading {
 export const BookReaderPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const state = (location.state || {}) as BookReaderState;
+  const state = useMemo<BookReaderState>(() => {
+    const incoming = (location.state || {}) as BookReaderState;
+    if (incoming.markdown || incoming.storagePath || incoming.title) {
+      try {
+        sessionStorage.setItem('avdhut_reader_last_state_v1', JSON.stringify(incoming));
+      } catch {
+        // ignore
+      }
+      return incoming;
+    }
+    try {
+      const cached = sessionStorage.getItem('avdhut_reader_last_state_v1');
+      if (cached) return JSON.parse(cached) as BookReaderState;
+    } catch {
+      // ignore
+    }
+    return {};
+  }, [location.state]);
   const { formattedTime, isRunning, startTimer, pauseTimer } = useTimer();
   const {
     playlists,

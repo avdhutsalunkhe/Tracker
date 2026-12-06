@@ -92,14 +92,36 @@ function loadSavedArticles(): NewsArticle[] {
 
 export const NewsPage: React.FC = () => {
   const navigate = useNavigate();
-  const [category, setCategory] = useState<NewsCategory>('ai');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [dateFilter, setDateFilter] = useState<'all' | 'today' | '7d' | '30d'>('all');
-  const [articles, setArticles] = useState<NewsArticle[]>([]);
+  const cachedNews = (() => {
+    try {
+      const raw = sessionStorage.getItem('avdhut_news_nav_state_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  })();
+
+  const [category, setCategory] = useState<NewsCategory>(cachedNews.category || 'ai');
+  const [searchQuery, setSearchQuery] = useState<string>(cachedNews.searchQuery || '');
+  const [dateFilter, setDateFilter] = useState<'all' | 'today' | '7d' | '30d'>(cachedNews.dateFilter || 'all');
+  const [articles, setArticles] = useState<NewsArticle[]>(
+    Array.isArray(cachedNews.articles) ? cachedNews.articles : []
+  );
   const [savedArticles, setSavedArticles] = useState<NewsArticle[]>(loadSavedArticles);
   const [loading, setLoading] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        'avdhut_news_nav_state_v1',
+        JSON.stringify({ category, searchQuery, dateFilter, articles: articles.slice(0, 30) })
+      );
+    } catch {
+      // ignore
+    }
+  }, [category, searchQuery, dateFilter, articles]);
 
   const fetchNews = async (cat: Exclude<NewsCategory, 'saved'>, customQuery = '') => {
     setLoading(true);
@@ -218,7 +240,12 @@ export const NewsPage: React.FC = () => {
     }
   };
 
+  const didMountSkipRef = React.useRef(articles.length > 0);
   useEffect(() => {
+    if (didMountSkipRef.current) {
+      didMountSkipRef.current = false;
+      return;
+    }
     if (category !== 'saved') {
       fetchNews(category, searchQuery);
     }
