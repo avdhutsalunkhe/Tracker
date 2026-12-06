@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMusic } from '../../context/MusicContext';
 import { SkipBack, SkipForward, X, Video, Music } from 'lucide-react';
@@ -16,22 +16,74 @@ export const GlobalMusicPlayer: React.FC = () => {
     stopPlayback,
   } = useMusic();
 
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const playNextRef = useRef(playNext);
+  playNextRef.current = playNext;
+  const loopOnRef = useRef(loopOn);
+  loopOnRef.current = loopOn;
+
+  // Listen for YouTube iframe playerState === 0 (ENDED) via postMessage to auto-play next track
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (
+        !event.origin.includes('youtube-nocookie.com') &&
+        !event.origin.includes('youtube.com')
+      ) {
+        return;
+      }
+      try {
+        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (!data) return;
+        const playerState =
+          data.event === 'onStateChange'
+            ? data.info
+            : data.event === 'infoDelivery'
+            ? data.info?.playerState
+            : undefined;
+
+        if (playerState === 0 && !loopOnRef.current) {
+          playNextRef.current();
+        }
+      } catch {
+        // ignore non-JSON messages
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, []);
+
   if (!activeTrack) return null;
 
   const isOnMusicPage = location.pathname === '/music';
   const showVideoBox = mediaMode === 'mp4';
+
+  const registerYouTubeEvents = () => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(
+        JSON.stringify({ event: 'listening', id: activeTrack.videoId }),
+        '*'
+      );
+      win.postMessage(
+        JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'] }),
+        '*'
+      );
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <div
       className={`fixed z-40 transition-all shadow-2xl border border-slate-700/80 bg-slate-900/95 text-slate-100 backdrop-blur-md rounded-2xl overflow-hidden ${
         isOnMusicPage && showVideoBox
           ? 'bottom-20 md:bottom-5 right-4 w-72 sm:w-96'
-          : showVideoBox
-          ? 'bottom-20 md:bottom-5 right-4 w-72 sm:w-80'
           : 'bottom-20 md:bottom-5 right-4 w-72 sm:w-80'
       }`}
     >
-      {/* Persistent iframe — stays mounted across all pages & MP3/MP4 switches so audio never stops */}
+      {/* Persistent iframe — stays mounted across all pages & MP3/MP4 switches */}
       <div
         className={
           showVideoBox
@@ -40,8 +92,10 @@ export const GlobalMusicPlayer: React.FC = () => {
         }
       >
         <iframe
+          ref={iframeRef}
           key={activeTrack.videoId}
-          src={`https://www.youtube-nocookie.com/embed/${activeTrack.videoId}?rel=0&modestbranding=1&autoplay=1${loopOn ? `&loop=1&playlist=${activeTrack.videoId}` : ''}`}
+          onLoad={registerYouTubeEvents}
+          src={`https://www.youtube-nocookie.com/embed/${activeTrack.videoId}?rel=0&modestbranding=1&autoplay=1&enablejsapi=1${loopOn ? `&loop=1&playlist=${activeTrack.videoId}` : ''}`}
           title={activeTrack.title}
           allow="autoplay; encrypted-media; picture-in-picture"
           allowFullScreen

@@ -206,6 +206,25 @@ export const TimetablePage: React.FC = () => {
     navigate('/timer');
   };
 
+  const handleOpenSlotLocation = (slot: (typeof daySlots)[0]) => {
+    const initialTab =
+      slot.slot_type === 'Revision'
+        ? 'Revisions'
+        : slot.slot_type === 'Vault'
+        ? 'Formulas'
+        : slot.slot_type === 'PYQ'
+        ? 'Practice'
+        : 'Notes';
+    navigate('/notes', {
+      state: {
+        subjectId: slot.subject_id || undefined,
+        topicId: slot.topic_id || undefined,
+        initialTab,
+        openFirstNote: slot.slot_type === 'Topic',
+      },
+    });
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Header */}
@@ -425,10 +444,15 @@ export const TimetablePage: React.FC = () => {
                       {s.start_time} – {s.end_time}
                     </span>
 
-                    <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenSlotLocation(s)}
+                      title="Open chapter / notes in Study Hub"
+                      className="min-w-0 text-left group/link"
+                    >
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
-                          className={`text-xs sm:text-sm font-bold ${
+                          className={`text-xs sm:text-sm font-bold group-hover/link:text-indigo-600 dark:group-hover/link:text-indigo-400 transition-colors ${
                             s.completed
                               ? 'line-through text-slate-400'
                               : 'text-slate-900 dark:text-slate-100'
@@ -448,7 +472,7 @@ export const TimetablePage: React.FC = () => {
                           </span>
                         )}
                       </div>
-                    </div>
+                    </button>
                   </div>
 
                   <div className="flex items-center gap-1.5 self-end sm:self-auto shrink-0">

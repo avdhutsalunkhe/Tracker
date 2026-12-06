@@ -224,7 +224,18 @@ export const MusicPage: React.FC = () => {
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
                 {activeLocal.title}
               </div>
-              <audio src={activeLocal.src} controls autoPlay className="w-full h-9" />
+              <audio
+                src={activeLocal.src}
+                controls
+                autoPlay
+                onEnded={() => {
+                  if (localTracks.length <= 1) return;
+                  const idx = localTracks.findIndex((t) => t.id === activeLocal.id);
+                  const next = localTracks[(idx + 1) % localTracks.length];
+                  if (next) setActiveLocalId(next.id);
+                }}
+                className="w-full h-9"
+              />
               {localTracks.length > 1 && (
                 <div className="max-h-28 overflow-y-auto space-y-1 pt-1">
                   {localTracks.map((lt) => (

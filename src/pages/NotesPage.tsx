@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
@@ -186,6 +186,7 @@ function loadSubjectPaperMap(): Record<string, 'DA' | 'CS'> {
 
 export const NotesPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const {
     subjects,
@@ -262,6 +263,41 @@ export const NotesPage: React.FC = () => {
       .then((fresh) => setCloudDocs(fresh))
       .catch(() => {});
   }, [userId]);
+
+  // Handle deep-link navigation from Timetable slots
+  useEffect(() => {
+    const st = location.state as {
+      subjectId?: string;
+      topicId?: string;
+      initialTab?: HubTab;
+      openFirstNote?: boolean;
+    } | null;
+    if (!st) return;
+
+    if (st.subjectId) setSelectedSubjectId(st.subjectId);
+    if (st.topicId) {
+      setSelectedTopicId(st.topicId);
+      setViewMode('workspace');
+    } else if (st.subjectId) {
+      setViewMode('chapters');
+    }
+    if (st.initialTab) setActiveTab(st.initialTab);
+
+    if (st.openFirstNote && st.topicId) {
+      const targetTopic = topics.find((t) => t.id === st.topicId);
+      if (targetTopic?.notes?.trim()) {
+        setViewingInlineNote(true);
+        setIsEditingInline(false);
+      } else {
+        const firstNoteDoc = cloudDocs.find(
+          (d) => d.topic_id === st.topicId && d.category === 'Notes'
+        );
+        if (firstNoteDoc) {
+          handleViewDoc(firstNoteDoc);
+        }
+      }
+    }
+  }, [location.state]);
 
   const getSubjectPaper = (subjId: string, subjName: string): 'DA' | 'CS' =>
     subjectPaperMap[subjId] || inferPaperForSubject(subjName);
