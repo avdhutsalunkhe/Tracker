@@ -498,3 +498,41 @@ export async function generateMistakeTrapQuiz(
     source: 'local',
   };
 }
+
+/**
+ * Audits uploaded notes for technical accuracy, broken formulas/code, and missing GATE corner cases.
+ */
+export async function verifyNotesAccuracy(
+  markdown: string,
+  title?: string
+): Promise<SummaryResult> {
+  const clipped = markdown.trim().slice(0, 9000);
+  const res = await callFreeAi(
+    'You are a strict GATE CS/DA professor auditing a student\'s uploaded notes for accuracy. Return clean Markdown with 3 compact sections:\n' +
+      '### 1. Accuracy Verdict\n(State: Verified Accurate / Minor Gaps / Contains Errors — and 1-sentence reason)\n' +
+      '### 2. Potential Errors, Typos & Broken Formulas\n(List any wrong time/space complexities, inverted inequalities, incorrect definitions, or OCR/PDF garbled text; if none, say "No technical errors found.")\n' +
+      '### 3. Missing GATE Corner Cases\n(2-4 important edge cases or conditions GATE commonly tests that these notes should also mention.)',
+    `Audit these uploaded notes titled "${title || 'Study Notes'}":\n\n${clipped}`,
+    850
+  );
+  if (res) return { summary: res.text, source: res.source };
+
+  // Local structural & completeness audit fallback
+  const lines = markdown.split(/\r?\n/);
+  const headings = lines.filter((l) => /^#{1,3}\s+/.test(l.trim())).length;
+  const codeBlocks = (markdown.match(/```/g) || []).length;
+  const wordCount = markdown.trim().split(/\s+/).length;
+  const issues: string[] = [];
+  if (headings === 0) issues.push('- No `#` / `##` headings detected (consider adding section headers).');
+  if (codeBlocks % 2 !== 0) issues.push('- Unclosed ``` code fence detected (formatting may look broken).');
+  if (wordCount < 40) issues.push('- Very short content (< 40 words) — check if PDF extraction missed scanned/image pages.');
+
+  return {
+    summary:
+      `### 1. Accuracy Verdict\n**Offline Structural Check** (${wordCount} words, ${headings} headings)\n\n` +
+      `### 2. Formatting & Extraction Check\n` +
+      (issues.length > 0 ? issues.join('\n') : '- Clean Markdown structure: headings, code blocks, and text extracted properly.') +
+      `\n\n### 3. Manual GATE Self-Check\n- Verify all $O(\\cdot)$ / $\\Theta(\\cdot)$ bounds, 0-based vs 1-based indexing, and boundary cases (empty input, $n=0$, overflow).`,
+    source: 'local',
+  };
+}

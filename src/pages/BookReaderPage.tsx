@@ -22,6 +22,7 @@ import {
   generateMindMapFromNotes,
   MindMapResult,
   generateMistakeTrapQuiz,
+  verifyNotesAccuracy,
 } from '../lib/summarizer';
 import { saveLastReadingSession } from '../lib/bookLibrary';
 import { MistakeCategory } from '../types';
@@ -71,6 +72,7 @@ import {
   EyeOff,
   Eye,
   Calculator,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -343,6 +345,22 @@ export const BookReaderPage: React.FC = () => {
   const [podcastIdx, setPodcastIdx] = useState(0);
   const [podcastRate, setPodcastRate] = useState(1.25);
   const [showCalcModal, setShowCalcModal] = useState(false);
+  const [showAuditModal, setShowAuditModal] = useState(false);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditResult, setAuditResult] = useState<SummaryResult | null>(null);
+
+  const handleVerifyNotes = async (forceRefresh = false) => {
+    if (!markdown.trim()) return;
+    setShowAuditModal(true);
+    if (auditResult && !forceRefresh) return;
+    setAuditLoading(true);
+    try {
+      const res = await verifyNotesAccuracy(markdown, state.title || state.subtitle);
+      setAuditResult(res);
+    } finally {
+      setAuditLoading(false);
+    }
+  };
 
   const jumpToSearchMatch = (idx: number) => {
     if (!articleRef.current || !searchQuery.trim()) return;
@@ -1361,6 +1379,20 @@ export const BookReaderPage: React.FC = () => {
               className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
             >
               <Download className="w-3.5 h-3.5" />
+            </button>
+
+            {/* AI Fact-Check & Note Accuracy Audit */}
+            <button
+              type="button"
+              onClick={() => handleVerifyNotes(false)}
+              title="Verify Notes Accuracy (AI Fact-Check for GATE)"
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
+                showAuditModal
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
             </button>
 
             {/* GATE Virtual Scientific Calculator */}
@@ -2622,6 +2654,66 @@ export const BookReaderPage: React.FC = () => {
 
       {/* GATE Virtual Scientific Calculator */}
       <GateCalculatorModal isOpen={showCalcModal} onClose={() => setShowCalcModal(false)} />
+
+      {/* AI Note Accuracy & Fact-Check Modal */}
+      {showAuditModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setShowAuditModal(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold truncate">AI Note Fact-Check &amp; GATE Audit</h2>
+                  {auditResult && (
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      {auditResult.source === 'openrouter'
+                        ? 'OpenRouter Free AI'
+                        : auditResult.source === 'pollinations'
+                        ? 'Pollinations Free AI'
+                        : 'Offline Structural Check'}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={auditLoading}
+                  onClick={() => handleVerifyNotes(true)}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  title="Re-audit notes"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${auditLoading ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAuditModal(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 text-sm">
+              {auditLoading ? (
+                <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-slate-500">
+                  <Loader2 className="w-6 h-6 animate-spin text-emerald-500" />
+                  <span>Fact-checking formulas, definitions &amp; GATE corner cases...</span>
+                </div>
+              ) : auditResult ? (
+                <MarkdownRenderer text={auditResult.summary} className="space-y-2 text-xs sm:text-sm" />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
