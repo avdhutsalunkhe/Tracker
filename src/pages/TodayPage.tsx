@@ -1,7 +1,14 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QrCode, BookOpen, ArrowRight } from 'lucide-react';
-import { loadLastReadingSession, loadBookLibrary } from '../lib/bookLibrary';
+import { useAuth } from '../context/AuthContext';
+import {
+  loadLastReadingSession,
+  syncLastReadingFromCloud,
+  syncBookLibraryFromCloud,
+  loadBookLibrary,
+  LastReadingSession,
+} from '../lib/bookLibrary';
 import { GateCountdown } from '../components/common/GateCountdown';
 import { QrLoginScannerModal } from '../components/common/QrLoginScannerModal';
 import { NextUpCard } from '../components/today/NextUpCard';
@@ -16,9 +23,18 @@ import { BossChallengeCard } from '../components/today/BossChallengeCard';
 
 export const TodayPage: React.FC = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [showQrScanner, setShowQrScanner] = useState(false);
-  const lastReading = useMemo(() => loadLastReadingSession(), []);
+  const [lastReading, setLastReading] = useState<LastReadingSession | null>(() => loadLastReadingSession());
   const now = new Date();
+
+  useEffect(() => {
+    if (!user?.id) return;
+    syncLastReadingFromCloud(user.id).then((session) => {
+      if (session) setLastReading(session);
+    });
+    syncBookLibraryFromCloud(user.id);
+  }, [user?.id]);
   const isSunday = now.getDay() === 0;
   const isWindDown = now.getHours() >= 23 && now.getMinutes() >= 20;
 

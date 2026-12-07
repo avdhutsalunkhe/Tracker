@@ -554,8 +554,8 @@ export const BookReaderPage: React.FC = () => {
       sourceUrl: state.sourceUrl,
       markdownPreview: !state.storagePath && !state.bookId ? markdown.slice(0, 12000) : undefined,
       updatedAt: new Date().toISOString(),
-    });
-  }, [markdown, loading, scrollPct, state.title, state.subtitle, state.storagePath, state.topicId, state.bookId, state.sourceUrl, matchedTopic]);
+    }, user?.id);
+  }, [markdown, loading, scrollPct, state.title, state.subtitle, state.storagePath, state.topicId, state.bookId, state.sourceUrl, matchedTopic, user?.id]);
 
   useEffect(() => {
     if (state.markdown !== undefined) {

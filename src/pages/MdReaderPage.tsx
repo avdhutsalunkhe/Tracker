@@ -14,6 +14,7 @@ import {
   loadBookLibrary,
   saveBookToLibrary,
   deleteBookFromLibrary,
+  syncBookLibraryFromCloud,
 } from '../lib/bookLibrary';
 import {
   StudyDocument,
@@ -129,6 +130,11 @@ export const MdReaderPage: React.FC = () => {
   const [libraryBooks, setLibraryBooks] = useState<MdLibraryBook[]>(() => loadBookLibrary());
   const [convertingPdf, setConvertingPdf] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!user?.id) return;
+    syncBookLibraryFromCloud(user.id).then((merged) => setLibraryBooks(merged));
+  }, [user?.id]);
+
   const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -146,7 +152,7 @@ export const MdReaderPage: React.FC = () => {
         markdownBytes: res.markdownBytes,
         createdAt: new Date().toISOString(),
       };
-      const updated = saveBookToLibrary(book);
+      const updated = saveBookToLibrary(book, user?.id);
       setLibraryBooks(updated);
       setTitle(res.title);
       lastHtmlSyncRef.current = '';
@@ -1308,7 +1314,7 @@ export const MdReaderPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setLibraryBooks(deleteBookFromLibrary(book.id))}
+                      onClick={() => setLibraryBooks(deleteBookFromLibrary(book.id, user?.id))}
                       title="Remove from library"
                       className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500"
                     >
