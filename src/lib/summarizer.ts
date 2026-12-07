@@ -136,76 +136,7 @@ async function callFreeAi(
   userPrompt: string,
   maxTokens = 650
 ): Promise<{ text: string; source: 'openrouter' | 'groq' | 'gemini' } | null> {
-  // 1. Google Gemini Free Tier (via .env VITE_GEMINI_API_KEY or saved localStorage key)
-  try {
-    const geminiKey = (
-      (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) ||
-      localStorage.getItem('avdhut_gemini_key_v1') ||
-      ''
-    ).trim();
-    if (geminiKey) {
-      const resp = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
-              },
-            ],
-            generationConfig: { temperature: 0.3, maxOutputTokens: maxTokens },
-          }),
-        },
-        18000
-      );
-      if (resp.ok) {
-        const json = await resp.json();
-        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (text) return { text, source: 'gemini' };
-      }
-    }
-  } catch {
-    // fall through
-  }
-
-  // 2. OpenRouter :free tier
-  try {
-    const openRouterKey = localStorage.getItem('avdhut_openrouter_key_v1')?.trim();
-    if (openRouterKey) {
-      const resp = await fetchWithTimeout(
-        'https://openrouter.ai/api/v1/chat/completions',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${openRouterKey}`,
-          },
-          body: JSON.stringify({
-            model: 'meta-llama/llama-3.3-70b-instruct:free',
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: userPrompt },
-            ],
-            temperature: 0.3,
-            max_tokens: maxTokens,
-          }),
-        },
-        18000
-      );
-      if (resp.ok) {
-        const json = await resp.json();
-        const text = json?.choices?.[0]?.message?.content?.trim();
-        if (text) return { text, source: 'openrouter' };
-      }
-    }
-  } catch {
-    // fall through
-  }
-
-  // 3. Groq Free Tier (via .env VITE_GROQ_API_KEY or saved localStorage key)
+  // 1. Groq Free Tier (via .env VITE_GROQ_API_KEY or saved localStorage key) — fastest & highest reliability
   try {
     const groqKey = (
       (import.meta.env.VITE_GROQ_API_KEY as string | undefined) ||
@@ -231,12 +162,81 @@ async function callFreeAi(
             max_tokens: maxTokens,
           }),
         },
-        18000
+        20000
       );
       if (resp.ok) {
         const json = await resp.json();
         const text = json?.choices?.[0]?.message?.content?.trim();
         if (text) return { text, source: 'groq' };
+      }
+    }
+  } catch {
+    // fall through
+  }
+
+  // 2. Google Gemini Free Tier (via .env VITE_GEMINI_API_KEY or saved localStorage key)
+  try {
+    const geminiKey = (
+      (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) ||
+      localStorage.getItem('avdhut_gemini_key_v1') ||
+      ''
+    ).trim();
+    if (geminiKey) {
+      const resp = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
+              },
+            ],
+            generationConfig: { temperature: 0.3, maxOutputTokens: maxTokens },
+          }),
+        },
+        20000
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) return { text, source: 'gemini' };
+      }
+    }
+  } catch {
+    // fall through
+  }
+
+  // 3. OpenRouter :free tier
+  try {
+    const openRouterKey = localStorage.getItem('avdhut_openrouter_key_v1')?.trim();
+    if (openRouterKey) {
+      const resp = await fetchWithTimeout(
+        'https://openrouter.ai/api/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${openRouterKey}`,
+          },
+          body: JSON.stringify({
+            model: 'meta-llama/llama-3.3-70b-instruct:free',
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+            temperature: 0.3,
+            max_tokens: maxTokens,
+          }),
+        },
+        20000
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        const text = json?.choices?.[0]?.message?.content?.trim();
+        if (text) return { text, source: 'openrouter' };
       }
     }
   } catch {
@@ -631,14 +631,17 @@ export async function generateAiGateCbtQuestions(params: {
   if (res) {
     try {
       const rawJson = res.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      const match = rawJson.match(/\[[\s\S]*\]/);
-      const parsed = JSON.parse(match ? match[0] : rawJson);
+      const arrMatch = rawJson.match(/\[[\s\S]*\]/);
+      let parsed: unknown = arrMatch ? JSON.parse(arrMatch[0]) : JSON.parse(rawJson);
+      if (parsed && !Array.isArray(parsed) && typeof parsed === 'object' && Array.isArray((parsed as { questions?: unknown[] }).questions)) {
+        parsed = (parsed as { questions: unknown[] }).questions;
+      }
       if (Array.isArray(parsed) && parsed.length > 0) {
         const keys = ['A', 'B', 'C', 'D'];
         const items: GeneratedCbtItem[] = parsed
-          .filter((q) => q && typeof q.prompt === 'string')
+          .filter((q) => q && typeof (q as { prompt?: string }).prompt === 'string')
           .slice(0, count)
-          .map((q, idx) => {
+          .map((q: Record<string, unknown>, idx: number) => {
             const qType: 'MCQ' | 'MSQ' | 'NAT' =
               q.type === 'MSQ' || q.type === 'NAT' ? q.type : 'MCQ';
             const rawOpts = Array.isArray(q.options) ? q.options.slice(0, 4) : [];
@@ -666,7 +669,7 @@ export async function generateAiGateCbtQuestions(params: {
     }
   }
 
-  // Fallback from PYQ Bank if AI unavailable
+  // Fallback from PYQ Bank + Notes bold definitions so test ALWAYS generates
   const fallback: GeneratedCbtItem[] = pyqItems.slice(0, count).map((p, idx) => ({
     type: p.options.length > 0 ? 'MCQ' : 'NAT',
     marks: idx % 2 === 0 ? 1 : 2,
@@ -680,7 +683,34 @@ export async function generateAiGateCbtQuestions(params: {
     explanation: p.explanation,
   }));
 
-  return { questions: fallback, source: 'local' };
+  if (fallback.length < count) {
+    const defs: Array<{ term: string; desc: string }> = [];
+    for (const line of notesContext.split(/\r?\n/)) {
+      const m = line.match(/\*\*([^*]{3,50})\*\*[:\s-]+(.{12,140})/);
+      if (m && defs.length < count * 2) {
+        defs.push({ term: m[1].trim(), desc: m[2].replace(/[*`]/g, '').trim() });
+      }
+    }
+    for (let i = 0; i < defs.length && fallback.length < count; i++) {
+      const d = defs[i];
+      const distractors = defs.filter((_, j) => j !== i).map((x) => x.term).slice(0, 3);
+      while (distractors.length < 3) distractors.push(`Option ${distractors.length + 2}`);
+      fallback.push({
+        type: 'MCQ',
+        marks: fallback.length % 2 === 0 ? 1 : 2,
+        subject: topicLabel,
+        prompt: `In ${topicLabel}, which concept best matches: "${d.desc}"?`,
+        options: [d.term, ...distractors].map((t, oi) => ({
+          key: ['A', 'B', 'C', 'D'][oi],
+          text: t,
+        })),
+        correctAnswer: 'A',
+        explanation: `${d.term}: ${d.desc}`,
+      });
+    }
+  }
+
+  return { questions: fallback.slice(0, count), source: 'local' };
 }
 
 export interface MdNoteAnalysis {

@@ -10,6 +10,7 @@ import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { loadBookLibraryFromIdb } from '../lib/bookLibrary';
 import { loadPyqBank, syncPyqBankFromCloud } from '../lib/pyqBank';
+import { getCachedStudyDocuments, fetchStudyDocumentText } from '../lib/studyDocuments';
 import { generateAiGateCbtQuestions } from '../lib/summarizer';
 import { parseMdQuestions } from '../utils/mdQuizParser';
 import {
@@ -88,8 +89,10 @@ export const CbtSetupPage: React.FC = () => {
   const [aiUseDpp, setAiUseDpp] = useState(true);
   const [aiUsePyq, setAiUsePyq] = useState(true);
   const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState('');
 
   const handleGenerateAiMock = async () => {
+    setAiError('');
     setAiGenerating(true);
     try {
       const selectedTopic = topics.find((t) => t.id === aiTopicChoice);
@@ -118,6 +121,25 @@ export const CbtSetupPage: React.FC = () => {
         );
       }
 
+      if (aiUseNotes) {
+        const cachedDocs = getCachedStudyDocuments(user?.id || '');
+        const matchingDocs = cachedDocs.filter((d) =>
+          aiTopicChoice === 'ALL'
+            ? true
+            : d.title.toLowerCase().includes(topicLabel.toLowerCase()) ||
+              (selectedTopic && d.topic_id === selectedTopic.id) ||
+              (selectedSubj && d.subject_id === selectedSubj.id)
+        );
+        for (const doc of matchingDocs.slice(0, 2)) {
+          try {
+            const txt = await fetchStudyDocumentText(doc.storage_path, doc.id);
+            if (txt) contextParts.push(`### Study Note: ${doc.title}\n${txt.slice(0, 1500)}`);
+          } catch {
+            // ignore
+          }
+        }
+      }
+
       if (aiUseDpp) {
         const dppSnippets = [
           ...flashcards.slice(0, 8).map((f) => `Flashcard: ${f.front_prompt} -> ${f.back_answer}`),
@@ -138,7 +160,7 @@ export const CbtSetupPage: React.FC = () => {
       const { questions: genQs } = await generateAiGateCbtQuestions({
         topicLabel,
         count: aiCount,
-        notesContext: contextParts.join('\n\n') || `Standard GATE syllabus topic: ${topicLabel}`,
+        notesContext: contextParts.join('\n\n') || `Standard GATE CS/DA syllabus topic: ${topicLabel}`,
         pyqItems: pyqPool,
       });
 
@@ -155,16 +177,29 @@ export const CbtSetupPage: React.FC = () => {
       }));
 
       if (cbtQuestions.length === 0) {
-        setParseError('Could not generate questions. Upload notes or PYQs first, or check connection.');
+        setAiError('Could not generate questions yet. Check your Groq/Gemini key in .env / Vercel or upload a PYQ paper / MD note first.');
         return;
       }
 
-      const session: CbtSession = {
-        testTitle: `AI GATE Mock: ${topicLabel} (${cbtQuestions.length} Qs)`,
+      const title = `AI GATE Mock: ${topicLabel} (${cbtQuestions.length} Qs)`;
+      const totalMinutes = computeRecommendedMinutes(cbtQuestions);
+      saveCbtTest({
+        id: `ai-test-${Date.now()}`,
+        testTitle: title,
         questions: cbtQuestions,
-        totalMinutes: computeRecommendedMinutes(cbtQuestions),
+        totalMinutes,
+        attemptCount: 0,
+      });
+      setSavedTests(getSavedCbtTests());
+
+      const session: CbtSession = {
+        testTitle: title,
+        questions: cbtQuestions,
+        totalMinutes,
       };
       navigate('/cbt/exam', { state: { session } });
+    } catch (err: unknown) {
+      setAiError((err as Error)?.message || 'Failed to generate AI test.');
     } finally {
       setAiGenerating(false);
     }
@@ -447,6 +482,13 @@ export const CbtSetupPage: React.FC = () => {
             <span>{aiGenerating ? 'Generating GATE Exam...' : 'Generate & Start AI Test'}</span>
           </button>
         </div>
+
+        {aiError && (
+          <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400 font-medium">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{aiError}</span>
+          </div>
+        )}
       </div>
 
       {/* ─── TEST SERIES LIST (PW-STYLE CARDS WITH START / REATTEMPT / SYLLABUS) ─── */}
