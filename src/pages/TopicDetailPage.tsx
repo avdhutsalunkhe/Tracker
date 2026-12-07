@@ -60,6 +60,7 @@ export const TopicDetailPage: React.FC = () => {
     updateTopic,
     deleteTopic,
     markTopicRevised,
+    unmarkTopicRevision,
     addMistake,
     toggleMistakeResolved,
     deleteMistake,
@@ -874,14 +875,26 @@ export const TopicDetailPage: React.FC = () => {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => markTopicRevised(topic.id, 'Revised from topic detail page')}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-bold border border-amber-500/30 transition-colors"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Mark Revised Now</span>
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => markTopicRevised(topic.id, 'Revised from topic detail page')}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-bold border border-amber-500/30 transition-colors"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Mark Revised Now</span>
+            </button>
+            {(topic.revision_count || 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => unmarkTopicRevision(topic.id)}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold border border-rose-500/25 transition-colors"
+                title="Undo the most recent revision"
+              >
+                <span>Unmark Last</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {topicRevisions.length > 0 && (

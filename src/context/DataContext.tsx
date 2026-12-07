@@ -94,6 +94,7 @@ interface DataContextType {
 
   // Actions - Spaced Repetition Revisions
   markTopicRevised: (topicId: string, remarks?: string, customNextDate?: string) => Promise<void>;
+  unmarkTopicRevision: (topicId: string) => Promise<void>;
 
   // Actions - Study Sessions
   logStudySession: (subjectId: string | null, topicId: string | null, durationMinutes: number, mode: TimerMode, focusQuality?: FocusQuality) => Promise<void>;
@@ -1067,6 +1068,81 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const unmarkTopicRevision = async (topicId: string) => {
+    const topic = data.topics.find((t) => t.id === topicId);
+    if (!topic || (topic.revision_count || 0) <= 0) return;
+
+    const topicRevs = data.revisions
+      .filter((r) => r.topic_id === topicId)
+      .sort((a, b) => b.revision_number - a.revision_number);
+    const latestRev = topicRevs[0];
+    const newRevCount = Math.max(0, (topic.revision_count || 0) - 1);
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
+    const prevNextDate = topic.status === 'Not Started' ? null : todayStr;
+
+    const prevTopics = [...data.topics];
+    const prevRevisions = [...data.revisions];
+
+    setData((prev) => ({
+      ...prev,
+      revisions: latestRev ? prev.revisions.filter((r) => r.id !== latestRev.id) : prev.revisions,
+      topics: prev.topics.map((t) =>
+        t.id === topicId
+          ? {
+              ...t,
+              revision_count: newRevCount,
+              next_revision_date: prevNextDate,
+              updated_at: new Date().toISOString(),
+            }
+          : t
+      ),
+    }));
+
+    showToast({
+      type: 'info',
+      title: 'Revision Unmarked',
+      message: `${topic.topic_name} reverted to #${newRevCount} revisions.`,
+    });
+
+    if (user?.id && isSupabaseConfigured && supabase) {
+      try {
+        const ops: PromiseLike<{ error: { message: string } | null }>[] = [
+          supabase
+            .from('gate_topics')
+            .update({
+              revision_count: newRevCount,
+              next_revision_date: prevNextDate,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', topicId),
+        ];
+
+        if (latestRev) {
+          if (!latestRev.id.startsWith('rev-')) {
+            ops.push(supabase.from('gate_revisions').delete().eq('id', latestRev.id));
+          } else {
+            ops.push(
+              supabase
+                .from('gate_revisions')
+                .delete()
+                .eq('user_id', user.id)
+                .eq('topic_id', topicId)
+                .eq('revision_number', latestRev.revision_number)
+            );
+          }
+        }
+
+        const results = await Promise.all(ops);
+        const firstErr = results.find((r) => r.error)?.error;
+        if (firstErr) throw firstErr;
+      } catch (err: unknown) {
+        const error = err as Error;
+        setData((prev) => ({ ...prev, topics: prevTopics, revisions: prevRevisions }));
+        showToast({ type: 'error', title: 'Error unmarking revision', message: error.message });
+      }
+    }
+  };
+
   // =========================================================================
   // ACTIONS: STUDY SESSIONS (Pomodoro & Stopwatch)
   // =========================================================================
@@ -1960,6 +2036,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateTopic,
         deleteTopic,
         markTopicRevised,
+        unmarkTopicRevision,
         logStudySession,
         addTimetableBlock,
         updateTimetableBlock,

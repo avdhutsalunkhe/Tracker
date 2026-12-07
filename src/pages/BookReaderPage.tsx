@@ -95,7 +95,7 @@ export const BookReaderPage: React.FC = () => {
     return {};
   }, [location.state, location.search]);
   const { formattedTime, isRunning, startTimer, pauseTimer } = useTimer();
-  const { addFlashcard, topics, markTopicRevised } = useData();
+  const { addFlashcard, topics, revisions, markTopicRevised, unmarkTopicRevision } = useData();
   const { user } = useAuth();
   useWakeLock(true);
   const { showToast } = useToast();
@@ -115,6 +115,17 @@ export const BookReaderPage: React.FC = () => {
     );
   }, [state.topicId, state.subtitle, state.title, topics]);
 
+  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const isRevisedToday = useMemo(
+    () =>
+      Boolean(
+        matchedTopic &&
+          revisions.some((r) => r.topic_id === matchedTopic.id && r.revised_on === todayStr)
+      ),
+    [matchedTopic, revisions, todayStr]
+  );
+  const isTopicRevised = revisedDone || isRevisedToday;
+
   const handleMarkRevised = async () => {
     if (!matchedTopic) {
       showToast({
@@ -124,13 +135,13 @@ export const BookReaderPage: React.FC = () => {
       });
       return;
     }
+    if (isTopicRevised) {
+      await unmarkTopicRevision(matchedTopic.id);
+      setRevisedDone(false);
+      return;
+    }
     await markTopicRevised(matchedTopic.id, `Revised in Reader (${scrollPct}%)`);
     setRevisedDone(true);
-    showToast({
-      type: 'success',
-      title: 'Topic Revised',
-      message: `${matchedTopic.topic_name} marked revised!`,
-    });
   };
   const [ttsSpeaking, setTtsSpeaking] = useState(false);
   const [ttsRate, setTtsRate] = useState<number>(1.25);
@@ -659,20 +670,24 @@ export const BookReaderPage: React.FC = () => {
               </div>
             </div>
 
-            {/* 1-Click Mark Topic Revised */}
+            {/* 1-Click Mark / Unmark Topic Revised */}
             {matchedTopic && (
               <button
                 type="button"
                 onClick={handleMarkRevised}
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 transition-colors ${
-                  revisedDone
-                    ? 'bg-emerald-600 text-white'
+                  isTopicRevised
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                     : 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/25'
                 }`}
-                title={`Mark "${matchedTopic.topic_name}" Revised`}
+                title={
+                  isTopicRevised
+                    ? `Unmark revision for "${matchedTopic.topic_name}"`
+                    : `Mark "${matchedTopic.topic_name}" Revised`
+                }
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{revisedDone ? 'Revised' : 'Revise'}</span>
+                <span>{isTopicRevised ? 'Revised' : 'Revise'}</span>
               </button>
             )}
           </div>
