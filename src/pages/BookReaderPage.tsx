@@ -1460,8 +1460,8 @@ export const BookReaderPage: React.FC = () => {
                   theme === 'night'
                     ? 'dark'
                     : theme === 'sepia'
-                    ? '[&_h1]:!text-[#2c1f12] [&_h2]:!text-[#332415] [&_h3]:!text-[#3a2a19] [&_h4]:!text-[#3a2a19] [&_p]:!text-[#3a2c1d] [&_li]:!text-[#3a2c1d] [&_strong]:!text-[#1f140a] [&_em]:!text-[#4a3723] [&_blockquote]:!text-[#4a3723] [&_blockquote]:!bg-[#efe3ca] [&_a]:!text-amber-800 [&_hr]:!border-[#d6c5a3] [&_th]:!text-[#2c1f12] [&_td]:!text-[#3a2c1d]'
-                    : '[&_h1]:!text-slate-900 [&_h2]:!text-slate-900 [&_h3]:!text-slate-800 [&_h4]:!text-slate-800 [&_p]:!text-slate-700 [&_li]:!text-slate-700 [&_strong]:!text-slate-950 [&_em]:!text-slate-700 [&_blockquote]:!text-slate-700 [&_blockquote]:!bg-slate-100 [&_a]:!text-indigo-700 [&_hr]:!border-slate-200 [&_th]:!text-slate-900 [&_td]:!text-slate-700'
+                    ? '[&_[data-md-heading]]:!text-[#2c1f12] [&_[data-md-heading]]:!border-[#d6c5a3] [&_h1]:!text-[#2c1f12] [&_h2]:!text-[#332415] [&_h3]:!text-[#3a2a19] [&_h4]:!text-[#3a2a19] [&_p]:!text-[#3a2c1d] [&_li]:!text-[#3a2c1d] [&_strong]:!text-[#1f140a] [&_em]:!text-[#4a3723] [&_blockquote]:!text-[#4a3723] [&_blockquote]:!bg-[#efe3ca] [&_a]:!text-amber-800 [&_hr]:!border-[#d6c5a3] [&_th]:!text-[#2c1f12] [&_td]:!text-[#3a2c1d]'
+                    : '[&_[data-md-heading]]:!text-slate-900 [&_[data-md-heading]]:!border-slate-200 [&_h1]:!text-slate-900 [&_h2]:!text-slate-900 [&_h3]:!text-slate-800 [&_h4]:!text-slate-800 [&_p]:!text-slate-700 [&_li]:!text-slate-700 [&_strong]:!text-slate-950 [&_em]:!text-slate-700 [&_blockquote]:!text-slate-700 [&_blockquote]:!bg-slate-100 [&_a]:!text-indigo-700 [&_hr]:!border-slate-200 [&_th]:!text-slate-900 [&_td]:!text-slate-700'
                 }
               >
                 <MarkdownRenderer text={markdown} className="!text-[length:inherit] space-y-1.5" />
