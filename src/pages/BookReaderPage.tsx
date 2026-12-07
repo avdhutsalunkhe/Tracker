@@ -13,6 +13,7 @@ import { useMusic } from '../context/MusicContext';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { soundscape, SoundscapeType } from '../lib/soundscape';
+import { summarizeForRevision, SummaryResult } from '../lib/summarizer';
 import {
   ArrowLeft,
   BookOpen,
@@ -44,6 +45,10 @@ import {
   Trash2,
   CheckCircle2,
   Download,
+  Sparkles,
+  Copy,
+  Check,
+  RefreshCw,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -260,6 +265,30 @@ export const BookReaderPage: React.FC = () => {
   };
   const [ttsSpeaking, setTtsSpeaking] = useState(false);
   const [ttsRate, setTtsRate] = useState<number>(1.25);
+  const [showSummaryModal, setShowSummaryModal] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryResult, setSummaryResult] = useState<SummaryResult | null>(null);
+  const [summaryCopied, setSummaryCopied] = useState(false);
+
+  const handleOpenSummary = async (forceRefresh = false) => {
+    if (!markdown.trim()) {
+      showToast({
+        type: 'info',
+        title: 'No Notes Loaded',
+        message: 'Open a note or book to summarize for short revision.',
+      });
+      return;
+    }
+    setShowSummaryModal(true);
+    if (summaryResult && !forceRefresh) return;
+    setSummaryLoading(true);
+    try {
+      const res = await summarizeForRevision(markdown, state.title || state.subtitle);
+      setSummaryResult(res);
+    } finally {
+      setSummaryLoading(false);
+    }
+  };
   const [selectedText, setSelectedText] = useState<string>('');
   const [boardMode, setBoardMode] = useState(false);
   const [showAnnotations, setShowAnnotations] = useState(false);
@@ -977,6 +1006,20 @@ export const BookReaderPage: React.FC = () => {
               <AlignJustify className="w-3.5 h-3.5" />
             </button>
 
+            {/* Short Revision AI Summarizer */}
+            <button
+              type="button"
+              onClick={() => handleOpenSummary(false)}
+              title="Short Revision Summary (Free AI)"
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
+                showSummaryModal
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+            </button>
+
             {/* Download Notes as PDF */}
             <button
               type="button"
@@ -1510,6 +1553,122 @@ export const BookReaderPage: React.FC = () => {
           </button>
         )}
       </div>
+
+      {/* Short Revision Summary Modal */}
+      {showSummaryModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setShowSummaryModal(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-4 h-4 text-indigo-500 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold truncate">Short Revision Summary</h2>
+                  {summaryResult && (
+                    <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                      {summaryResult.source === 'openrouter'
+                        ? 'OpenRouter Free AI'
+                        : summaryResult.source === 'pollinations'
+                        ? 'Pollinations Free AI'
+                        : 'Offline Smart Summary'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={summaryLoading}
+                  onClick={() => handleOpenSummary(true)}
+                  title="Regenerate summary"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${summaryLoading ? 'animate-spin' : ''}`} />
+                </button>
+                {summaryResult && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(summaryResult.summary);
+                      setSummaryCopied(true);
+                      setTimeout(() => setSummaryCopied(false), 1800);
+                    }}
+                    title="Copy summary"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold"
+                  >
+                    {summaryCopied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span className="hidden sm:inline">{summaryCopied ? 'Copied' : 'Copy'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowSummaryModal(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 text-sm">
+              {summaryLoading ? (
+                <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                  <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+                  <span>Summarizing notes for quick revision...</span>
+                </div>
+              ) : summaryResult ? (
+                <MarkdownRenderer text={summaryResult.summary} className="space-y-2 text-xs sm:text-sm" />
+              ) : null}
+            </div>
+
+            {summaryResult && !summaryLoading && (
+              <div className="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap bg-slate-50/70 dark:bg-slate-950/40">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await addFlashcard(
+                      matchedTopic?.subject_id || null,
+                      `Short Revision: ${state.title || matchedTopic?.topic_name || 'Notes'}`,
+                      summaryResult.summary
+                    );
+                    showToast({
+                      type: 'success',
+                      title: 'Saved to Flashcards',
+                      message: 'Short revision summary added to your Formula/Revision deck.',
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                  <span>Save as Flashcard</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+                    window.speechSynthesis.cancel();
+                    const clean = summaryResult.summary.replace(/[#*`>_]/g, ' ').replace(/\s+/g, ' ').trim();
+                    const utter = new SpeechSynthesisUtterance(clean);
+                    utter.rate = ttsRate;
+                    window.speechSynthesis.speak(utter);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Read Summary</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
