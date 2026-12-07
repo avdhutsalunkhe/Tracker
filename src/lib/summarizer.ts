@@ -10,6 +10,8 @@ export interface QuizQuestion {
   options: string[];
   correctIndex: number;
   explanation: string;
+  tag?: string;
+  marks?: 1 | 2;
 }
 
 export interface QuizResult {
@@ -29,11 +31,12 @@ export interface MindMapResult {
 }
 
 const SYSTEM_PROMPT =
-  'You are a concise study assistant. Summarize the given notes into a high-yield Short Revision Cheat Sheet in clean Markdown with 3 compact sections:\n' +
-  '### 1. Core Idea (2-3 lines)\n' +
-  '### 2. Key Points, Rules & Formulas (concise bullets)\n' +
-  '### 3. Quick Exam / Recall Traps (2-4 bullets)\n' +
-  'Keep it scannable, accurate, and under 250 words.';
+  'You are an expert GATE CS & DA (Computer Science / Data Science & AI) mentor. Convert the given notes into ultra-high-yield GATE Short Notes in clean Markdown with 4 compact sections:\n' +
+  '### 1. Core Concept & Intuition (2-3 lines)\n' +
+  '### 2. Key Formulas, Theorems & Complexity (exact O/Theta/Omega & conditions)\n' +
+  '### 3. GATE PYQ Patterns & Exam Traps (corner cases, MSQ/NAT pitfalls, common wrong assumptions)\n' +
+  '### 4. 10-Second Formula / Fact Sheet (3-5 crisp one-liners)\n' +
+  'Keep it dense, exam-oriented, accurate, and under 280 words.';
 
 /**
  * Smart offline/fallback extractive summarizer that pulls headings,
@@ -282,9 +285,10 @@ export async function generateQuizFromNotes(
 ): Promise<QuizResult> {
   const clipped = markdown.trim().slice(0, 7500);
   const res = await callFreeAi(
-    'You are a GATE CS/DA exam question writer. Return ONLY valid JSON (no markdown fences) matching this exact schema: [{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"..."}]. Generate exactly 3 concise, high-yield conceptual MCQs.',
-    `Create 3 MCQs based on "${title || 'Study Notes'}":\n\n${clipped}`,
-    900
+    'You are an official GATE CS/DA exam question setter. Return ONLY valid JSON (no markdown fences) matching: [{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"Step-by-step GATE solution...","tag":"GATE MCQ | GATE NAT | GATE Trap","marks":1}].\n' +
+      'Design 3 genuine GATE-standard questions from the notes: (1) a 1-mark conceptual/corner-case MCQ, (2) a 2-mark Statement I & II / multi-condition or tricky application MCQ, and (3) a 2-mark numerical/complexity/output calculation question with realistic off-by-one distractors.',
+    `Generate 3 GATE-level questions for topic "${title || 'GATE Topic'}":\n\n${clipped}`,
+    1050
   );
 
   if (res) {
@@ -303,11 +307,13 @@ export async function generateQuizFromNotes(
               typeof q.correctIndex === 'number'
           )
           .slice(0, 3)
-          .map((q) => ({
+          .map((q, idx) => ({
             question: q.question,
             options: q.options.slice(0, 4).map(String),
             correctIndex: Math.min(Math.max(0, q.correctIndex), q.options.length - 1),
             explanation: String(q.explanation || 'Review the highlighted section in your notes.'),
+            tag: typeof q.tag === 'string' ? q.tag : idx === 0 ? 'GATE 1M' : 'GATE 2M',
+            marks: q.marks === 1 || q.marks === 2 ? q.marks : idx === 0 ? 1 : 2,
           }));
         if (valid.length > 0) {
           return { questions: valid, source: res.source };

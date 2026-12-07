@@ -2290,6 +2290,18 @@ export const BookReaderPage: React.FC = () => {
                   </div>
                 ))
               )}
+              {!quizLoading && quizQuestions.length > 0 && Object.keys(quizAnswers).length === quizQuestions.length && (
+                <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-between text-xs font-bold">
+                  <span>GATE Score Summary</span>
+                  <span className="tabular-nums text-indigo-600 dark:text-indigo-300">
+                    {quizQuestions.reduce((acc, q, i) => {
+                      const m = q.marks || (i === 0 ? 1 : 2);
+                      return acc + (quizAnswers[i] === q.correctIndex ? m : -(m / 3));
+                    }, 0).toFixed(2)}{' '}
+                    / {quizQuestions.reduce((acc, q, i) => acc + (q.marks || (i === 0 ? 1 : 2)), 0)} Marks
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -2307,7 +2319,12 @@ export const BookReaderPage: React.FC = () => {
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 text-indigo-500" />
-                <h2 className="text-sm font-bold">Quick Recall Quiz (3 MCQs)</h2>
+                <div>
+                  <h2 className="text-sm font-bold">GATE Practice Quiz (3 Questions)</h2>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    Tailored for GATE CS/DA · +1/+2 marks &amp; -1/3 negative marking
+                  </p>
+                </div>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -2341,8 +2358,16 @@ export const BookReaderPage: React.FC = () => {
                   const answered = chosen !== undefined;
                   return (
                     <div key={qi} className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                          {q.tag || 'GATE MCQ'}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-500">
+                          {q.marks || (qi === 0 ? 1 : 2)} {(q.marks || (qi === 0 ? 1 : 2)) === 1 ? 'Mark' : 'Marks'}
+                        </span>
+                      </div>
                       <div className="text-xs sm:text-sm font-bold">
-                        {qi + 1}. {q.question}
+                        Q{qi + 1}. {q.question}
                       </div>
                       <div className="space-y-1.5">
                         {q.options.map((opt, oi) => {
@@ -2374,6 +2399,18 @@ export const BookReaderPage: React.FC = () => {
                     </div>
                   );
                 })
+              )}
+              {!quizLoading && quizQuestions.length > 0 && Object.keys(quizAnswers).length === quizQuestions.length && (
+                <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-between text-xs font-bold">
+                  <span>GATE Score Summary</span>
+                  <span className="tabular-nums text-indigo-600 dark:text-indigo-300">
+                    {quizQuestions.reduce((acc, q, i) => {
+                      const m = q.marks || (i === 0 ? 1 : 2);
+                      return acc + (quizAnswers[i] === q.correctIndex ? m : -(m / 3));
+                    }, 0).toFixed(2)}{' '}
+                    / {quizQuestions.reduce((acc, q, i) => acc + (q.marks || (i === 0 ? 1 : 2)), 0)} Marks
+                  </span>
+                </div>
               )}
             </div>
           </div>
@@ -2479,6 +2516,18 @@ export const BookReaderPage: React.FC = () => {
                   </div>
                 </div>
               ) : null}
+              {!quizLoading && quizQuestions.length > 0 && Object.keys(quizAnswers).length === quizQuestions.length && (
+                <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-between text-xs font-bold">
+                  <span>GATE Score Summary</span>
+                  <span className="tabular-nums text-indigo-600 dark:text-indigo-300">
+                    {quizQuestions.reduce((acc, q, i) => {
+                      const m = q.marks || (i === 0 ? 1 : 2);
+                      return acc + (quizAnswers[i] === q.correctIndex ? m : -(m / 3));
+                    }, 0).toFixed(2)}{' '}
+                    / {quizQuestions.reduce((acc, q, i) => acc + (q.marks || (i === 0 ? 1 : 2)), 0)} Marks
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>
