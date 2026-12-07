@@ -1695,7 +1695,7 @@ export const BookReaderPage: React.FC = () => {
 
           {/* Multi-Color Highlighter + Margin Note Floating Toolbar */}
           {selectedText && (
-            <div className="fixed bottom-24 right-4 sm:right-6 z-50 flex flex-col gap-2 p-3 rounded-2xl bg-slate-900 text-white shadow-2xl border border-slate-700 text-xs max-w-xs">
+            <div className="fixed bottom-20 left-3 right-3 sm:left-auto sm:right-6 sm:w-72 z-50 flex flex-col gap-2 p-3 rounded-2xl bg-slate-900 text-white shadow-2xl border border-slate-700 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold flex items-center gap-1.5 text-amber-300">
                   <Highlighter className="w-3.5 h-3.5" />
