@@ -338,7 +338,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
   if (!text) return null;
 
   const normalizedText = normalizeLiquidKatex(
-    text.replace(/\r\n/g, '\n').replace(/^\s*[-*•]\s*(```)/gm, '$1')
+    text.replace(/\r\n/g, '\n').replace(/^\s*(?:[-*•]|\d+\.)\s*(```.*)$/gm, '$1')
   );
   const lines = normalizedText.split('\n');
   const blocks: React.ReactNode[] = [];
