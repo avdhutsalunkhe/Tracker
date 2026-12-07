@@ -2113,8 +2113,10 @@ export const BookReaderPage: React.FC = () => {
                     <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                       {summaryResult.source === 'openrouter'
                         ? 'OpenRouter Free AI'
-                        : summaryResult.source === 'pollinations'
-                        ? 'Pollinations Free AI'
+                        : summaryResult.source === 'groq'
+                        ? 'Groq Free AI'
+                        : summaryResult.source === 'gemini'
+                        ? 'Gemini Free AI'
                         : 'Offline Smart Summary'}
                     </span>
                   )}
@@ -2520,8 +2522,10 @@ export const BookReaderPage: React.FC = () => {
                     <span className="text-[10px] text-slate-500 dark:text-slate-400">
                       {mindMapResult.source === 'openrouter'
                         ? 'OpenRouter Free AI'
-                        : mindMapResult.source === 'pollinations'
-                        ? 'Pollinations Free AI'
+                        : mindMapResult.source === 'groq'
+                        ? 'Groq Free AI'
+                        : mindMapResult.source === 'gemini'
+                        ? 'Gemini Free AI'
                         : 'Structured Concept Tree'}
                     </span>
                   )}
@@ -2713,8 +2717,10 @@ export const BookReaderPage: React.FC = () => {
                     <span className="text-[10px] text-slate-500 dark:text-slate-400">
                       {auditResult.source === 'openrouter'
                         ? 'OpenRouter Free AI'
-                        : auditResult.source === 'pollinations'
-                        ? 'Pollinations Free AI'
+                        : auditResult.source === 'groq'
+                        ? 'Groq Free AI'
+                        : auditResult.source === 'gemini'
+                        ? 'Gemini Free AI'
                         : 'Offline Structural Check'}
                     </span>
                   )}

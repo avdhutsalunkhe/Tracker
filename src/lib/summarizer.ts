@@ -1,6 +1,6 @@
 import { PyqBankItem } from './pyqBank';
 
-export type SummarySource = 'openrouter' | 'pollinations' | 'local';
+export type SummarySource = 'openrouter' | 'groq' | 'gemini' | 'local';
 
 export interface SummaryResult {
   summary: string;
@@ -121,68 +121,10 @@ export async function summarizeForRevision(
   const clipped = markdown.trim().slice(0, 9500);
   const userPrompt = `Title: ${title || 'Study Notes'}\n\nNotes:\n${clipped}`;
 
-  // 1. Try user's OpenRouter free-tier key if configured in AI Hub
-  try {
-    const openRouterKey = localStorage.getItem('avdhut_openrouter_key_v1')?.trim();
-    if (openRouterKey) {
-      const resp = await fetchWithTimeout(
-        'https://openrouter.ai/api/v1/chat/completions',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${openRouterKey}`,
-          },
-          body: JSON.stringify({
-            model: 'meta-llama/llama-3.3-70b-instruct:free',
-            messages: [
-              { role: 'system', content: SYSTEM_PROMPT },
-              { role: 'user', content: userPrompt },
-            ],
-            temperature: 0.3,
-            max_tokens: 600,
-          }),
-        },
-        18000
-      );
-      if (resp.ok) {
-        const json = await resp.json();
-        const text = json?.choices?.[0]?.message?.content?.trim();
-        if (text) return { summary: text, source: 'openrouter' };
-      }
-    }
-  } catch {
-    // fall through to Pollinations free API
-  }
+  const aiRes = await callFreeAi(SYSTEM_PROMPT, userPrompt, 650);
+  if (aiRes) return { summary: aiRes.text, source: aiRes.source };
 
-  // 2. Try zero-key free Pollinations Text API
-  try {
-    const resp = await fetchWithTimeout(
-      'https://text.pollinations.ai/',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: userPrompt },
-          ],
-          model: 'openai',
-        }),
-      },
-      22000
-    );
-    if (resp.ok) {
-      const text = (await resp.text()).trim();
-      if (text && !text.toLowerCase().startsWith('<!doctype') && text.length > 30) {
-        return { summary: text, source: 'pollinations' };
-      }
-    }
-  } catch {
-    // fall through to local extractive fallback
-  }
-
-  // 3. Instant local extractive fallback
+  // Instant local extractive fallback (no 402 network errors)
   return {
     summary: buildLocalRevisionSummary(markdown, title),
     source: 'local',
@@ -193,7 +135,8 @@ async function callFreeAi(
   systemPrompt: string,
   userPrompt: string,
   maxTokens = 650
-): Promise<{ text: string; source: 'openrouter' | 'pollinations' } | null> {
+): Promise<{ text: string; source: 'openrouter' | 'groq' | 'gemini' } | null> {
+  // 1. OpenRouter :free tier
   try {
     const openRouterKey = localStorage.getItem('avdhut_openrouter_key_v1')?.trim();
     if (openRouterKey) {
@@ -227,26 +170,65 @@ async function callFreeAi(
     // fall through
   }
 
+  // 2. Groq Free Tier (llama-3.3-70b-versatile)
   try {
-    const resp = await fetchWithTimeout(
-      'https://text.pollinations.ai/',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          model: 'openai',
-        }),
-      },
-      22000
-    );
-    if (resp.ok) {
-      const text = (await resp.text()).trim();
-      if (text && !text.toLowerCase().startsWith('<!doctype') && text.length > 20) {
-        return { text, source: 'pollinations' };
+    const groqKey = localStorage.getItem('avdhut_groq_key_v1')?.trim();
+    if (groqKey) {
+      const resp = await fetchWithTimeout(
+        'https://api.groq.com/openai/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: JSON.stringify({
+            model: 'llama-3.3-70b-versatile',
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+            temperature: 0.3,
+            max_tokens: maxTokens,
+          }),
+        },
+        18000
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        const text = json?.choices?.[0]?.message?.content?.trim();
+        if (text) return { text, source: 'groq' };
+      }
+    }
+  } catch {
+    // fall through
+  }
+
+  // 3. Google Gemini Free Tier (gemini-2.0-flash)
+  try {
+    const geminiKey = localStorage.getItem('avdhut_gemini_key_v1')?.trim();
+    if (geminiKey) {
+      const resp = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
+              },
+            ],
+            generationConfig: { temperature: 0.3, maxOutputTokens: maxTokens },
+          }),
+        },
+        18000
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) return { text, source: 'gemini' };
       }
     }
   } catch {
