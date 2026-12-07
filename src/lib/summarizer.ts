@@ -17,6 +17,17 @@ export interface QuizResult {
   source: SummarySource;
 }
 
+export interface MindMapBranch {
+  title: string;
+  nodes: string[];
+}
+
+export interface MindMapResult {
+  root: string;
+  branches: MindMapBranch[];
+  source: SummarySource;
+}
+
 const SYSTEM_PROMPT =
   'You are a concise study assistant. Summarize the given notes into a high-yield Short Revision Cheat Sheet in clean Markdown with 3 compact sections:\n' +
   '### 1. Core Idea (2-3 lines)\n' +
@@ -349,4 +360,76 @@ export async function generateQuizFromNotes(
         ];
 
   return { questions, source: 'local' };
+}
+
+/**
+ * Turns chapter/book notes into a visual concept tree / mind map using free AI (with heading/bullet fallback).
+ */
+export async function generateMindMapFromNotes(
+  markdown: string,
+  title?: string
+): Promise<MindMapResult> {
+  const clipped = markdown.trim().slice(0, 8000);
+  const res = await callFreeAi(
+    'You are a visual study architect. Return ONLY valid JSON (no markdown fences) matching: {"root":"Main Topic","branches":[{"title":"Subtopic","nodes":["Key point 1","Key point 2","Key point 3"]}]}. Create 4 to 6 branches, each with 2 to 4 short scannable nodes (max 8 words per node).',
+    `Build a mind map for "${title || 'Study Notes'}":\n\n${clipped}`,
+    800
+  );
+
+  if (res) {
+    try {
+      const rawJson = res.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      const match = rawJson.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(match ? match[0] : rawJson);
+      if (parsed && typeof parsed.root === 'string' && Array.isArray(parsed.branches)) {
+        const branches: MindMapBranch[] = parsed.branches
+          .filter((b: MindMapBranch) => b && typeof b.title === 'string' && Array.isArray(b.nodes))
+          .slice(0, 6)
+          .map((b: MindMapBranch) => ({
+            title: b.title.trim(),
+            nodes: b.nodes.slice(0, 5).map(String),
+          }));
+        if (branches.length > 0) {
+          return { root: parsed.root.trim(), branches, source: res.source };
+        }
+      }
+    } catch {
+      // fall through to local heading parser
+    }
+  }
+
+  // Local fallback from markdown headings & bold/bullet points
+  const branches: MindMapBranch[] = [];
+  let current: MindMapBranch | null = null;
+  for (const rawLine of markdown.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const hMatch = line.match(/^#{1,3}\s+(.+)/);
+    if (hMatch) {
+      if (current && current.nodes.length > 0) branches.push(current);
+      if (branches.length >= 6) break;
+      current = { title: hMatch[1].replace(/[*`]/g, '').trim(), nodes: [] };
+      continue;
+    }
+    const bMatch = line.match(/^(?:[-*+]|\d+\.)\s+(.+)/);
+    if (bMatch && current && current.nodes.length < 4) {
+      const clean = bMatch[1].replace(/[*`]/g, '').trim();
+      if (clean) current.nodes.push(clean.length > 68 ? `${clean.slice(0, 65)}...` : clean);
+    }
+  }
+  if (current && current.nodes.length > 0 && branches.length < 6) {
+    branches.push(current);
+  }
+  if (branches.length === 0) {
+    branches.push({
+      title: 'Core Takeaways',
+      nodes: ['Open headings or bold terms to structure concepts'],
+    });
+  }
+
+  return {
+    root: title || 'Chapter Mind Map',
+    branches,
+    source: 'local',
+  };
 }

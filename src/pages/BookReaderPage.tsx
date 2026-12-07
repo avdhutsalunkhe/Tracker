@@ -18,6 +18,8 @@ import {
   explainSnippetSimply,
   generateQuizFromNotes,
   QuizQuestion,
+  generateMindMapFromNotes,
+  MindMapResult,
 } from '../lib/summarizer';
 import { saveLastReadingSession } from '../lib/bookLibrary';
 import { MistakeCategory } from '../types';
@@ -63,6 +65,10 @@ import {
   ChevronRight,
   Columns,
   HelpCircle,
+  GitBranch,
+  EyeOff,
+  Eye,
+  Radio,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -321,6 +327,20 @@ export const BookReaderPage: React.FC = () => {
   const [explainingText, setExplainingText] = useState(false);
   const [snippetExplanation, setSnippetExplanation] = useState<string | null>(null);
 
+  // Feature 6: Chapter-to-Mind-Map Visualizer (AI)
+  const [showMindMapModal, setShowMindMapModal] = useState(false);
+  const [mindMapLoading, setMindMapLoading] = useState(false);
+  const [mindMapResult, setMindMapResult] = useState<MindMapResult | null>(null);
+
+  // Feature 7: Active Recall Cloze / Blur Mode
+  const [clozeMode, setClozeMode] = useState(false);
+
+  // Feature 8: Commute Audio Mode (Chapter-by-Chapter Book Podcast + MediaSession)
+  const [podcastOpen, setPodcastOpen] = useState(false);
+  const [podcastPlaying, setPodcastPlaying] = useState(false);
+  const [podcastIdx, setPodcastIdx] = useState(0);
+  const [podcastRate, setPodcastRate] = useState(1.25);
+
   const jumpToSearchMatch = (idx: number) => {
     if (!articleRef.current || !searchQuery.trim()) return;
     const q = searchQuery.trim().toLowerCase();
@@ -361,6 +381,19 @@ export const BookReaderPage: React.FC = () => {
       setQuizQuestions(res.questions);
     } finally {
       setQuizLoading(false);
+    }
+  };
+
+  const handleOpenMindMap = async (forceRefresh = false) => {
+    if (!markdown.trim()) return;
+    setShowMindMapModal(true);
+    if (mindMapResult && !forceRefresh) return;
+    setMindMapLoading(true);
+    try {
+      const res = await generateMindMapFromNotes(markdown, state.title || state.subtitle);
+      setMindMapResult(res);
+    } finally {
+      setMindMapLoading(false);
     }
   };
 
@@ -524,6 +557,76 @@ export const BookReaderPage: React.FC = () => {
     if (current.trim()) result.push(current.trim());
     return result.length > 0 ? result : [''];
   }, [markdown]);
+
+  const audioSections = useMemo(() => {
+    if (!markdown.trim()) return [];
+    const lines = markdown.split(/\r?\n/);
+    const secs: Array<{ title: string; text: string }> = [];
+    let curTitle = state.title || 'Introduction';
+    let buf: string[] = [];
+    for (const raw of lines) {
+      const h = raw.trim().match(/^#{1,3}\s+(.+)/);
+      if (h) {
+        const cleanBody = buf.join(' ').replace(/[#*`>_[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (cleanBody.length > 10) secs.push({ title: curTitle, text: cleanBody });
+        curTitle = h[1].replace(/[*`]/g, '').trim();
+        buf = [];
+      } else {
+        buf.push(raw);
+      }
+    }
+    const tail = buf.join(' ').replace(/[#*`>_[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (tail.length > 10 || secs.length === 0) {
+      secs.push({ title: curTitle, text: tail || markdown.slice(0, 1500) });
+    }
+    return secs;
+  }, [markdown, state.title]);
+
+  const speakPodcastSection = (idx: number, rate = podcastRate) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || audioSections.length === 0) return;
+    const safeIdx = Math.min(Math.max(0, idx), audioSections.length - 1);
+    const sec = audioSections[safeIdx];
+    window.speechSynthesis.cancel();
+    setPodcastIdx(safeIdx);
+    setPodcastOpen(true);
+    setPodcastPlaying(true);
+
+    const utter = new SpeechSynthesisUtterance(`${sec.title}. ${sec.text}`);
+    utter.rate = rate;
+    utter.onend = () => {
+      if (safeIdx + 1 < audioSections.length) {
+        speakPodcastSection(safeIdx + 1, rate);
+      } else {
+        setPodcastPlaying(false);
+      }
+    };
+    utter.onerror = () => setPodcastPlaying(false);
+    window.speechSynthesis.speak(utter);
+
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: sec.title,
+          artist: state.title || 'Book Podcast Revision',
+          album: 'Tracker Commute Audio',
+        });
+        navigator.mediaSession.playbackState = 'playing';
+        navigator.mediaSession.setActionHandler('play', () => speakPodcastSection(safeIdx, rate));
+        navigator.mediaSession.setActionHandler('pause', () => {
+          window.speechSynthesis.cancel();
+          setPodcastPlaying(false);
+        });
+        navigator.mediaSession.setActionHandler('previoustrack', () =>
+          speakPodcastSection(Math.max(0, safeIdx - 1), rate)
+        );
+        navigator.mediaSession.setActionHandler('nexttrack', () =>
+          speakPodcastSection(Math.min(audioSections.length - 1, safeIdx + 1), rate)
+        );
+      } catch {
+        // ignore unsupported MediaSession
+      }
+    }
+  };
 
   useEffect(() => {
     if (pageIndex >= pages.length) setPageIndex(Math.max(0, pages.length - 1));
@@ -1153,6 +1256,55 @@ export const BookReaderPage: React.FC = () => {
               <Sparkles className="w-3.5 h-3.5" />
             </button>
 
+            {/* AI Chapter-to-Mind-Map Visualizer */}
+            <button
+              type="button"
+              onClick={() => handleOpenMindMap(false)}
+              title="Chapter-to-Mind-Map Visualizer (AI)"
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
+                showMindMapModal
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+            </button>
+
+            {/* Active Recall Cloze / Blur Mode */}
+            <button
+              type="button"
+              onClick={() => setClozeMode((v) => !v)}
+              title={clozeMode ? 'Disable Cloze / Blur Recall Mode' : 'Active Recall Cloze / Blur Mode (tap/hover bold terms to reveal)'}
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
+                clozeMode
+                  ? 'bg-purple-600 text-white border-purple-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              {clozeMode ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            </button>
+
+            {/* Commute Audio Mode (Chapter Podcast) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (podcastOpen && podcastPlaying) {
+                  window.speechSynthesis?.cancel();
+                  setPodcastPlaying(false);
+                } else {
+                  speakPodcastSection(podcastIdx);
+                }
+              }}
+              title="Commute Audio Mode (Chapter-by-Chapter Podcast + Earbud Controls)"
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
+                podcastOpen
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5" />
+            </button>
+
             {/* In-Book Quick Quiz */}
             <button
               type="button"
@@ -1685,13 +1837,25 @@ export const BookReaderPage: React.FC = () => {
               </div>
             ) : (
               <div
-                className={
+                onClick={(e) => {
+                  if (!clozeMode) return;
+                  const target = (e.target as HTMLElement)?.closest('strong, code, pre');
+                  if (target) {
+                    const cur = target.getAttribute('data-revealed') === 'true';
+                    target.setAttribute('data-revealed', cur ? 'false' : 'true');
+                  }
+                }}
+                className={`${
                   theme === 'night'
                     ? 'dark'
                     : theme === 'sepia'
                     ? '[&_[data-md-heading]]:!text-[#2c1f12] [&_[data-md-heading]]:!border-[#d6c5a3] [&_h1]:!text-[#2c1f12] [&_h2]:!text-[#332415] [&_h3]:!text-[#3a2a19] [&_h4]:!text-[#3a2a19] [&_p]:!text-[#3a2c1d] [&_li]:!text-[#3a2c1d] [&_strong]:!text-[#1f140a] [&_em]:!text-[#4a3723] [&_blockquote]:!text-[#4a3723] [&_blockquote]:!bg-[#efe3ca] [&_a]:!text-amber-800 [&_hr]:!border-[#d6c5a3] [&_th]:!text-[#2c1f12] [&_td]:!text-[#3a2c1d]'
                     : '[&_[data-md-heading]]:!text-slate-900 [&_[data-md-heading]]:!border-slate-200 [&_h1]:!text-slate-900 [&_h2]:!text-slate-900 [&_h3]:!text-slate-800 [&_h4]:!text-slate-800 [&_p]:!text-slate-700 [&_li]:!text-slate-700 [&_strong]:!text-slate-950 [&_em]:!text-slate-700 [&_blockquote]:!text-slate-700 [&_blockquote]:!bg-slate-100 [&_a]:!text-indigo-700 [&_hr]:!border-slate-200 [&_th]:!text-slate-900 [&_td]:!text-slate-700'
-                }
+                } ${
+                  clozeMode
+                    ? '[&_strong]:blur-[5px] [&_strong]:cursor-pointer [&_strong]:transition-all [&_strong:hover]:blur-none [&_strong[data-revealed=true]]:!blur-none [&_code]:blur-[5px] [&_code]:cursor-pointer [&_code]:transition-all [&_code:hover]:blur-none [&_code[data-revealed=true]]:!blur-none'
+                    : ''
+                }`}
               >
                 <MarkdownRenderer
                   text={pageMode ? pages[pageIndex] || '' : markdown}
@@ -2212,6 +2376,183 @@ export const BookReaderPage: React.FC = () => {
                 })
               )}
             </div>
+          </div>
+        </div>
+      )}
+      {/* Chapter-to-Mind-Map Visualizer Modal */}
+      {showMindMapModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setShowMindMapModal(false)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[88vh] rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <GitBranch className="w-4 h-4 text-indigo-500 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold truncate">Chapter-to-Mind-Map Visualizer</h2>
+                  {mindMapResult && (
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      {mindMapResult.source === 'openrouter'
+                        ? 'OpenRouter Free AI'
+                        : mindMapResult.source === 'pollinations'
+                        ? 'Pollinations Free AI'
+                        : 'Structured Concept Tree'}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={mindMapLoading}
+                  onClick={() => handleOpenMindMap(true)}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  title="Regenerate Mind Map"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${mindMapLoading ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMindMapModal(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              {mindMapLoading ? (
+                <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-slate-500">
+                  <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+                  <span>Building interactive concept map...</span>
+                </div>
+              ) : mindMapResult ? (
+                <div className="space-y-6">
+                  {/* Root Node */}
+                  <div className="flex justify-center">
+                    <div className="px-5 py-2.5 rounded-2xl bg-indigo-600 text-white font-extrabold text-sm shadow-md text-center">
+                      {mindMapResult.root}
+                    </div>
+                  </div>
+
+                  {/* Visual Connector */}
+                  <div className="h-4 w-px bg-indigo-400/50 mx-auto -my-4" />
+
+                  {/* Branch Cards Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {mindMapResult.branches.map((branch, bi) => {
+                      const accents = [
+                        'border-indigo-500/40 bg-indigo-500/5',
+                        'border-emerald-500/40 bg-emerald-500/5',
+                        'border-amber-500/40 bg-amber-500/5',
+                        'border-rose-500/40 bg-rose-500/5',
+                        'border-sky-500/40 bg-sky-500/5',
+                        'border-purple-500/40 bg-purple-500/5',
+                      ];
+                      return (
+                        <div
+                          key={bi}
+                          className={`rounded-2xl border p-3.5 space-y-2 ${accents[bi % accents.length]}`}
+                        >
+                          <div className="text-xs font-extrabold text-slate-900 dark:text-slate-100 pb-1.5 border-b border-current/10">
+                            {branch.title}
+                          </div>
+                          <ul className="space-y-1.5">
+                            {branch.nodes.map((node, ni) => (
+                              <li
+                                key={ni}
+                                className="text-[11px] leading-snug text-slate-700 dark:text-slate-300 flex items-start gap-1.5"
+                              >
+                                <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 mt-1.5 shrink-0" />
+                                <span>{node}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Commute Audio Mode Floating Player Bar */}
+      {podcastOpen && audioSections.length > 0 && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[94vw] max-w-lg rounded-2xl bg-slate-900/95 text-white border border-slate-700 shadow-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 backdrop-blur-md">
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
+              Commute Audio · Section {podcastIdx + 1}/{audioSections.length}
+            </div>
+            <div className="text-xs font-semibold truncate">
+              {audioSections[podcastIdx]?.title}
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={podcastIdx === 0}
+              onClick={() => speakPodcastSection(podcastIdx - 1)}
+              className="p-1.5 rounded-lg hover:bg-slate-800 disabled:opacity-35"
+              title="Previous section"
+            >
+              <SkipBack className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (podcastPlaying) {
+                  window.speechSynthesis?.cancel();
+                  setPodcastPlaying(false);
+                } else {
+                  speakPodcastSection(podcastIdx);
+                }
+              }}
+              className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
+              title={podcastPlaying ? 'Pause' : 'Play'}
+            >
+              {podcastPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              disabled={podcastIdx >= audioSections.length - 1}
+              onClick={() => speakPodcastSection(podcastIdx + 1)}
+              className="p-1.5 rounded-lg hover:bg-slate-800 disabled:opacity-35"
+              title="Next section"
+            >
+              <SkipForward className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const nextRate = podcastRate >= 2 ? 1 : Number((podcastRate + 0.25).toFixed(2));
+                setPodcastRate(nextRate);
+                if (podcastPlaying) speakPodcastSection(podcastIdx, nextRate);
+              }}
+              className="px-2 py-1 rounded-lg bg-slate-800 text-[10px] font-bold tabular-nums"
+              title="Playback speed"
+            >
+              {podcastRate}x
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                window.speechSynthesis?.cancel();
+                setPodcastPlaying(false);
+                setPodcastOpen(false);
+              }}
+              className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white"
+              title="Close audio mode"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       )}

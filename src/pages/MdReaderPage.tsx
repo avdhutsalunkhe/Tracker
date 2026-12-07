@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
+import { useData } from '../context/DataContext';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { AuthModal } from '../components/auth/AuthModal';
@@ -12,6 +13,7 @@ import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
 import {
   MdLibraryBook,
   loadBookLibrary,
+  loadBookLibraryFromIdb,
   saveBookToLibrary,
   deleteBookFromLibrary,
   syncBookLibraryFromCloud,
@@ -66,6 +68,8 @@ import {
   ArrowLeft,
   Share2,
   QrCode,
+  Search,
+  AlertTriangle,
 } from 'lucide-react';
 
 function encodeMdShare(md: string): string {
@@ -121,6 +125,7 @@ export const MdReaderPage: React.FC = () => {
   const { user } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { showToast } = useToast();
+  const { mistakes } = useData();
   useWakeLock(true);
   const navigate = useNavigate();
   const location = useLocation();
@@ -129,6 +134,13 @@ export const MdReaderPage: React.FC = () => {
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const [libraryBooks, setLibraryBooks] = useState<MdLibraryBook[]>(() => loadBookLibrary());
   const [convertingPdf, setConvertingPdf] = useState<string | null>(null);
+  const [globalLibQuery, setGlobalLibQuery] = useState('');
+
+  useEffect(() => {
+    loadBookLibraryFromIdb().then((books) => {
+      if (books.length > 0) setLibraryBooks(books);
+    });
+  }, []);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -249,6 +261,59 @@ export const MdReaderPage: React.FC = () => {
   // Saved docs drawer
   const [showSavedDrawer, setShowSavedDrawer] = useState(false);
   const [savedDocs, setSavedDocs] = useState<StudyDocument[]>([]);
+
+  const globalSearchResults = useMemo(() => {
+    const q = globalLibQuery.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const results: Array<{
+      kind: 'book' | 'doc' | 'mistake';
+      id: string;
+      title: string;
+      snippet: string;
+      book?: MdLibraryBook;
+      doc?: StudyDocument;
+    }> = [];
+
+    for (const b of libraryBooks) {
+      const idx = b.markdown.toLowerCase().indexOf(q);
+      if (b.title.toLowerCase().includes(q) || idx !== -1) {
+        const start = Math.max(0, idx - 45);
+        const snippet = idx !== -1
+          ? `...${b.markdown.slice(start, idx + 110).replace(/\s+/g, ' ')}...`
+          : `${b.pageCount} pages · Converted .md Book`;
+        results.push({ kind: 'book', id: b.id, title: b.title, snippet, book: b });
+      }
+    }
+
+    const docs = savedDocs.length > 0 ? savedDocs : getCachedStudyDocuments(user?.id || '');
+    for (const d of docs) {
+      if (d.title.toLowerCase().includes(q) || (d.category || '').toLowerCase().includes(q)) {
+        results.push({
+          kind: 'doc',
+          id: d.id,
+          title: d.title,
+          snippet: `${d.category} · ${d.paper} · Study Hub`,
+          doc: d,
+        });
+      }
+    }
+
+    for (const m of mistakes) {
+      if (
+        m.title.toLowerCase().includes(q) ||
+        (m.fix_note || '').toLowerCase().includes(q)
+      ) {
+        results.push({
+          kind: 'mistake',
+          id: m.id,
+          title: m.title,
+          snippet: m.fix_note ? `Fix: ${m.fix_note}` : `${m.category} · Mistake Notebook`,
+        });
+      }
+    }
+
+    return results.slice(0, 15);
+  }, [globalLibQuery, libraryBooks, savedDocs, user?.id, mistakes]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [loadingDocId, setLoadingDocId] = useState<string | null>(null);
 
@@ -1235,6 +1300,85 @@ export const MdReaderPage: React.FC = () => {
             Add PDF Book
           </button>
         </div>
+
+        {/* Global Search Across Books + Study Hub + Mistakes */}
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={globalLibQuery}
+            onChange={(e) => setGlobalLibQuery(e.target.value)}
+            placeholder="Search across all converted books, Study Hub notes & Mistake Notebook..."
+            className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-xs outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          {globalLibQuery && (
+            <button
+              type="button"
+              onClick={() => setGlobalLibQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {globalLibQuery.trim().length >= 2 && (
+          <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-2.5 space-y-1.5 max-h-60 overflow-y-auto">
+            {globalSearchResults.length === 0 ? (
+              <div className="text-[11px] text-slate-500 py-2 text-center">
+                No matches found for &ldquo;{globalLibQuery}&rdquo; across your library.
+              </div>
+            ) : (
+              globalSearchResults.map((r) => (
+                <button
+                  key={`${r.kind}-${r.id}`}
+                  type="button"
+                  onClick={() => {
+                    if (r.kind === 'book' && r.book) {
+                      navigate('/reader', {
+                        state: {
+                          title: r.book.title,
+                          subtitle: `${r.book.pageCount} pages · MD Library`,
+                          markdown: r.book.markdown,
+                          storagePath: r.book.storagePath,
+                          bookId: r.book.id,
+                        },
+                      });
+                    } else if (r.kind === 'doc' && r.doc) {
+                      navigate('/reader', {
+                        state: {
+                          title: r.doc.title,
+                          subtitle: `${r.doc.category} · ${r.doc.paper}`,
+                          storagePath: r.doc.storage_path,
+                          topicId: r.doc.topic_id || undefined,
+                        },
+                      });
+                    } else {
+                      navigate('/notes');
+                    }
+                  }}
+                  className="w-full text-left p-2 rounded-lg hover:bg-white dark:hover:bg-slate-800/80 transition-colors flex items-start gap-2"
+                >
+                  {r.kind === 'book' ? (
+                    <BookOpen className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                  ) : r.kind === 'doc' ? (
+                    <FileText className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                      {r.title}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
+                      {r.snippet}
+                    </div>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        )}
 
         {libraryBooks.length === 0 ? (
           <p className="text-xs text-slate-400 py-3">
