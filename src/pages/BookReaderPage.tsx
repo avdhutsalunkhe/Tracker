@@ -695,17 +695,14 @@ export const BookReaderPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowMusicPanel((v) => !v)}
-              title="Open Music Player & Playlists"
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+              title={activeTrack ? (isPaused ? 'Music Paused (Tap to open)' : 'Music Playing') : 'Open Music Player'}
+              className={`p-2 rounded-xl border transition-colors ${
                 showMusicPanel || activeTrack
                   ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
                   : 'border-current/15 opacity-75 hover:opacity-100'
               }`}
             >
               <Music className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">
-                {activeTrack ? (isPaused ? 'Paused' : 'Playing') : 'Music'}
-              </span>
             </button>
 
             {/* Ambient Soundscape Toggle */}
@@ -713,14 +710,13 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={cycleSoundscape}
               title={`Focus Sound: ${soundType}`}
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+              className={`p-2 rounded-xl border transition-colors ${
                 soundType !== 'off'
                   ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
                   : 'border-current/15 opacity-75 hover:opacity-100'
               }`}
             >
               <Headphones className="w-3.5 h-3.5" />
-              <span className="hidden md:inline capitalize">{soundType === 'off' ? 'Sound' : soundType}</span>
             </button>
 
             {/* Font Size Controls */}
@@ -783,14 +779,13 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={toggleTts}
               title={ttsSpeaking ? 'Stop Reading Aloud' : 'Listen to Article (TTS)'}
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+              className={`p-2 rounded-xl border transition-colors ${
                 ttsSpeaking
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
                   : 'border-current/15 opacity-75 hover:opacity-100'
               }`}
             >
               <Volume2 className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">{ttsSpeaking ? 'Stop TTS' : 'Listen'}</span>
             </button>
             {ttsSpeaking && (
               <button
@@ -808,14 +803,13 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={() => setBoardMode((v) => !v)}
               title="Whiteboard & Pen Highlighter Overlay"
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+              className={`p-2 rounded-xl border transition-colors ${
                 boardMode
                   ? 'bg-amber-500 text-slate-950 border-amber-500'
                   : 'border-current/15 opacity-80 hover:opacity-100'
               }`}
             >
               <PenTool className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Board</span>
             </button>
 
             {/* Highlights & Bookmarks Drawer */}
@@ -823,16 +817,18 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={() => setShowAnnotations((v) => !v)}
               title="Highlights & Bookmarks"
-              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+              className={`relative p-2 rounded-xl border transition-colors ${
                 showAnnotations
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'border-current/15 opacity-80 hover:opacity-100'
               }`}
             >
               <Bookmark className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">
-                Notes ({docHighlights.length + docBookmarks.length})
-              </span>
+              {docHighlights.length + docBookmarks.length > 0 && (
+                <span className="absolute -top-1 -right-1 px-1 min-w-[14px] h-[14px] rounded-full bg-indigo-600 text-white text-[9px] font-bold flex items-center justify-center">
+                  {docHighlights.length + docBookmarks.length}
+                </span>
+              )}
             </button>
 
             {/* Reading Ruler */}
@@ -840,7 +836,7 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={() => setReadingRuler((v) => !v)}
               title="Toggle Reading Ruler Guide"
-              className={`p-1.5 rounded-xl border transition-colors ${
+              className={`p-2 rounded-xl border transition-colors ${
                 readingRuler
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'border-current/15 opacity-75 hover:opacity-100'
@@ -855,10 +851,9 @@ export const BookReaderPage: React.FC = () => {
                 type="button"
                 onClick={() => setShowQrModal(true)}
                 title="Open on Phone via QR Code"
-                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold"
+                className="p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <QrCode className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">QR</span>
               </button>
             )}
 
@@ -870,10 +865,9 @@ export const BookReaderPage: React.FC = () => {
                 setShowToc(false);
               }}
               title="Deep Focus Mode (hide bars)"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold"
+              className="p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
             >
               <Maximize2 className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Focus</span>
             </button>
 
             {/* Table of Contents */}
@@ -882,12 +876,11 @@ export const BookReaderPage: React.FC = () => {
                 type="button"
                 onClick={() => setShowToc((v) => !v)}
                 title="Table of Contents"
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-current/15 text-xs font-semibold transition-colors ${
-                  showToc ? 'bg-indigo-600 text-white border-indigo-600' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                className={`p-2 rounded-xl border transition-colors ${
+                  showToc ? 'bg-indigo-600 text-white border-indigo-600' : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
                 <List className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Index</span>
               </button>
             )}
 
