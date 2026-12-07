@@ -14,6 +14,7 @@ import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { soundscape, SoundscapeType } from '../lib/soundscape';
 import { summarizeForRevision, SummaryResult } from '../lib/summarizer';
+import { MistakeCategory } from '../types';
 import {
   ArrowLeft,
   BookOpen,
@@ -49,6 +50,7 @@ import {
   Copy,
   Check,
   RefreshCw,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -101,7 +103,17 @@ export const BookReaderPage: React.FC = () => {
     return {};
   }, [location.state, location.search]);
   const { formattedTime, isRunning, startTimer, pauseTimer } = useTimer();
-  const { addFlashcard, topics, revisions, markTopicRevised, unmarkTopicRevision } = useData();
+  const {
+    addFlashcard,
+    topics,
+    revisions,
+    mistakes,
+    markTopicRevised,
+    unmarkTopicRevision,
+    addMistake,
+    toggleMistakeResolved,
+    deleteMistake,
+  } = useData();
   const { user } = useAuth();
   useWakeLock(true);
   const { showToast } = useToast();
@@ -269,6 +281,22 @@ export const BookReaderPage: React.FC = () => {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryResult, setSummaryResult] = useState<SummaryResult | null>(null);
   const [summaryCopied, setSummaryCopied] = useState(false);
+  const [showMistakesModal, setShowMistakesModal] = useState(false);
+  const [mistakeTitle, setMistakeTitle] = useState('');
+  const [mistakeCategory, setMistakeCategory] = useState<MistakeCategory>('Conceptual Gap');
+  const [mistakeFixNote, setMistakeFixNote] = useState('');
+
+  const scopedMistakes = useMemo(() => {
+    if (matchedTopic?.subject_id) {
+      return mistakes.filter((m) => m.subject_id === matchedTopic.subject_id);
+    }
+    return mistakes;
+  }, [mistakes, matchedTopic]);
+
+  const unresolvedMistakeCount = useMemo(
+    () => scopedMistakes.filter((m) => !m.is_resolved).length,
+    [scopedMistakes]
+  );
 
   const handleOpenSummary = async (forceRefresh = false) => {
     if (!markdown.trim()) {
@@ -1020,6 +1048,30 @@ export const BookReaderPage: React.FC = () => {
               <Sparkles className="w-3.5 h-3.5" />
             </button>
 
+            {/* Mistake Notebook Section */}
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedText && !mistakeTitle.trim()) {
+                  setMistakeTitle(selectedText.slice(0, 140));
+                }
+                setShowMistakesModal(true);
+              }}
+              title="Mistake Notebook"
+              className={`relative shrink-0 p-2 rounded-xl border transition-colors ${
+                showMistakesModal
+                  ? 'bg-rose-600 text-white border-rose-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              {unresolvedMistakeCount > 0 && (
+                <span className="absolute -top-1 -right-1 px-1 min-w-[14px] h-[14px] rounded-full bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center">
+                  {unresolvedMistakeCount}
+                </span>
+              )}
+            </button>
+
             {/* Download Notes as PDF */}
             <button
               type="button"
@@ -1666,6 +1718,152 @@ export const BookReaderPage: React.FC = () => {
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Mistake Notebook Modal */}
+      {showMistakesModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setShowMistakesModal(false)}
+        >
+          <div
+            className="w-full max-w-xl max-h-[85vh] rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold truncate">Mistake Notebook</h2>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    {matchedTopic
+                      ? `Filtered by subject (${scopedMistakes.length} logged, ${unresolvedMistakeCount} open)`
+                      : `All mistakes (${scopedMistakes.length} logged, ${unresolvedMistakeCount} open)`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMistakesModal(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!mistakeTitle.trim()) return;
+                await addMistake({
+                  subject_id: matchedTopic?.subject_id || null,
+                  mock_test_id: null,
+                  title: mistakeTitle.trim(),
+                  category: mistakeCategory,
+                  fix_note: mistakeFixNote.trim() || null,
+                  image_url: null,
+                });
+                setMistakeTitle('');
+                setMistakeFixNote('');
+              }}
+              className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-2.5 bg-slate-50/70 dark:bg-slate-950/40"
+            >
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={mistakeTitle}
+                  onChange={(e) => setMistakeTitle(e.target.value)}
+                  placeholder="What went wrong or trap to remember..."
+                  className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none focus:ring-2 focus:ring-rose-500"
+                />
+                <select
+                  value={mistakeCategory}
+                  onChange={(e) => setMistakeCategory(e.target.value as MistakeCategory)}
+                  className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium"
+                >
+                  <option value="Conceptual Gap">Conceptual Gap</option>
+                  <option value="Formula Forgotten">Formula Forgotten</option>
+                  <option value="Silly / Calculation">Silly / Calculation</option>
+                  <option value="Time Pressure">Time Pressure</option>
+                </select>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={mistakeFixNote}
+                  onChange={(e) => setMistakeFixNote(e.target.value)}
+                  placeholder="Fix / rule to remember next time (optional)"
+                  className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs outline-none focus:ring-2 focus:ring-rose-500"
+                />
+                <button
+                  type="submit"
+                  disabled={!mistakeTitle.trim()}
+                  className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold shrink-0"
+                >
+                  + Log Mistake
+                </button>
+              </div>
+            </form>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+              {scopedMistakes.length === 0 ? (
+                <p className="text-center py-8 text-xs text-slate-500 dark:text-slate-400">
+                  No mistakes logged here yet. Add any trap or conceptual gap above.
+                </p>
+              ) : (
+                scopedMistakes.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`p-3 rounded-xl border text-xs space-y-1.5 transition-colors ${
+                      m.is_resolved
+                        ? 'border-emerald-500/30 bg-emerald-500/5 opacity-75'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleMistakeResolved(m.id)}
+                        className="flex items-start gap-2 text-left flex-1 min-w-0"
+                      >
+                        <CheckCircle2
+                          className={`w-4 h-4 shrink-0 mt-0.5 ${
+                            m.is_resolved ? 'text-emerald-500' : 'text-slate-400'
+                          }`}
+                        />
+                        <span
+                          className={`font-semibold ${
+                            m.is_resolved ? 'line-through text-slate-400' : ''
+                          }`}
+                        >
+                          {m.title}
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-bold">
+                          {m.category}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => deleteMistake(m.id)}
+                          className="p-1 text-slate-400 hover:text-rose-500"
+                          title="Delete mistake"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    {m.fix_note && (
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 pl-6">
+                        Fix: {m.fix_note}
+                      </p>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}
