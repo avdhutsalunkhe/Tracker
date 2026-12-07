@@ -1977,6 +1977,7 @@ export const BookReaderPage: React.FC = () => {
                       const next = bookmarks.filter((x) => x.id !== b.id);
                       setBookmarks(next);
                       localStorage.setItem('avdhut_reader_bookmarks_v1', JSON.stringify(next));
+                      pushCloudState(user?.id, 'reader_bookmarks', next);
                     }}
                     className="opacity-60 hover:opacity-100 text-rose-500"
                   >
