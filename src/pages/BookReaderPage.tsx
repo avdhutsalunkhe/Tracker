@@ -25,6 +25,12 @@ import {
   verifyNotesAccuracy,
 } from '../lib/summarizer';
 import { saveLastReadingSession } from '../lib/bookLibrary';
+import {
+  PyqBankItem,
+  loadPyqBank,
+  syncPyqBankFromCloud,
+  matchPyqsToNotes,
+} from '../lib/pyqBank';
 import { MistakeCategory } from '../types';
 import {
   ArrowLeft,
@@ -73,6 +79,7 @@ import {
   Eye,
   Calculator,
   ShieldCheck,
+  Award,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -348,6 +355,14 @@ export const BookReaderPage: React.FC = () => {
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditResult, setAuditResult] = useState<SummaryResult | null>(null);
+  const [pyqBank, setPyqBank] = useState<PyqBankItem[]>(() => loadPyqBank());
+  const [showPyqModal, setShowPyqModal] = useState(false);
+  const [revealedPyqIds, setRevealedPyqIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!user?.id) return;
+    syncPyqBankFromCloud(user.id).then((merged) => setPyqBank(merged));
+  }, [user?.id]);
 
   const handleVerifyNotes = async (forceRefresh = false) => {
     if (!markdown.trim()) return;
@@ -602,6 +617,11 @@ export const BookReaderPage: React.FC = () => {
     }
     return secs;
   }, [markdown, state.title]);
+
+  const matchedPyqs = useMemo(
+    () => matchPyqsToNotes(pyqBank, state.title || matchedTopic?.topic_name, markdown, state.subtitle),
+    [pyqBank, state.title, matchedTopic, markdown, state.subtitle]
+  );
 
   const speakPodcastSection = (idx: number, rate = podcastRate) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || audioSections.length === 0) return;
@@ -1379,6 +1399,25 @@ export const BookReaderPage: React.FC = () => {
               className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
             >
               <Download className="w-3.5 h-3.5" />
+            </button>
+
+            {/* GATE PYQs Asked on This Topic */}
+            <button
+              type="button"
+              onClick={() => setShowPyqModal(true)}
+              title={`GATE PYQs Asked on This Topic (${matchedPyqs.length})`}
+              className={`relative shrink-0 p-2 rounded-xl border transition-colors ${
+                showPyqModal
+                  ? 'bg-amber-600 text-white border-amber-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5" />
+              {matchedPyqs.length > 0 && (
+                <span className="absolute -top-1 -right-1 px-1 min-w-[14px] h-[14px] rounded-full bg-amber-600 text-white text-[9px] font-bold flex items-center justify-center">
+                  {matchedPyqs.length}
+                </span>
+              )}
             </button>
 
             {/* AI Fact-Check & Note Accuracy Audit */}
@@ -2710,6 +2749,137 @@ export const BookReaderPage: React.FC = () => {
               ) : auditResult ? (
                 <MarkdownRenderer text={auditResult.summary} className="space-y-2 text-xs sm:text-sm" />
               ) : null}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* GATE PYQs Asked on This Topic Modal */}
+      {showPyqModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setShowPyqModal(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[85vh] rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Award className="w-4 h-4 text-amber-500 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold truncate">
+                    GATE PYQs Asked Here ({matchedPyqs.length})
+                  </h2>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    Matched from your uploaded PYQ papers ({pyqBank.length} total in bank)
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {matchedPyqs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const session = {
+                        testTitle: `PYQ Drill: ${state.title || matchedTopic?.topic_name || 'Topic'}`,
+                        totalMinutes: Math.max(5, matchedPyqs.length * 3),
+                        questions: matchedPyqs.map((p, idx) => ({
+                          id: p.id,
+                          number: idx + 1,
+                          type: (p.options.length > 0 ? 'MCQ' : 'NAT') as 'MCQ' | 'NAT',
+                          marks: (idx % 2 === 0 ? 1 : 2) as 1 | 2,
+                          subject: p.subject,
+                          prompt: `[GATE ${p.year}] ${p.question}`,
+                          options: p.options.slice(0, 4).map((o, oi) => ({
+                            key: ['A', 'B', 'C', 'D'][oi] || String(oi + 1),
+                            text: o.replace(/^\(?[A-D][.)]\s*/i, ''),
+                          })),
+                          correctAnswer: p.correctAnswer,
+                          explanation: p.explanation,
+                        })),
+                      };
+                      setShowPyqModal(false);
+                      navigate('/cbt/exam', { state: { session } });
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
+                  >
+                    Practice in CBT
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowPyqModal(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+              {matchedPyqs.length === 0 ? (
+                <div className="py-10 text-center space-y-2 text-xs text-slate-500 dark:text-slate-400">
+                  <p>
+                    {pyqBank.length === 0
+                      ? 'No PYQ papers uploaded yet. Go to MD Reader → Upload PYQ Paper to extract questions.'
+                      : 'No PYQs matched this exact topic title yet.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/md-reader')}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-semibold text-xs"
+                  >
+                    Open MD Reader to Upload PYQ Paper
+                  </button>
+                </div>
+              ) : (
+                matchedPyqs.map((p, idx) => {
+                  const open = Boolean(revealedPyqIds[p.id]);
+                  return (
+                    <div
+                      key={p.id}
+                      className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                          GATE {p.year} · {p.topic}
+                        </span>
+                        <span className="text-[10px] text-slate-400">Q{idx + 1}</span>
+                      </div>
+                      <p className="font-semibold text-slate-900 dark:text-slate-100 leading-relaxed">
+                        {p.question}
+                      </p>
+                      {p.options.length > 0 && (
+                        <ul className="space-y-1 pl-1 text-[11px] text-slate-600 dark:text-slate-300">
+                          {p.options.map((opt, oi) => (
+                            <li key={oi}>{opt}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRevealedPyqIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                        }
+                        className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        {open ? 'Hide Answer & Explanation' : 'Show Answer & Proper Explanation'}
+                      </button>
+                      {open && (
+                        <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1 text-[11px]">
+                          <div className="font-bold text-emerald-700 dark:text-emerald-300">
+                            Answer: {p.correctAnswer}
+                          </div>
+                          <div className="text-slate-700 dark:text-slate-200 leading-relaxed">
+                            {p.explanation}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

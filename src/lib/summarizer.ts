@@ -1,3 +1,5 @@
+import { PyqBankItem } from './pyqBank';
+
 export type SummarySource = 'openrouter' | 'pollinations' | 'local';
 
 export interface SummaryResult {
@@ -404,7 +406,7 @@ export async function generateMindMapFromNotes(
     }
   }
 
-  // Local fallback from markdown headings & bold/bullet points
+  // Local fallback from markdown headings & bold/bullet points (no truncation so all data stays intact)
   const branches: MindMapBranch[] = [];
   let current: MindMapBranch | null = null;
   for (const rawLine of markdown.split(/\r?\n/)) {
@@ -413,17 +415,17 @@ export async function generateMindMapFromNotes(
     const hMatch = line.match(/^#{1,3}\s+(.+)/);
     if (hMatch) {
       if (current && current.nodes.length > 0) branches.push(current);
-      if (branches.length >= 6) break;
+      if (branches.length >= 12) break;
       current = { title: hMatch[1].replace(/[*`]/g, '').trim(), nodes: [] };
       continue;
     }
     const bMatch = line.match(/^(?:[-*+]|\d+\.)\s+(.+)/);
-    if (bMatch && current && current.nodes.length < 4) {
+    if (bMatch && current && current.nodes.length < 8) {
       const clean = bMatch[1].replace(/[*`]/g, '').trim();
-      if (clean) current.nodes.push(clean.length > 68 ? `${clean.slice(0, 65)}...` : clean);
+      if (clean) current.nodes.push(clean);
     }
   }
-  if (current && current.nodes.length > 0 && branches.length < 6) {
+  if (current && current.nodes.length > 0 && branches.length < 12) {
     branches.push(current);
   }
   if (branches.length === 0) {
@@ -535,4 +537,158 @@ export async function verifyNotesAccuracy(
       `\n\n### 3. Manual GATE Self-Check\n- Verify all $O(\\cdot)$ / $\\Theta(\\cdot)$ bounds, 0-based vs 1-based indexing, and boundary cases (empty input, $n=0$, overflow).`,
     source: 'local',
   };
+}
+
+/**
+ * Extracts structured GATE PYQ questions + answers + explanations from an uploaded PYQ paper.
+ */
+export async function extractPyqQuestionsFromPaper(
+  paperText: string,
+  sourceTitle: string
+): Promise<{ items: PyqBankItem[]; source: SummarySource }> {
+  const clipped = paperText.trim().slice(0, 11000);
+  const res = await callFreeAi(
+    'You are a GATE CS/DA PYQ extractor. Return ONLY valid JSON (no markdown fences) matching: [{"year":"2023","subject":"Algorithms","topic":"Dynamic Programming","question":"...","options":["(A) ...","(B) ...","(C) ...","(D) ..."],"correctAnswer":"A","explanation":"Step-by-step solution..."}]. Extract up to 12 clear questions with accurate answers & explanations.',
+    `Extract GATE PYQs from "${sourceTitle}":\n\n${clipped}`,
+    1500
+  );
+
+  const now = new Date().toISOString();
+  if (res) {
+    try {
+      const rawJson = res.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      const match = rawJson.match(/\[[\s\S]*\]/);
+      const parsed = JSON.parse(match ? match[0] : rawJson);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const items: PyqBankItem[] = parsed
+          .filter((q) => q && typeof q.question === 'string' && q.question.trim().length > 10)
+          .slice(0, 15)
+          .map((q, idx) => ({
+            id: `pyq-${Date.now()}-${idx}`,
+            year: String(q.year || 'GATE PYQ'),
+            subject: String(q.subject || 'GATE CS/DA'),
+            topic: String(q.topic || sourceTitle),
+            question: String(q.question).trim(),
+            options: Array.isArray(q.options) ? q.options.slice(0, 4).map(String) : [],
+            correctAnswer: String(q.correctAnswer || 'A').trim(),
+            explanation: String(q.explanation || 'Verify using standard GATE concepts.'),
+            sourceTitle,
+            createdAt: now,
+          }));
+        if (items.length > 0) return { items, source: res.source };
+      }
+    } catch {
+      // fall through to regex extractor
+    }
+  }
+
+  // Fallback regex parser for numbered questions (Q1. / 1.)
+  const chunks = paperText.split(/(?=(?:^|\n)\s*(?:Q\.?\s*\d+|\d+[.)])\s+)/i).filter((c) => c.trim().length > 25);
+  const fallbackItems: PyqBankItem[] = chunks.slice(0, 10).map((chunk, idx) => {
+    const lines = chunk.trim().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const qLine = lines[0]?.replace(/^(?:Q\.?\s*\d+|\d+[.)])\s*/i, '') || chunk.slice(0, 180);
+    const optLines = lines.filter((l) => /^\(?[A-D][.)]\s+/i.test(l)).slice(0, 4);
+    const yearMatch = chunk.match(/\b(199\d|20[0-2]\d)\b/);
+    return {
+      id: `pyq-${Date.now()}-${idx}`,
+      year: yearMatch ? yearMatch[1] : 'GATE PYQ',
+      subject: sourceTitle,
+      topic: sourceTitle,
+      question: qLine,
+      options: optLines,
+      correctAnswer: 'A',
+      explanation: 'Extracted from uploaded paper. Click Re-analyze when online for full AI solution.',
+      sourceTitle,
+      createdAt: now,
+    };
+  });
+
+  return { items: fallbackItems, source: 'local' };
+}
+
+export interface GeneratedCbtItem {
+  type: 'MCQ' | 'MSQ' | 'NAT';
+  marks: 1 | 2;
+  subject: string;
+  prompt: string;
+  options: { key: string; text: string }[];
+  correctAnswer: string;
+  explanation: string;
+}
+
+/**
+ * Generates a full GATE-style CBT mock test from Notes + DPP/Mistakes + PYQ Bank using free AI.
+ */
+export async function generateAiGateCbtQuestions(params: {
+  topicLabel: string;
+  count: number;
+  notesContext: string;
+  pyqItems: PyqBankItem[];
+}): Promise<{ questions: GeneratedCbtItem[]; source: SummarySource }> {
+  const { topicLabel, count, notesContext, pyqItems } = params;
+  const pyqSample = pyqItems
+    .slice(0, 6)
+    .map((p) => `[${p.year} ${p.topic}] ${p.question} (Ans: ${p.correctAnswer})`)
+    .join('\n');
+
+  const res = await callFreeAi(
+    'You are an official GATE CS/DA CBT exam setter. Return ONLY valid JSON (no markdown fences) matching: [{"type":"MCQ","marks":1,"subject":"...","prompt":"...","options":["opt A","opt B","opt C","opt D"],"correctAnswer":"A","explanation":"Detailed GATE solution..."}].\n' +
+      'Mix 1-mark and 2-mark MCQ, MSQ (correctAnswer like "A,C" and options array of 4 strings), and NAT (options: [] and numeric correctAnswer like "42").',
+    `Create a ${count}-question GATE-style CBT test on "${topicLabel}".\n\nNotes & DPP Context:\n${notesContext.slice(0, 5500)}\n\nPYQ Reference:\n${pyqSample}`,
+    1600
+  );
+
+  if (res) {
+    try {
+      const rawJson = res.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      const match = rawJson.match(/\[[\s\S]*\]/);
+      const parsed = JSON.parse(match ? match[0] : rawJson);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const keys = ['A', 'B', 'C', 'D'];
+        const items: GeneratedCbtItem[] = parsed
+          .filter((q) => q && typeof q.prompt === 'string')
+          .slice(0, count)
+          .map((q, idx) => {
+            const qType: 'MCQ' | 'MSQ' | 'NAT' =
+              q.type === 'MSQ' || q.type === 'NAT' ? q.type : 'MCQ';
+            const rawOpts = Array.isArray(q.options) ? q.options.slice(0, 4) : [];
+            const options =
+              qType === 'NAT'
+                ? []
+                : rawOpts.map((o: unknown, oi: number) => ({
+                    key: keys[oi] || String(oi + 1),
+                    text: String(o).replace(/^\(?[A-D][.)]\s*/i, ''),
+                  }));
+            return {
+              type: qType,
+              marks: q.marks === 2 ? 2 : idx % 2 === 1 ? 2 : 1,
+              subject: String(q.subject || topicLabel),
+              prompt: String(q.prompt),
+              options,
+              correctAnswer: String(q.correctAnswer || 'A').trim(),
+              explanation: String(q.explanation || 'Review the topic notes for detailed derivation.'),
+            };
+          });
+        if (items.length > 0) return { questions: items, source: res.source };
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // Fallback from PYQ Bank if AI unavailable
+  const fallback: GeneratedCbtItem[] = pyqItems.slice(0, count).map((p, idx) => ({
+    type: p.options.length > 0 ? 'MCQ' : 'NAT',
+    marks: idx % 2 === 0 ? 1 : 2,
+    subject: p.subject || topicLabel,
+    prompt: `[${p.year}] ${p.question}`,
+    options: p.options.slice(0, 4).map((o, oi) => ({
+      key: ['A', 'B', 'C', 'D'][oi] || String(oi + 1),
+      text: o.replace(/^\(?[A-D][.)]\s*/i, ''),
+    })),
+    correctAnswer: p.correctAnswer || 'A',
+    explanation: p.explanation,
+  }));
+
+  return { questions: fallback, source: 'local' };
 }

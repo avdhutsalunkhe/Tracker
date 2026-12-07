@@ -3,9 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import {
   PlayCircle, Upload, FileText, Plus, Trash2, AlertCircle,
   Clock, Hash, Shuffle, BookOpen, RotateCcw, CheckCircle, Save,
-  Award, ArrowRight, Calendar
+  Award, ArrowRight, Calendar, Sparkles, Loader2
 } from 'lucide-react';
 import { Modal } from '../components/common/Modal';
+import { useData } from '../context/DataContext';
+import { useAuth } from '../context/AuthContext';
+import { loadBookLibraryFromIdb } from '../lib/bookLibrary';
+import { loadPyqBank, syncPyqBankFromCloud } from '../lib/pyqBank';
+import { generateAiGateCbtQuestions } from '../lib/summarizer';
 import { parseMdQuestions } from '../utils/mdQuizParser';
 import {
   getSavedCbtTests,
@@ -74,6 +79,96 @@ export function parseMdToCbtQuestions(mdText: string): CbtQuestion[] {
 export const CbtSetupPage: React.FC = () => {
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
+  const { subjects, topics, flashcards, mistakes } = useData();
+  const { user } = useAuth();
+
+  const [aiTopicChoice, setAiTopicChoice] = useState<string>('ALL');
+  const [aiCount, setAiCount] = useState<number>(5);
+  const [aiUseNotes, setAiUseNotes] = useState(true);
+  const [aiUseDpp, setAiUseDpp] = useState(true);
+  const [aiUsePyq, setAiUsePyq] = useState(true);
+  const [aiGenerating, setAiGenerating] = useState(false);
+
+  const handleGenerateAiMock = async () => {
+    setAiGenerating(true);
+    try {
+      const selectedTopic = topics.find((t) => t.id === aiTopicChoice);
+      const selectedSubj = subjects.find((s) => s.id === aiTopicChoice);
+      const topicLabel =
+        selectedTopic?.topic_name ||
+        selectedSubj?.name ||
+        'GATE CS/DA Mixed (All Subjects)';
+
+      const [books, cloudPyqs] = await Promise.all([
+        aiUseNotes ? loadBookLibraryFromIdb() : Promise.resolve([]),
+        aiUsePyq ? syncPyqBankFromCloud(user?.id) : Promise.resolve(loadPyqBank()),
+      ]);
+
+      const contextParts: string[] = [];
+      if (aiUseNotes && books.length > 0) {
+        const matchedBooks = books.filter((b) =>
+          aiTopicChoice === 'ALL'
+            ? true
+            : b.title.toLowerCase().includes(topicLabel.toLowerCase()) ||
+              b.markdown.toLowerCase().includes(topicLabel.toLowerCase())
+        );
+        const pool = matchedBooks.length > 0 ? matchedBooks : books;
+        contextParts.push(
+          pool.slice(0, 3).map((b) => `### Book: ${b.title}\n${b.markdown.slice(0, 1500)}`).join('\n\n')
+        );
+      }
+
+      if (aiUseDpp) {
+        const dppSnippets = [
+          ...flashcards.slice(0, 8).map((f) => `Flashcard: ${f.front_prompt} -> ${f.back_answer}`),
+          ...mistakes.slice(0, 6).map((m) => `Mistake Trap: ${m.title}${m.fix_note ? ` (Fix: ${m.fix_note})` : ''}`),
+        ];
+        if (dppSnippets.length > 0) contextParts.push(dppSnippets.join('\n'));
+      }
+
+      const pyqPool = aiUsePyq
+        ? (cloudPyqs.length > 0 ? cloudPyqs : loadPyqBank()).filter((p) =>
+            aiTopicChoice === 'ALL'
+              ? true
+              : p.topic.toLowerCase().includes(topicLabel.toLowerCase()) ||
+                p.subject.toLowerCase().includes(topicLabel.toLowerCase())
+          )
+        : [];
+
+      const { questions: genQs } = await generateAiGateCbtQuestions({
+        topicLabel,
+        count: aiCount,
+        notesContext: contextParts.join('\n\n') || `Standard GATE syllabus topic: ${topicLabel}`,
+        pyqItems: pyqPool,
+      });
+
+      const cbtQuestions: CbtQuestion[] = genQs.map((q, idx) => ({
+        id: `ai-cbt-${Date.now()}-${idx}`,
+        number: idx + 1,
+        type: q.type,
+        marks: q.marks,
+        subject: q.subject,
+        prompt: q.prompt,
+        options: q.options,
+        correctAnswer: q.correctAnswer,
+        explanation: q.explanation,
+      }));
+
+      if (cbtQuestions.length === 0) {
+        setParseError('Could not generate questions. Upload notes or PYQs first, or check connection.');
+        return;
+      }
+
+      const session: CbtSession = {
+        testTitle: `AI GATE Mock: ${topicLabel} (${cbtQuestions.length} Qs)`,
+        questions: cbtQuestions,
+        totalMinutes: computeRecommendedMinutes(cbtQuestions),
+      };
+      navigate('/cbt/exam', { state: { session } });
+    } finally {
+      setAiGenerating(false);
+    }
+  };
 
   const [testTitle, setTestTitle] = useState('');
   const [totalMinutes, setTotalMinutes] = useState(0);
@@ -281,6 +376,78 @@ export const CbtSetupPage: React.FC = () => {
           {savedSuccessMsg}
         </div>
       )}
+
+      {/* AI Smart Mock Generator (Notes + DPP + PYQ) */}
+      <div className="rounded-2xl bg-gradient-to-br from-indigo-600/10 via-purple-600/5 to-emerald-500/10 border border-indigo-500/30 p-4 sm:p-5 space-y-3 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-indigo-500" />
+              AI Smart GATE Mock Generator (Notes + DPP + PYQ)
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Combines your Notes, DPP/Mistakes &amp; uploaded PYQs into a randomized GATE exam (MCQ · MSQ · NAT) with full answers.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <select
+            value={aiTopicChoice}
+            onChange={(e) => setAiTopicChoice(e.target.value)}
+            className="sm:col-span-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+          >
+            <option value="ALL">All Subjects / Random Mixed GATE Exam</option>
+            {subjects.map((s) => (
+              <option key={s.id} value={s.id}>
+                Subject: {s.name}
+              </option>
+            ))}
+            {topics.map((t) => (
+              <option key={t.id} value={t.id}>
+                Topic: {t.topic_name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={aiCount}
+            onChange={(e) => setAiCount(Number(e.target.value))}
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
+          >
+            <option value={5}>5 Questions (~12m)</option>
+            <option value={10}>10 Questions (~25m)</option>
+            <option value={15}>15 Questions (~38m)</option>
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={aiUseNotes} onChange={(e) => setAiUseNotes(e.target.checked)} className="accent-indigo-600" />
+              <span>Notes / Books</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={aiUseDpp} onChange={(e) => setAiUseDpp(e.target.checked)} className="accent-indigo-600" />
+              <span>DPP &amp; Mistakes</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input type="checkbox" checked={aiUsePyq} onChange={(e) => setAiUsePyq(e.target.checked)} className="accent-indigo-600" />
+              <span>PYQ Bank</span>
+            </label>
+          </div>
+
+          <button
+            type="button"
+            disabled={aiGenerating}
+            onClick={handleGenerateAiMock}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm"
+          >
+            {aiGenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlayCircle className="w-3.5 h-3.5" />}
+            <span>{aiGenerating ? 'Generating GATE Exam...' : 'Generate & Start AI Test'}</span>
+          </button>
+        </div>
+      </div>
 
       {/* ─── TEST SERIES LIST (PW-STYLE CARDS WITH START / REATTEMPT / SYLLABUS) ─── */}
       {savedTests.length > 0 && (() => {

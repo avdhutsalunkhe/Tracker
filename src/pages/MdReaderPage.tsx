@@ -10,6 +10,13 @@ import { AuthModal } from '../components/auth/AuthModal';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { markdownToHtml, htmlToMarkdown } from '../utils/mdHtmlConverter';
 import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
+import { extractPyqQuestionsFromPaper } from '../lib/summarizer';
+import {
+  PyqBankItem,
+  loadPyqBank,
+  savePyqItemsToBank,
+  syncPyqBankFromCloud,
+} from '../lib/pyqBank';
 import {
   MdLibraryBook,
   loadBookLibrary,
@@ -132,8 +139,11 @@ export const MdReaderPage: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const pyqInputRef = useRef<HTMLInputElement | null>(null);
   const [libraryBooks, setLibraryBooks] = useState<MdLibraryBook[]>(() => loadBookLibrary());
   const [convertingPdf, setConvertingPdf] = useState<string | null>(null);
+  const [pyqBank, setPyqBank] = useState<PyqBankItem[]>(() => loadPyqBank());
+  const [analyzingPyq, setAnalyzingPyq] = useState<string | null>(null);
   const [globalLibQuery, setGlobalLibQuery] = useState('');
 
   useEffect(() => {
@@ -145,7 +155,47 @@ export const MdReaderPage: React.FC = () => {
   useEffect(() => {
     if (!user?.id) return;
     syncBookLibraryFromCloud(user.id).then((merged) => setLibraryBooks(merged));
+    syncPyqBankFromCloud(user.id).then((merged) => setPyqBank(merged));
   }, [user?.id]);
+
+  const handlePyqPaperUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setAnalyzingPyq('Extracting text...');
+      let text = '';
+      if (file.name.toLowerCase().endsWith('.pdf')) {
+        const res = await convertPdfToMarkdown(file, (p, total) => {
+          setAnalyzingPyq(`Reading page ${p}/${total}...`);
+        });
+        text = res.markdown;
+      } else {
+        text = await file.text();
+      }
+      setAnalyzingPyq('AI analyzing PYQs...');
+      const { items } = await extractPyqQuestionsFromPaper(
+        text,
+        file.name.replace(/\.(pdf|md|txt)$/i, '')
+      );
+      const updated = savePyqItemsToBank(items, user?.id);
+      setPyqBank(updated);
+      showToast({
+        type: 'success',
+        title: 'PYQ Paper Analyzed!',
+        message: `Extracted ${items.length} PYQs (${updated.length} total in bank). Open any topic notes to see matching PYQs!`,
+      });
+    } catch (err: unknown) {
+      const error = err as Error;
+      showToast({
+        type: 'error',
+        title: 'PYQ Analysis Failed',
+        message: error.message || 'Could not parse this PYQ paper.',
+      });
+    } finally {
+      setAnalyzingPyq(null);
+      if (pyqInputRef.current) pyqInputRef.current.value = '';
+    }
+  };
 
   const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -712,6 +762,24 @@ export const MdReaderPage: React.FC = () => {
               type="file"
               accept="application/pdf,.pdf"
               onChange={handlePdfUpload}
+              className="hidden"
+            />
+
+            <button
+              type="button"
+              disabled={Boolean(analyzingPyq)}
+              onClick={() => pyqInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-purple-200 dark:border-purple-800 bg-purple-50/70 dark:bg-purple-950/30 hover:bg-purple-100 dark:hover:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-xs font-bold transition-colors disabled:opacity-60"
+              title={`Upload GATE PYQ Paper for AI analysis (${pyqBank.length} PYQs banked)`}
+            >
+              {analyzingPyq ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+              {analyzingPyq ? analyzingPyq : `Upload PYQ Paper (${pyqBank.length})`}
+            </button>
+            <input
+              ref={pyqInputRef}
+              type="file"
+              accept="application/pdf,.pdf,.md,.txt"
+              onChange={handlePyqPaperUpload}
               className="hidden"
             />
 
