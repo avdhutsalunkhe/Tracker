@@ -301,14 +301,14 @@ function renderInline(line: string): React.ReactNode[] {
     if (tok.startsWith('**') && tok.endsWith('**') && tok.length >= 4) {
       return (
         <strong key={i} className="font-bold text-slate-900 dark:text-slate-100">
-          <MathText text={tok.slice(2, -2)} />
+          {renderInline(tok.slice(2, -2))}
         </strong>
       );
     }
     if (tok.startsWith('*') && tok.endsWith('*') && tok.length >= 3) {
       return (
         <em key={i} className="italic">
-          <MathText text={tok.slice(1, -1)} />
+          {renderInline(tok.slice(1, -1))}
         </em>
       );
     }

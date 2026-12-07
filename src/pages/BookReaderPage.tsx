@@ -2,6 +2,9 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
+import { ReaderBoardOverlay } from '../components/reader/ReaderBoardOverlay';
+import { useAuth } from '../context/AuthContext';
+import { pullCloudState, pushCloudState } from '../lib/cloudSync';
 import { fetchStudyDocumentText } from '../lib/studyDocuments';
 import { apiUrl } from '../lib/apiBase';
 import { useTimer } from '../context/TimerContext';
@@ -34,6 +37,10 @@ import {
   VolumeX,
   QrCode,
   Highlighter,
+  PenTool,
+  Bookmark,
+  AlignJustify,
+  Trash2,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -86,13 +93,47 @@ export const BookReaderPage: React.FC = () => {
   }, [location.state, location.search]);
   const { formattedTime, isRunning, startTimer, pauseTimer } = useTimer();
   const { addFlashcard } = useData();
+  const { user } = useAuth();
   const { showToast } = useToast();
   const [ttsSpeaking, setTtsSpeaking] = useState(false);
   const [ttsRate, setTtsRate] = useState<number>(1.25);
   const [selectedText, setSelectedText] = useState<string>('');
-  const [highlights, setHighlights] = useState<string[]>(() => {
+  const [boardMode, setBoardMode] = useState(false);
+  const [showAnnotations, setShowAnnotations] = useState(false);
+  const [readingRuler, setReadingRuler] = useState(false);
+  const [rulerY, setRulerY] = useState(240);
+  const [widePage, setWidePage] = useState(false);
+  const [highlightNoteInput, setHighlightNoteInput] = useState('');
+  const articleRef = useRef<HTMLElement | null>(null);
+
+  type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink';
+  interface ReaderHighlight {
+    id: string;
+    docKey: string;
+    text: string;
+    color: HighlightColor;
+    note?: string;
+    createdAt: string;
+  }
+  interface ReaderBookmark {
+    id: string;
+    docKey: string;
+    pct: number;
+    label: string;
+    createdAt: string;
+  }
+
+  const [highlightsV2, setHighlightsV2] = useState<ReaderHighlight[]>(() => {
     try {
-      const raw = localStorage.getItem('avdhut_reader_highlights_v1');
+      const raw = localStorage.getItem('avdhut_reader_highlights_v2');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [bookmarks, setBookmarks] = useState<ReaderBookmark[]>(() => {
+    try {
+      const raw = localStorage.getItem('avdhut_reader_bookmarks_v1');
       return raw ? JSON.parse(raw) : [];
     } catch {
       return [];
@@ -302,19 +343,139 @@ export const BookReaderPage: React.FC = () => {
     setTtsSpeaking(true);
   };
 
-  const handleSaveHighlightAsCard = async () => {
+  const docHighlights = useMemo(
+    () => highlightsV2.filter((h) => !docProgressKey || h.docKey === docProgressKey),
+    [highlightsV2, docProgressKey]
+  );
+  const docBookmarks = useMemo(
+    () => bookmarks.filter((b) => !docProgressKey || b.docKey === docProgressKey),
+    [bookmarks, docProgressKey]
+  );
+
+  useEffect(() => {
+    if (!user?.id) return;
+    pullCloudState<ReaderHighlight[]>(user.id, 'reader_highlights').then((remote) => {
+      if (Array.isArray(remote) && remote.length > 0) {
+        setHighlightsV2(remote);
+        try {
+          localStorage.setItem('avdhut_reader_highlights_v2', JSON.stringify(remote));
+        } catch {
+          // ignore
+        }
+      }
+    });
+  }, [user?.id]);
+
+  // Visually apply <mark> highlights inside rendered article text nodes
+  useEffect(() => {
+    const root = articleRef.current;
+    if (!root || loading || !markdown) return;
+
+    // Clear previous marks
+    const oldMarks = root.querySelectorAll('mark[data-reader-hl]');
+    oldMarks.forEach((m) => {
+      const parent = m.parentNode;
+      if (parent) {
+        parent.replaceChild(document.createTextNode(m.textContent || ''), m);
+        parent.normalize();
+      }
+    });
+
+    if (docHighlights.length === 0) return;
+
+    const colorClassMap: Record<HighlightColor, string> = {
+      yellow: 'bg-yellow-300/60 dark:bg-yellow-400/35 text-inherit rounded px-0.5',
+      green: 'bg-emerald-300/55 dark:bg-emerald-400/30 text-inherit rounded px-0.5',
+      blue: 'bg-sky-300/55 dark:bg-sky-400/30 text-inherit rounded px-0.5',
+      pink: 'bg-pink-300/55 dark:bg-pink-400/30 text-inherit rounded px-0.5',
+    };
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const textNodes: Text[] = [];
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const el = node.parentElement;
+      if (!el) continue;
+      if (el.closest('pre, code, .katex, mark, button, script, style')) continue;
+      if (node.textContent && node.textContent.trim().length > 2) {
+        textNodes.push(node as Text);
+      }
+    }
+
+    for (const hl of docHighlights) {
+      const needle = hl.text.trim();
+      if (needle.length < 4) continue;
+      const snippet = needle.slice(0, 120);
+      for (const tn of textNodes) {
+        const val = tn.nodeValue;
+        if (!val) continue;
+        const idx = val.indexOf(snippet);
+        if (idx === -1) continue;
+        const before = document.createTextNode(val.slice(0, idx));
+        const mark = document.createElement('mark');
+        mark.setAttribute('data-reader-hl', hl.id);
+        mark.className = colorClassMap[hl.color] || colorClassMap.yellow;
+        if (hl.note) mark.title = hl.note;
+        mark.textContent = val.slice(idx, idx + snippet.length);
+        const after = document.createTextNode(val.slice(idx + snippet.length));
+        const p = tn.parentNode;
+        if (p) {
+          p.replaceChild(after, tn);
+          p.insertBefore(mark, after);
+          p.insertBefore(before, mark);
+        }
+        break;
+      }
+    }
+  }, [markdown, loading, docHighlights, theme, fontSize]);
+
+  const handleSaveHighlight = (color: HighlightColor, asFlashcard = false) => {
     const clean = selectedText.trim();
     if (!clean) return;
-    const nextH = [clean, ...highlights.filter((h) => h !== clean)].slice(0, 50);
-    setHighlights(nextH);
+    const entry: ReaderHighlight = {
+      id: `hl-${Date.now()}`,
+      docKey: docProgressKey,
+      text: clean,
+      color,
+      note: highlightNoteInput.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    const nextH = [entry, ...highlightsV2].slice(0, 100);
+    setHighlightsV2(nextH);
     try {
-      localStorage.setItem('avdhut_reader_highlights_v1', JSON.stringify(nextH));
+      localStorage.setItem('avdhut_reader_highlights_v2', JSON.stringify(nextH));
     } catch {
       // ignore
     }
-    await addFlashcard(null, `From: ${state.title || 'Reader Highlight'}`, clean);
+    pushCloudState(user?.id, 'reader_highlights', nextH);
+    if (asFlashcard) {
+      addFlashcard(null, `From: ${state.title || 'Reader Highlight'}`, clean);
+    }
     setSelectedText('');
-    showToast({ type: 'success', title: 'Highlight Saved', message: 'Saved Highlight & Flashcard!' });
+    setHighlightNoteInput('');
+    showToast({
+      type: 'success',
+      title: asFlashcard ? 'Highlight + Flashcard' : 'Text Highlighted',
+      message: asFlashcard ? 'Saved highlight & Flashcard!' : `Highlighted in ${color}`,
+    });
+  };
+
+  const handleAddBookmark = () => {
+    const b: ReaderBookmark = {
+      id: `bm-${Date.now()}`,
+      docKey: docProgressKey,
+      pct: scrollPct,
+      label: activeHeading || `Page position ${scrollPct}%`,
+      createdAt: new Date().toISOString(),
+    };
+    const next = [b, ...bookmarks].slice(0, 50);
+    setBookmarks(next);
+    try {
+      localStorage.setItem('avdhut_reader_bookmarks_v1', JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    showToast({ type: 'success', title: 'Bookmark Added', message: `Bookmarked at ${scrollPct}%` });
   };
 
   const handleScroll = () => {
@@ -564,6 +725,52 @@ export const BookReaderPage: React.FC = () => {
                 {ttsRate}x
               </button>
             )}
+
+            {/* Board / Pen Highlighter Mode */}
+            <button
+              type="button"
+              onClick={() => setBoardMode((v) => !v)}
+              title="Whiteboard & Pen Highlighter Overlay"
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+                boardMode
+                  ? 'bg-amber-500 text-slate-950 border-amber-500'
+                  : 'border-current/15 opacity-80 hover:opacity-100'
+              }`}
+            >
+              <PenTool className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Board</span>
+            </button>
+
+            {/* Highlights & Bookmarks Drawer */}
+            <button
+              type="button"
+              onClick={() => setShowAnnotations((v) => !v)}
+              title="Highlights & Bookmarks"
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors ${
+                showAnnotations
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-current/15 opacity-80 hover:opacity-100'
+              }`}
+            >
+              <Bookmark className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">
+                Notes ({docHighlights.length + docBookmarks.length})
+              </span>
+            </button>
+
+            {/* Reading Ruler */}
+            <button
+              type="button"
+              onClick={() => setReadingRuler((v) => !v)}
+              title="Toggle Reading Ruler Guide"
+              className={`p-1.5 rounded-xl border transition-colors ${
+                readingRuler
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-current/15 opacity-75 hover:opacity-100'
+              }`}
+            >
+              <AlignJustify className="w-3.5 h-3.5" />
+            </button>
 
             {/* QR Code PC -> Phone Handoff */}
             {(state.sourceUrl || state.storagePath) && (
@@ -845,35 +1052,87 @@ export const BookReaderPage: React.FC = () => {
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          onMouseUp={() => {
-            const sel = window.getSelection()?.toString().trim() || '';
-            setSelectedText(sel.length > 6 ? sel.slice(0, 500) : '');
+          onMouseMove={(e) => {
+            if (readingRuler) setRulerY(e.clientY);
           }}
-          className="flex-1 min-w-0 overflow-y-auto scroll-smooth px-4 sm:px-10 py-6 sm:py-12"
+          onMouseUp={() => {
+            if (boardMode) return;
+            const sel = window.getSelection()?.toString().trim() || '';
+            setSelectedText(sel.length > 4 ? sel.slice(0, 500) : '');
+          }}
+          className="flex-1 min-w-0 overflow-y-auto scroll-smooth px-4 sm:px-10 py-6 sm:py-12 relative"
         >
+          {/* Reading Ruler Focus Strip */}
+          {readingRuler && (
+            <div
+              style={{ top: `${rulerY - 18}px` }}
+              className="fixed inset-x-0 h-9 pointer-events-none z-10 bg-indigo-500/10 border-y border-indigo-400/30"
+            />
+          )}
+
+          {/* Multi-Color Highlighter + Margin Note Floating Toolbar */}
           {selectedText && (
-            <div className="fixed bottom-24 right-6 z-50 flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-900 text-white shadow-2xl border border-slate-700 text-xs">
-              <Highlighter className="w-3.5 h-3.5 text-amber-400" />
+            <div className="fixed bottom-24 right-4 sm:right-6 z-50 flex flex-col gap-2 p-3 rounded-2xl bg-slate-900 text-white shadow-2xl border border-slate-700 text-xs max-w-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold flex items-center gap-1.5 text-amber-300">
+                  <Highlighter className="w-3.5 h-3.5" />
+                  Highlight Text
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {(
+                    [
+                      ['yellow', '#facc15'],
+                      ['green', '#4ade80'],
+                      ['blue', '#38bdf8'],
+                      ['pink', '#f472b6'],
+                    ] as const
+                  ).map(([cName, hex]) => (
+                    <button
+                      key={cName}
+                      type="button"
+                      onClick={() => handleSaveHighlight(cName, false)}
+                      style={{ backgroundColor: hex }}
+                      title={`Highlight ${cName}`}
+                      className="w-5 h-5 rounded-full hover:scale-110 transition-transform ring-1 ring-white/40"
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedText('')}
+                  className="opacity-70 hover:opacity-100"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <input
+                type="text"
+                value={highlightNoteInput}
+                onChange={(e) => setHighlightNoteInput(e.target.value)}
+                placeholder="Optional margin note..."
+                className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[11px] text-white"
+              />
               <button
                 type="button"
-                onClick={handleSaveHighlightAsCard}
-                className="font-bold text-amber-300 hover:underline"
+                onClick={() => handleSaveHighlight('yellow', true)}
+                className="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 font-bold text-[11px]"
               >
-                Save Highlight → Flashcard
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedText('')}
-                className="opacity-70 hover:opacity-100"
-              >
-                <X className="w-3.5 h-3.5" />
+                Highlight + Save to Flashcards
               </button>
             </div>
           )}
+
           <article
-            className="max-w-[70ch] mx-auto leading-[1.85] overflow-x-auto pb-24"
+            ref={articleRef}
+            className={`${widePage ? 'max-w-[92ch]' : 'max-w-[70ch]'} mx-auto leading-[1.85] overflow-x-auto pb-24 relative`}
             style={{ fontSize: `${fontSize}px` }}
           >
+            {/* Whiteboard / Freehand Pen & Marker Overlay */}
+            <ReaderBoardOverlay
+              docKey={docProgressKey}
+              active={boardMode}
+              onClose={() => setBoardMode(false)}
+            />
             {loading ? (
               <div className="py-24 flex flex-col items-center justify-center gap-3 text-xs opacity-65">
                 <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
@@ -895,6 +1154,129 @@ export const BookReaderPage: React.FC = () => {
             )}
           </article>
         </div>
+
+        {/* Right Drawer: Highlights, Margin Notes & Bookmarks */}
+        {!focusMode && showAnnotations && (
+          <aside
+            className={`w-72 sm:w-80 shrink-0 border-l overflow-y-auto p-4 space-y-4 z-20 ${
+              theme === 'night'
+                ? 'bg-slate-900/95 border-slate-800'
+                : theme === 'sepia'
+                ? 'bg-[#f4ebd8]/95 border-[#e2d4b7]'
+                : 'bg-slate-50/95 border-slate-200'
+            } absolute inset-y-0 right-0 sm:static shadow-xl sm:shadow-none backdrop-blur-sm`}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-current/10">
+              <span className="text-[11px] font-bold uppercase tracking-wider opacity-75">
+                Book Annotations
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setWidePage((w) => !w)}
+                  className="px-2 py-0.5 rounded border border-current/20 text-[10px] font-bold"
+                >
+                  {widePage ? 'Narrow' : 'Wide'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAnnotations(false)}
+                  className="p-1 rounded-lg sm:hidden"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Bookmarks */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold">Bookmarks ({docBookmarks.length})</span>
+                <button
+                  type="button"
+                  onClick={handleAddBookmark}
+                  className="px-2 py-1 rounded-lg bg-indigo-600 text-white text-[10px] font-bold"
+                >
+                  + Bookmark ({scrollPct}%)
+                </button>
+              </div>
+              {docBookmarks.map((b) => (
+                <div
+                  key={b.id}
+                  className="p-2 rounded-xl border border-current/15 flex items-center justify-between gap-2 text-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = scrollRef.current;
+                      if (el) el.scrollTop = (b.pct / 100) * (el.scrollHeight - el.clientHeight);
+                    }}
+                    className="text-left truncate flex-1 font-semibold hover:underline"
+                  >
+                    {b.pct}% — {b.label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = bookmarks.filter((x) => x.id !== b.id);
+                      setBookmarks(next);
+                      localStorage.setItem('avdhut_reader_bookmarks_v1', JSON.stringify(next));
+                    }}
+                    className="opacity-60 hover:opacity-100 text-rose-500"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* Highlights */}
+            <div className="space-y-2 pt-2 border-t border-current/10">
+              <span className="text-xs font-extrabold">Highlights ({docHighlights.length})</span>
+              {docHighlights.length === 0 ? (
+                <p className="text-[11px] opacity-65">
+                  Select any text in the book to highlight in Yellow, Green, Sky, or Pink.
+                </p>
+              ) : (
+                docHighlights.map((hl) => (
+                  <div
+                    key={hl.id}
+                    className="p-2.5 rounded-xl border border-current/15 space-y-1 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase opacity-70">{hl.color}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = highlightsV2.filter((x) => x.id !== hl.id);
+                          setHighlightsV2(next);
+                          localStorage.setItem('avdhut_reader_highlights_v2', JSON.stringify(next));
+                          pushCloudState(user?.id, 'reader_highlights', next);
+                        }}
+                        className="opacity-60 hover:opacity-100 text-rose-500"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const mark = articleRef.current?.querySelector(`mark[data-reader-hl="${hl.id}"]`);
+                        mark?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }}
+                      className="text-left line-clamp-3 italic hover:underline"
+                    >
+                      &ldquo;{hl.text}&rdquo;
+                    </button>
+                    {hl.note && (
+                      <div className="text-[11px] font-semibold text-indigo-500">Note: {hl.note}</div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </aside>
+        )}
 
         {/* Floating Exit Focus Mode Pill */}
         {focusMode && (
