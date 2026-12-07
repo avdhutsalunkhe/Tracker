@@ -4,6 +4,7 @@ import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { ReaderBoardOverlay } from '../components/reader/ReaderBoardOverlay';
 import { useAuth } from '../context/AuthContext';
+import { useWakeLock } from '../hooks/useWakeLock';
 import { pullCloudState, pushCloudState } from '../lib/cloudSync';
 import { fetchStudyDocumentText } from '../lib/studyDocuments';
 import { apiUrl } from '../lib/apiBase';
@@ -96,6 +97,7 @@ export const BookReaderPage: React.FC = () => {
   const { formattedTime, isRunning, startTimer, pauseTimer } = useTimer();
   const { addFlashcard, topics, markTopicRevised } = useData();
   const { user } = useAuth();
+  useWakeLock(true);
   const { showToast } = useToast();
   const [revisedDone, setRevisedDone] = useState(false);
 

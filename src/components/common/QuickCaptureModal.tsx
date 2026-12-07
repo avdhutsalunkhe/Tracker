@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, X, CheckSquare, AlertTriangle, FileText } from 'lucide-react';
+import { Plus, X, CheckSquare, AlertTriangle, FileText, Mic, MicOff } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -19,6 +19,36 @@ export const QuickCaptureModal: React.FC = () => {
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
   const [saving, setSaving] = useState(false);
+  const [listening, setListening] = useState(false);
+
+  const toggleVoiceDictation = () => {
+    const SR =
+      (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
+    if (!SR) {
+      showToast({ type: 'error', title: 'Voice Unavailable', message: 'Speech recognition not supported in this browser.' });
+      return;
+    }
+    const rec = new (SR as new () => {
+      lang: string;
+      interimResults: boolean;
+      onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      onend: () => void;
+      start: () => void;
+    })();
+    rec.lang = 'en-IN';
+    rec.interimResults = false;
+    rec.onresult = (e) => {
+      const spoken = e.results?.[0]?.[0]?.transcript || '';
+      if (spoken) setTitle((prev) => (prev ? `${prev} ${spoken}` : spoken));
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    setListening(true);
+    rec.start();
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -125,20 +155,34 @@ export const QuickCaptureModal: React.FC = () => {
               })}
             </div>
 
-            <input
-              type="text"
-              autoFocus
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={
-                captureType === 'task'
-                  ? 'Task title...'
-                  : captureType === 'mistake'
-                  ? 'What went wrong?'
-                  : 'Note title...'
-              }
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
-            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                autoFocus
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={
+                  captureType === 'task'
+                    ? 'Task title...'
+                    : captureType === 'mistake'
+                    ? 'What went wrong?'
+                    : 'Note title...'
+                }
+                className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+              />
+              <button
+                type="button"
+                onClick={toggleVoiceDictation}
+                title="Voice-to-Text Dictation"
+                className={`p-2 rounded-xl border transition-colors ${
+                  listening
+                    ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+            </div>
 
             {captureType !== 'task' && (
               <textarea

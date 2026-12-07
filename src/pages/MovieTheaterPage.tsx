@@ -29,6 +29,7 @@ import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { useToast } from '../context/ToastContext';
 import { useTimer } from '../context/TimerContext';
 import { useAuth } from '../context/AuthContext';
+import { useWakeLock } from '../hooks/useWakeLock';
 import { pullCloudState, pushCloudState } from '../lib/cloudSync';
 import { loadExternalStorageConfig, uploadToCloudinary } from '../lib/externalStorage';
 
@@ -161,6 +162,7 @@ export const MovieTheaterPage: React.FC = () => {
   const [lightsOff, setLightsOff] = useState(true);
   const [aspectMode, setAspectMode] = useState<AspectMode>('fit');
   const [isPlaying, setIsPlaying] = useState(false);
+  useWakeLock(isPlaying || Boolean(activeUrl));
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(100);

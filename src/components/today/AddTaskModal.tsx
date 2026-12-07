@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Modal } from '../common/Modal';
 import { PriorityLevel } from '../../types';
-import { Plus, Flag } from 'lucide-react';
+import { Plus, Flag, Mic, MicOff } from 'lucide-react';
 
 interface AddTaskModalProps {
   isOpen: boolean;
@@ -14,6 +14,33 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({ isOpen, onClose, onA
   const [reminderTime, setReminderTime] = useState('');
   const [priority, setPriority] = useState<PriorityLevel>('Medium');
   const [submitting, setSubmitting] = useState(false);
+  const [listening, setListening] = useState(false);
+
+  const handleVoiceInput = () => {
+    const SR =
+      (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition;
+    if (!SR) return;
+    const rec = new (SR as new () => {
+      lang: string;
+      interimResults: boolean;
+      onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      onend: () => void;
+      start: () => void;
+    })();
+    rec.lang = 'en-IN';
+    rec.interimResults = false;
+    rec.onresult = (e) => {
+      const spoken = e.results?.[0]?.[0]?.transcript || '';
+      if (spoken) setTitle((prev) => (prev ? `${prev} ${spoken}` : spoken));
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    setListening(true);
+    rec.start();
+  };
 
   const priorities: Array<{ level: PriorityLevel; label: string; color: string }> = [
     { level: 'Low', label: 'Low', color: 'border-slate-300 text-slate-600 dark:border-slate-700 dark:text-slate-300' },
@@ -50,15 +77,29 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({ isOpen, onClose, onA
           <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
             Task Description
           </label>
-          <input
-            type="text"
-            required
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. Drink Water, Complete Discrete Maths PYQ Set 2"
-            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          />
+          <div className="flex gap-2">
+            <input
+              type="text"
+              required
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Drink Water, Complete Discrete Maths PYQ Set 2"
+              className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <button
+              type="button"
+              onClick={handleVoiceInput}
+              title="Dictate task by voice"
+              className={`px-3 rounded-xl border transition-colors ${
+                listening
+                  ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
 
         <div>

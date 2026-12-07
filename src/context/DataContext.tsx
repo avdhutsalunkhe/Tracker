@@ -128,7 +128,7 @@ interface DataContextType {
   // Actions - Settings, Streak Freeze & Data Backup
   updateSettings: (newSettings: Partial<UserSettings>) => Promise<void>;
   toggleStreakFreeze: (dateStr: string) => Promise<void>;
-  exportData: (formatType: 'json' | 'csv') => void;
+  exportData: (formatType: 'json' | 'json.gz' | 'csv') => void | Promise<void>;
   importBackupData: (imported: StorageData) => Promise<void>;
   resetAllData: () => Promise<void>;
 
@@ -1432,9 +1432,36 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const exportData = (formatType: 'json' | 'csv') => {
+  const exportData = async (formatType: 'json' | 'json.gz' | 'csv') => {
     const timestamp = format(new Date(), 'yyyy-MM-dd_HHmm');
-    if (formatType === 'json') {
+    if (formatType === 'json.gz') {
+      const jsonStr = JSON.stringify(data);
+      const rawBytes = new TextEncoder().encode(jsonStr);
+      if (typeof CompressionStream === 'undefined') {
+        showToast({
+          type: 'error',
+          title: 'Compression Unsupported',
+          message: 'Your browser does not support CompressionStream. Use standard JSON export instead.',
+        });
+        return;
+      }
+      const stream = new Blob([rawBytes]).stream().pipeThrough(new CompressionStream('gzip'));
+      const compressedBlob = await new Response(stream, {
+        headers: { 'Content-Type': 'application/gzip' },
+      }).blob();
+      const url = URL.createObjectURL(compressedBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `tracker_backup_${timestamp}.json.gz`;
+      a.click();
+      URL.revokeObjectURL(url);
+      const savedPct = Math.max(0, Math.round((1 - compressedBlob.size / Math.max(1, rawBytes.length)) * 100));
+      showToast({
+        type: 'success',
+        title: 'Compressed Backup Downloaded',
+        message: `${(compressedBlob.size / 1024).toFixed(1)} KB (${savedPct}% smaller than raw JSON)`,
+      });
+    } else if (formatType === 'json') {
       const jsonStr = JSON.stringify(data, null, 2);
       const blob = new Blob([jsonStr], { type: 'application/json' });
       const url = URL.createObjectURL(blob);

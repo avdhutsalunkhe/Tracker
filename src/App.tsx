@@ -50,6 +50,32 @@ import { AiHubPage } from './pages/AiHubPage';
 import { MovieTheaterPage } from './pages/MovieTheaterPage';
 import { MdReaderPage } from './pages/MdReaderPage';
 
+const ShareTargetRedirect: React.FC = () => {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const rawUrl = params.get('url') || '';
+  const rawText = params.get('text') || '';
+  const rawTitle = params.get('title') || '';
+
+  const urlMatch = `${rawUrl} ${rawText}`.match(/https?:\/\/[^\s]+/i);
+  const targetUrl = urlMatch ? urlMatch[0] : rawUrl;
+
+  if (targetUrl) {
+    const isVideo =
+      /(?:youtube\.com|youtu\.be|vimeo\.com|drive\.google\.com|\.(?:mp4|webm|mkv|m3u8)(?:[?#]|$))/i.test(
+        targetUrl
+      );
+    if (isVideo) {
+      return <Navigate to={`/movie?url=${encodeURIComponent(targetUrl)}`} replace />;
+    }
+    const q = new URLSearchParams({ url: targetUrl });
+    if (rawTitle) q.set('title', rawTitle);
+    return <Navigate to={`/reader?${q.toString()}`} replace />;
+  }
+
+  return <Navigate to="/today" replace />;
+};
+
 const AppContent: React.FC = () => {
   const { user, loading: authLoading, isPasswordRecovery, updatePassword } = useAuth();
   const { tasks } = useData();
@@ -278,6 +304,7 @@ const AppContent: React.FC = () => {
             <Route path="/movie" element={<MovieTheaterPage />} />
             <Route path="/md-reader" element={<MdReaderPage />} />
             <Route path="/md" element={<MdReaderPage />} />
+            <Route path="/share-target" element={<ShareTargetRedirect />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

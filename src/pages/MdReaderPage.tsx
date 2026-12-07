@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
+import { useWakeLock } from '../hooks/useWakeLock';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { AuthModal } from '../components/auth/AuthModal';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
@@ -112,6 +113,7 @@ export const MdReaderPage: React.FC = () => {
   const { user } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { showToast } = useToast();
+  useWakeLock(true);
   const navigate = useNavigate();
   const location = useLocation();
 

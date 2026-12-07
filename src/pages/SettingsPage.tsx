@@ -250,7 +250,21 @@ export const SettingsPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
+      let text: string;
+      if (file.name.toLowerCase().endsWith('.gz')) {
+        if (typeof DecompressionStream === 'undefined') {
+          showToast({
+            type: 'error',
+            title: 'Decompression Unsupported',
+            message: 'Your browser cannot decompress .json.gz files directly.',
+          });
+          return;
+        }
+        const decompressedStream = file.stream().pipeThrough(new DecompressionStream('gzip'));
+        text = await new Response(decompressedStream).text();
+      } else {
+        text = await file.text();
+      }
       const parsed = JSON.parse(text) as StorageData;
       if (
         !parsed ||
@@ -917,7 +931,7 @@ export const SettingsPage: React.FC = () => {
         <input
           ref={fileInputRef}
           type="file"
-          accept="application/json,.json"
+          accept="application/json,.json,.gz,.json.gz,application/gzip"
           onChange={handleFileSelect}
           className="hidden"
         />
@@ -930,6 +944,16 @@ export const SettingsPage: React.FC = () => {
           >
             <Download className="w-4 h-4" />
             <span>Export JSON Backup</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => exportData('json.gz')}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-100 transition-colors shadow-2xs"
+            title="Native gzip compression (~75% smaller)"
+          >
+            <Download className="w-4 h-4" />
+            <span>Export Compressed (.json.gz)</span>
           </button>
 
           <button

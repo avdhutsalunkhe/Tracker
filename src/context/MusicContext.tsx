@@ -462,6 +462,41 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setResumeStartSeconds(0);
   };
 
+  // Lock-screen & Bluetooth earbud controls via Media Session API
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    if (!activeTrack) {
+      ms.playbackState = 'none';
+      return;
+    }
+    try {
+      ms.metadata = new MediaMetadata({
+        title: activeTrack.title,
+        artist: activeTrack.author || 'Tracker Focus Music',
+        album: playlistTitle || 'YouTube Playlist',
+        artwork: activeTrack.thumbnail
+          ? [{ src: activeTrack.thumbnail, sizes: '480x360', type: 'image/jpeg' }]
+          : [],
+      });
+      ms.playbackState = isPaused ? 'paused' : 'playing';
+      ms.setActionHandler('play', () => {
+        sendCommand('playVideo');
+        setIsPaused(false);
+      });
+      ms.setActionHandler('pause', () => {
+        sendCommand('pauseVideo');
+        setIsPaused(true);
+      });
+      ms.setActionHandler('previoustrack', () => playPrev());
+      ms.setActionHandler('nexttrack', () => playNext());
+      ms.setActionHandler('seekbackward', () => skipBy(-10));
+      ms.setActionHandler('seekforward', () => skipBy(10));
+    } catch {
+      // ignore unsupported handlers
+    }
+  }, [activeTrack, isPaused, playlistTitle, sendCommand]);
+
   // Pomodoro-synced music: auto-play on focus start, pause on break/stop
   const { isRunning: timerRunning, phase: timerPhase } = useTimer();
   const prevTimerRunningRef = useRef(timerRunning);
