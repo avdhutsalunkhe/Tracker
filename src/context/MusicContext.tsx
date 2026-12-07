@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { useTimer } from './TimerContext';
 import { useAuth } from './AuthContext';
 import { apiUrl } from '../lib/apiBase';
-import { pullCloudState, pushCloudState } from '../lib/cloudSync';
+import { pullCloudState, pushCloudState, subscribeCloudState } from '../lib/cloudSync';
 
 export const YT_PLAYLIST_STORAGE_KEY = 'avdhut_yt_playlist_url_v1';
 export const YT_PLAYLISTS_STORAGE_KEY = 'avdhut_yt_playlists_v1';
@@ -261,6 +261,20 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (remotePb.mediaMode) setMediaMode(remotePb.mediaMode);
       }
     });
+
+    const unsubPl = subscribeCloudState<SavedPlaylist[]>(user.id, 'music_playlists', (remotePl) => {
+      if (Array.isArray(remotePl)) {
+        setPlaylists(remotePl);
+        try {
+          localStorage.setItem(YT_PLAYLISTS_STORAGE_KEY, JSON.stringify(remotePl));
+        } catch {
+          // ignore
+        }
+      }
+    });
+    return () => {
+      unsubPl();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 

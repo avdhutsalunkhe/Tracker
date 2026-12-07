@@ -273,6 +273,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     hydrateAndRevalidate();
 
+    // Real-Time live sync (no page refresh needed!) via Supabase postgres_changes
+    let rtTimer: number | null = null;
+    const rtChannel =
+      isSupabaseConfigured && supabase
+        ? supabase
+            .channel(`realtime-data-${currentUserId}`)
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', filter: `user_id=eq.${currentUserId}` },
+              () => {
+                if (rtTimer) window.clearTimeout(rtTimer);
+                rtTimer = window.setTimeout(() => {
+                  if (!cancelled) hydrateAndRevalidate();
+                }, 400);
+              }
+            )
+            .subscribe()
+        : null;
+
     const handleOnline = () => {
       flushSyncQueue(currentUserId, setSyncStatus);
     };
@@ -291,6 +310,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       cancelled = true;
+      if (rtTimer) window.clearTimeout(rtTimer);
+      if (rtChannel && supabase) supabase.removeChannel(rtChannel);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       document.removeEventListener('visibilitychange', handleVisibility);

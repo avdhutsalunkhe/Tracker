@@ -108,3 +108,24 @@ CREATE POLICY "job_applications_own" ON public.job_applications
 DROP POLICY IF EXISTS "ai_snippets_own" ON public.ai_snippets;
 CREATE POLICY "ai_snippets_own" ON public.ai_snippets
     FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+-- 8. ENABLE SUPABASE REALTIME FOR LIVE NO-REFRESH UPDATES
+DO $$
+DECLARE
+    tbl TEXT;
+    tables TEXT[] := ARRAY[
+        'user_cloud_state', 'daily_checkins', 'movie_watch_items',
+        'job_applications', 'ai_snippets', 'daily_tasks', 'daily_habits',
+        'habit_logs', 'gate_subjects', 'gate_topics', 'gate_revisions',
+        'study_sessions', 'mock_tests', 'mistakes_log', 'flashcards',
+        'timetable_blocks', 'allotted_slots'
+    ];
+BEGIN
+    FOREACH tbl IN ARRAY tables LOOP
+        BEGIN
+            EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+        EXCEPTION WHEN OTHERS THEN
+            NULL;
+        END;
+    END LOOP;
+END $$;

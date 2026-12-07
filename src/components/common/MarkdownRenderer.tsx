@@ -337,7 +337,9 @@ function renderInline(line: string): React.ReactNode[] {
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, className = '' }) => {
   if (!text) return null;
 
-  const normalizedText = normalizeLiquidKatex(text.replace(/\r\n/g, '\n'));
+  const normalizedText = normalizeLiquidKatex(
+    text.replace(/\r\n/g, '\n').replace(/^\s*[-*•]\s*(```)/gm, '$1')
+  );
   const lines = normalizedText.split('\n');
   const blocks: React.ReactNode[] = [];
   let i = 0;

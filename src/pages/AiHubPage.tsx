@@ -35,7 +35,7 @@ import {
   ComparisonSubTab,
 } from '../components/ai/AiModelComparisonSuite';
 import { useAuth } from '../context/AuthContext';
-import { pullCloudState, pushCloudState } from '../lib/cloudSync';
+import { pullCloudState, pushCloudState, subscribeCloudState } from '../lib/cloudSync';
 import { Briefcase, GitMerge } from 'lucide-react';
 
 type AiTab = 'models' | 'tech' | 'architect' | 'visualizer' | 'dsa' | 'codeforces' | 'career';
@@ -160,6 +160,24 @@ export const AiHubPage: React.FC = () => {
         setSolvedCf((prev) => ({ ...remote, ...prev }));
       }
     });
+    const unsubLc = subscribeCloudState<Record<string, boolean>>(
+      user.id,
+      'dsa_leetcode_solved',
+      (remote) => {
+        if (remote) setSolvedLc((prev) => ({ ...prev, ...remote }));
+      }
+    );
+    const unsubCf = subscribeCloudState<Record<string, boolean>>(
+      user.id,
+      'dsa_cf_solved',
+      (remote) => {
+        if (remote) setSolvedCf((prev) => ({ ...prev, ...remote }));
+      }
+    );
+    return () => {
+      unsubLc();
+      unsubCf();
+    };
   }, [user?.id]);
 
   useEffect(() => {

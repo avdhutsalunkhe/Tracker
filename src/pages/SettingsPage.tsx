@@ -32,6 +32,7 @@ import {
   saveExternalStorageConfig,
 } from '../lib/externalStorage';
 import { pushCloudState, pullCloudState } from '../lib/cloudSync';
+import { getFirebaseRtdbUrl, setFirebaseRtdbUrl } from '../lib/firebaseSync';
 import {
   Settings,
   Calendar,
@@ -131,6 +132,7 @@ export const SettingsPage: React.FC = () => {
   const [extStorageCfg, setExtStorageCfg] = useState<ExternalStorageConfig>(
     loadExternalStorageConfig
   );
+  const [firebaseRtdbUrl, setFirebaseRtdbUrlState] = useState<string>(getFirebaseRtdbUrl);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -1145,6 +1147,41 @@ export const SettingsPage: React.FC = () => {
           )}
         </div>
 
+        {/* Firebase Realtime DB Load Balancer (Zero Analytics, Pure Live Data) */}
+        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+          <div className="font-bold text-slate-800 dark:text-slate-200">
+            Firebase Realtime DB Load Balancer (Optional — Zero Credit Card)
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Offload live real-time state sync (music, DSA progress, tasks) to Firebase RTDB via SSE so updates appear without refreshing and Supabase load stays low.
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={firebaseRtdbUrl}
+              onChange={(e) => setFirebaseRtdbUrlState(e.target.value)}
+              placeholder="https://your-project-default-rtdb.firebaseio.com"
+              className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setFirebaseRtdbUrl(firebaseRtdbUrl);
+                showToast({
+                  type: 'success',
+                  title: 'Firebase RTDB Saved',
+                  message: firebaseRtdbUrl.trim()
+                    ? 'Live load balancing enabled via Firebase RTDB!'
+                    : 'Cleared Firebase RTDB URL (using Supabase Realtime)',
+                });
+              }}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0"
+            >
+              Save URL
+            </button>
+          </div>
+        </div>
+
         {user && (
           <div className="p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 space-y-2 text-xs">
             <div className="font-bold text-indigo-700 dark:text-indigo-300">
@@ -1169,6 +1206,41 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* Firebase Realtime DB Load Balancer (Zero Analytics, Pure Live Data) */}
+        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
+          <div className="font-bold text-slate-800 dark:text-slate-200">
+            Firebase Realtime DB Load Balancer (Optional — Zero Credit Card)
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Offload live real-time state sync (music, DSA progress, tasks) to Firebase RTDB via SSE so updates appear without refreshing and Supabase load stays low.
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={firebaseRtdbUrl}
+              onChange={(e) => setFirebaseRtdbUrlState(e.target.value)}
+              placeholder="https://your-project-default-rtdb.firebaseio.com"
+              className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setFirebaseRtdbUrl(firebaseRtdbUrl);
+                showToast({
+                  type: 'success',
+                  title: 'Firebase RTDB Saved',
+                  message: firebaseRtdbUrl.trim()
+                    ? 'Live load balancing enabled via Firebase RTDB!'
+                    : 'Cleared Firebase RTDB URL (using Supabase Realtime)',
+                });
+              }}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0"
+            >
+              Save URL
+            </button>
+          </div>
+        </div>
 
         {user && (
           <div className="pt-2 flex justify-end">
