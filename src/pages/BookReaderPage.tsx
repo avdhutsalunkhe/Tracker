@@ -12,7 +12,6 @@ import { useTimer } from '../context/TimerContext';
 import { useMusic } from '../context/MusicContext';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
-import { soundscape, SoundscapeType } from '../lib/soundscape';
 import { summarizeForRevision, SummaryResult } from '../lib/summarizer';
 import { MistakeCategory } from '../types';
 import {
@@ -30,7 +29,6 @@ import {
   Minimize2,
   Play,
   Pause,
-  Headphones,
   Clock,
   ExternalLink,
   Music,
@@ -426,7 +424,6 @@ export const BookReaderPage: React.FC = () => {
   const [showToc, setShowToc] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [activeHeading, setActiveHeading] = useState<string>('');
-  const [soundType, setSoundType] = useState<SoundscapeType>(() => soundscape.getType());
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -782,14 +779,6 @@ export const BookReaderPage: React.FC = () => {
     }
   };
 
-  const cycleSoundscape = () => {
-    const order: SoundscapeType[] = ['off', 'brown', 'rain'];
-    const next = order[(order.indexOf(soundType) + 1) % order.length];
-    setSoundType(next);
-    if (next === 'off') soundscape.stop();
-    else soundscape.start(next, 0.2);
-  };
-
   const themeClasses: Record<ReaderTheme, string> = {
     light: 'bg-[#fcfcfd] text-slate-800',
     sepia: 'bg-[#faf4e8] text-[#3a2c1d]',
@@ -892,20 +881,6 @@ export const BookReaderPage: React.FC = () => {
               }`}
             >
               <Music className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Ambient Soundscape Toggle */}
-            <button
-              type="button"
-              onClick={cycleSoundscape}
-              title={`Focus Sound: ${soundType}`}
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                soundType !== 'off'
-                  ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
-                  : 'border-current/15 opacity-75 hover:opacity-100'
-              }`}
-            >
-              <Headphones className="w-3.5 h-3.5" />
             </button>
 
             {/* Font Size Controls */}
