@@ -205,9 +205,13 @@ async function callFreeAi(
     // fall through
   }
 
-  // 3. Groq Free Tier (llama-3.3-70b-versatile)
+  // 3. Groq Free Tier (via .env VITE_GROQ_API_KEY or saved localStorage key)
   try {
-    const groqKey = localStorage.getItem('avdhut_groq_key_v1')?.trim();
+    const groqKey = (
+      (import.meta.env.VITE_GROQ_API_KEY as string | undefined) ||
+      localStorage.getItem('avdhut_groq_key_v1') ||
+      ''
+    ).trim();
     if (groqKey) {
       const resp = await fetchWithTimeout(
         'https://api.groq.com/openai/v1/chat/completions',
