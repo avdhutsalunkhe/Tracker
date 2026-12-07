@@ -131,6 +131,76 @@ export async function summarizeForRevision(
   };
 }
 
+async function callGeminiOnly(
+  systemPrompt: string,
+  userPrompt: string,
+  maxTokens = 900
+): Promise<string | null> {
+  try {
+    const geminiKey = (
+      (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) ||
+      localStorage.getItem('avdhut_gemini_key_v1') ||
+      ''
+    ).trim();
+    if (!geminiKey) return null;
+
+    // New AQ.* Gemini API keys use the Interactions API (gemini-3.5-flash-lite primary, gemini-3.8-flash fallback)
+    if (geminiKey.startsWith('AQ.')) {
+      for (const interactModel of ['gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
+        const resp = await fetchWithTimeout(
+          `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: interactModel,
+              input: `${systemPrompt}\n\n${userPrompt}`,
+            }),
+          },
+          25000
+        );
+        if (resp.ok) {
+          const json = await resp.json();
+          const steps = Array.isArray(json?.steps) ? json.steps : [];
+          const modelStep = [...steps].reverse().find((s) => s?.type === 'model_output');
+          const text = modelStep?.content?.[0]?.text?.trim();
+          if (text) return text;
+        }
+      }
+      return null;
+    }
+
+    // Legacy AIza* keys use generateContent
+    for (const gemModel of ['gemma-4-31b-it', 'gemini-flash-latest']) {
+      const resp = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${gemModel}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
+              },
+            ],
+            generationConfig: { temperature: 0.3, maxOutputTokens: maxTokens },
+          }),
+        },
+        20000
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) return text;
+      }
+    }
+  } catch {
+    // fall through
+  }
+  return null;
+}
+
 async function callFreeAi(
   systemPrompt: string,
   userPrompt: string,
@@ -175,41 +245,8 @@ async function callFreeAi(
   }
 
   // 2. Google Gemini Free Tier (via .env VITE_GEMINI_API_KEY or saved localStorage key)
-  try {
-    const geminiKey = (
-      (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) ||
-      localStorage.getItem('avdhut_gemini_key_v1') ||
-      ''
-    ).trim();
-    if (geminiKey) {
-      for (const gemModel of ['gemma-4-31b-it', 'gemini-flash-latest']) {
-        const resp = await fetchWithTimeout(
-          `https://generativelanguage.googleapis.com/v1beta/models/${gemModel}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [
-                {
-                  role: 'user',
-                  parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
-                },
-              ],
-              generationConfig: { temperature: 0.3, maxOutputTokens: maxTokens },
-            }),
-          },
-          20000
-        );
-        if (resp.ok) {
-          const json = await resp.json();
-          const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (text) return { text, source: 'gemini' };
-        }
-      }
-    }
-  } catch {
-    // fall through
-  }
+  const geminiText = await callGeminiOnly(systemPrompt, userPrompt, maxTokens);
+  if (geminiText) return { text: geminiText, source: 'gemini' };
 
   // 3. OpenRouter :free tier
   try {
@@ -623,12 +660,14 @@ export async function generateAiGateCbtQuestions(params: {
     .map((p) => `[${p.year} ${p.topic}] ${p.question} (Ans: ${p.correctAnswer})`)
     .join('\n');
 
-  const res = await callFreeAi(
+  // CBT section uses Gemini API only (verified live on gemini-3.5-flash-lite Interactions API)
+  const geminiText = await callGeminiOnly(
     'You are an official GATE CS/DA CBT exam setter. Return ONLY valid JSON (no markdown fences) matching: [{"type":"MCQ","marks":1,"subject":"...","prompt":"...","options":["opt A","opt B","opt C","opt D"],"correctAnswer":"A","explanation":"Detailed GATE solution..."}].\n' +
       'Mix 1-mark and 2-mark MCQ, MSQ (correctAnswer like "A,C" and options array of 4 strings), and NAT (options: [] and numeric correctAnswer like "42").',
     `Create a ${count}-question GATE-style CBT test on "${topicLabel}".\n\nNotes & DPP Context:\n${notesContext.slice(0, 5500)}\n\nPYQ Reference:\n${pyqSample}`,
     1600
   );
+  const res = geminiText ? { text: geminiText, source: 'gemini' as const } : null;
 
   if (res) {
     try {
