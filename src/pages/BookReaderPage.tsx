@@ -70,7 +70,6 @@ import {
   GitBranch,
   EyeOff,
   Eye,
-  Radio,
   Calculator,
 } from 'lucide-react';
 
@@ -1175,29 +1174,26 @@ export const BookReaderPage: React.FC = () => {
               </button>
             </div>
 
-            {/* Listen (TTS) */}
+            {/* Listen / Commute Audio Mode (Chapter-by-Chapter TTS + Earbud Controls) */}
             <button
               type="button"
-              onClick={toggleTts}
-              title={ttsSpeaking ? 'Stop Reading Aloud' : 'Listen to Article (TTS)'}
+              onClick={() => {
+                if (podcastOpen && podcastPlaying) {
+                  window.speechSynthesis?.cancel();
+                  setPodcastPlaying(false);
+                } else {
+                  speakPodcastSection(podcastIdx);
+                }
+              }}
+              title="Listen / Commute Audio Mode (Chapter Podcast + Earbud Controls)"
               className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                ttsSpeaking
+                podcastOpen
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
                   : 'border-current/15 opacity-75 hover:opacity-100'
               }`}
             >
               <Volume2 className="w-3.5 h-3.5" />
             </button>
-            {ttsSpeaking && (
-              <button
-                type="button"
-                onClick={() => setTtsRate((r) => (r >= 2 ? 1 : Number((r + 0.25).toFixed(2))))}
-                className="px-1.5 py-1 rounded-lg border border-current/15 text-[10px] font-bold"
-                title="TTS Speed"
-              >
-                {ttsRate}x
-              </button>
-            )}
 
             {/* Board / Pen Highlighter Mode */}
             <button
@@ -1286,27 +1282,6 @@ export const BookReaderPage: React.FC = () => {
               }`}
             >
               {clozeMode ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            </button>
-
-            {/* Commute Audio Mode (Chapter Podcast) */}
-            <button
-              type="button"
-              onClick={() => {
-                if (podcastOpen && podcastPlaying) {
-                  window.speechSynthesis?.cancel();
-                  setPodcastPlaying(false);
-                } else {
-                  speakPodcastSection(podcastIdx);
-                }
-              }}
-              title="Commute Audio Mode (Chapter-by-Chapter Podcast + Earbud Controls)"
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                podcastOpen
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <Radio className="w-3.5 h-3.5" />
             </button>
 
             {/* In-Book Quick Quiz */}
