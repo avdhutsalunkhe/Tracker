@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from './supabase';
 import { saveMediaBlob, getMediaBlob } from './localCache';
+import { analyzeAndTitleMarkdownNote } from './summarizer';
 
 export type StudyDocCategory =
   | 'Notes'
@@ -82,14 +83,14 @@ export async function uploadStudyDocument(params: {
 }): Promise<StudyDocument> {
   const { userId, file, paper, subjectId, topicId, category } = params;
   const effectiveUserId = userId || 'local_guest_user';
-  const cleanTitle = file.name.replace(/\.(md|markdown|txt|pdf|ppt|pptx)$/i, '').trim() || file.name;
+  let cleanTitle = file.name.replace(/\.(md|markdown|txt|pdf|ppt|pptx)$/i, '').trim() || file.name;
   const ext = file.name.split('.').pop()?.toLowerCase() || 'file';
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
   const folder = category.toLowerCase().replace(/\s+/g, '-');
   const storagePath = `${effectiveUserId}/${folder}/${Date.now()}-${safeName}`;
   const docId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `doc-${Date.now()}`;
 
-  // Read and save text in local media blob
+  // Read and save text in local media blob + AI proper title for .md/.txt notes
   if (['md', 'markdown', 'txt'].includes(ext)) {
     try {
       const fileText = await file.text();
@@ -97,6 +98,10 @@ export async function uploadStudyDocument(params: {
       try {
         localStorage.setItem(`doc_content_${docId}`, fileText);
       } catch {}
+      const analyzed = await analyzeAndTitleMarkdownNote(fileText, cleanTitle);
+      if (analyzed.properTitle) {
+        cleanTitle = analyzed.properTitle;
+      }
     } catch {}
   }
 

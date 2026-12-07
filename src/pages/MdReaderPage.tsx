@@ -10,7 +10,7 @@ import { AuthModal } from '../components/auth/AuthModal';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { markdownToHtml, htmlToMarkdown } from '../utils/mdHtmlConverter';
 import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
-import { extractPyqQuestionsFromPaper } from '../lib/summarizer';
+import { extractPyqQuestionsFromPaper, analyzeAndTitleMarkdownNote, MdNoteAnalysis } from '../lib/summarizer';
 import {
   PyqBankItem,
   loadPyqBank,
@@ -144,6 +144,7 @@ export const MdReaderPage: React.FC = () => {
   const [convertingPdf, setConvertingPdf] = useState<string | null>(null);
   const [pyqBank, setPyqBank] = useState<PyqBankItem[]>(() => loadPyqBank());
   const [analyzingPyq, setAnalyzingPyq] = useState<string | null>(null);
+  const [noteAnalysis, setNoteAnalysis] = useState<MdNoteAnalysis | null>(null);
   const [globalLibQuery, setGlobalLibQuery] = useState('');
 
   useEffect(() => {
@@ -487,16 +488,30 @@ export const MdReaderPage: React.FC = () => {
       return;
     }
     const text = await file.text();
-    const cleanName = file.name.replace(/\.(md|markdown|txt)$/i, '');
-    setTitle(cleanName || 'Untitled Document');
+    const rawName = file.name.replace(/\.(md|markdown|txt)$/i, '');
+    const quickPretty = rawName
+      .replace(/[_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase())
+      .trim();
+    setTitle(quickPretty || 'Untitled Document');
     lastHtmlSyncRef.current = '';
     setMarkdown(text);
     setMode('read');
     showToast({
       type: 'success',
       title: 'File Opened',
-      message: `${file.name} loaded in Read mode.`,
+      message: 'AI is generating a proper title & analyzing your notes...',
     });
+    analyzeAndTitleMarkdownNote(text, rawName).then((analysis) => {
+      setTitle(analysis.properTitle);
+      setNoteAnalysis(analysis);
+      showToast({
+        type: 'success',
+        title: `Analyzed: ${analysis.properTitle}`,
+        message: analysis.analysisSummary,
+      });
+    }).catch(() => {});
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1343,6 +1358,38 @@ export const MdReaderPage: React.FC = () => {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* AI Note Analysis Banner (shown after uploading/opening .md notes) */}
+      {noteAnalysis && (
+        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                AI Note Analysis · {noteAnalysis.detectedSubject}
+              </span>
+              {noteAnalysis.keyTopics.slice(0, 4).map((kt, i) => (
+                <span
+                  key={i}
+                  className="px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800 text-[10px] font-semibold"
+                >
+                  {kt}
+                </span>
+              ))}
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300">
+              {noteAnalysis.analysisSummary}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNoteAnalysis(null)}
+            className="self-end sm:self-center p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+            title="Dismiss analysis"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

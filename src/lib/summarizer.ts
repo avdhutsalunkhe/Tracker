@@ -692,3 +692,70 @@ export async function generateAiGateCbtQuestions(params: {
 
   return { questions: fallback, source: 'local' };
 }
+
+export interface MdNoteAnalysis {
+  properTitle: string;
+  detectedSubject: string;
+  keyTopics: string[];
+  analysisSummary: string;
+  source: SummarySource;
+}
+
+/**
+ * Cleans a raw filename (e.g. "python_functions_functional_programming_lectures_01_04")
+ * or markdown H1 into a proper human-readable title, and uses free AI to analyze the .md notes.
+ */
+export async function analyzeAndTitleMarkdownNote(
+  markdown: string,
+  rawFileName: string
+): Promise<MdNoteAnalysis> {
+  const baseRaw = rawFileName.replace(/\.(md|markdown|txt|pdf)$/i, '').trim();
+  const h1Match = markdown.match(/^\s*#\s+(.+)$/m);
+  const h1Clean = h1Match ? h1Match[1].replace(/[*`]/g, '').trim() : '';
+
+  const fallbackTitle = (h1Clean && h1Clean.length <= 90 ? h1Clean : baseRaw)
+    .replace(/[_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim() || 'Study Notes';
+
+  const clipped = markdown.trim().slice(0, 6500);
+  const res = await callFreeAi(
+    'You are a GATE CS/DA study librarian. Return ONLY valid JSON (no markdown fences) matching: {"properTitle":"Clean Academic Title (max 65 chars)","detectedSubject":"Subject Name","keyTopics":["Topic 1","Topic 2","Topic 3"],"analysisSummary":"1-2 sentence audit of what these notes cover and whether key formulas/examples are present."}',
+    `Filename: "${baseRaw}"\n\nNotes content:\n${clipped}`,
+    450
+  );
+
+  if (res) {
+    try {
+      const rawJson = res.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      const match = rawJson.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(match ? match[0] : rawJson);
+      if (parsed && typeof parsed.properTitle === 'string' && parsed.properTitle.trim()) {
+        return {
+          properTitle: parsed.properTitle.trim(),
+          detectedSubject: String(parsed.detectedSubject || 'GATE Notes').trim(),
+          keyTopics: Array.isArray(parsed.keyTopics) ? parsed.keyTopics.slice(0, 5).map(String) : [],
+          analysisSummary: String(parsed.analysisSummary || 'Notes analyzed and structured cleanly.'),
+          source: res.source,
+        };
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  const headings = markdown
+    .split(/\r?\n/)
+    .map((l) => l.trim().match(/^#{1,3}\s+(.+)/)?.[1]?.replace(/[*`]/g, '').trim())
+    .filter((x): x is string => Boolean(x))
+    .slice(0, 5);
+
+  return {
+    properTitle: fallbackTitle,
+    detectedSubject: 'Study Notes',
+    keyTopics: headings,
+    analysisSummary: `Structured notes (${markdown.split(/\s+/).length} words, ${headings.length} sections).`,
+    source: 'local',
+  };
+}
