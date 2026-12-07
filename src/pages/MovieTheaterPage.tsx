@@ -28,6 +28,8 @@ import {
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { useToast } from '../context/ToastContext';
 import { useTimer } from '../context/TimerContext';
+import { useAuth } from '../context/AuthContext';
+import { pullCloudState, pushCloudState } from '../lib/cloudSync';
 import { loadExternalStorageConfig, uploadToCloudinary } from '../lib/externalStorage';
 
 type SoundPreset = 'standard' | 'dolby' | 'dialogue' | 'imax' | 'night';
@@ -119,6 +121,7 @@ export const MovieTheaterPage: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { user } = useAuth();
   const { isRunning: timerRunning, phase: timerPhase, pauseTimer } = useTimer();
   const [shieldBypassed, setShieldBypassed] = useState(false);
   const [urlInput, setUrlInput] = useState('');
@@ -201,6 +204,33 @@ export const MovieTheaterPage: React.FC = () => {
   const silenceSinceRef = useRef<number>(0);
 
   const parsed = useMemo(() => parseEmbedUrl(activeUrl), [activeUrl]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    pullCloudState<MovieHistoryItem[]>(user.id, 'movie_history').then((remote) => {
+      if (Array.isArray(remote) && remote.length > 0) {
+        setHistory(remote);
+        try {
+          localStorage.setItem(MOVIE_HISTORY_KEY, JSON.stringify(remote));
+        } catch {
+          // ignore
+        }
+      }
+    });
+    pullCloudState<Array<{ id: string; timeSec: number; text: string; frameUrl?: string }>>(
+      user.id,
+      'movie_lecture_notes'
+    ).then((remoteNotes) => {
+      if (Array.isArray(remoteNotes) && remoteNotes.length > 0) {
+        setLectureNotes(remoteNotes);
+        try {
+          localStorage.setItem('avdhut_movie_lecture_notes_v1', JSON.stringify(remoteNotes));
+        } catch {
+          // ignore
+        }
+      }
+    });
+  }, [user?.id]);
 
   // Restore ?url=...&t=... from QR Handoff
   useEffect(() => {
@@ -395,6 +425,7 @@ export const MovieTheaterPage: React.FC = () => {
       } catch {
         // ignore
       }
+      pushCloudState(user?.id, 'movie_history', next, 2500);
       return next;
     });
   };
@@ -511,6 +542,12 @@ export const MovieTheaterPage: React.FC = () => {
       } catch {
         // ignore
       }
+      // Strip heavy base64 dataURLs before syncing to cloud (keep URLs & text lightweight)
+      const cloudSafe = next.map((n) => ({
+        ...n,
+        frameUrl: n.frameUrl && n.frameUrl.startsWith('data:') ? undefined : n.frameUrl,
+      }));
+      pushCloudState(user?.id, 'movie_lecture_notes', cloudSafe);
       return next;
     });
     try {

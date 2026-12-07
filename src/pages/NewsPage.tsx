@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiUrl } from '../lib/apiBase';
+import { useAuth } from '../context/AuthContext';
+import { pullCloudState, pushCloudState } from '../lib/cloudSync';
 import {
   Newspaper,
   Search,
@@ -93,6 +95,7 @@ function loadSavedArticles(): NewsArticle[] {
 
 export const NewsPage: React.FC = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const cachedNews = (() => {
     try {
       const raw = sessionStorage.getItem('avdhut_news_nav_state_v1');
@@ -265,7 +268,22 @@ export const NewsPage: React.FC = () => {
     } catch {
       // ignore
     }
+    pushCloudState(user?.id, 'news_saved', next);
   };
+
+  useEffect(() => {
+    if (!user?.id) return;
+    pullCloudState<NewsArticle[]>(user.id, 'news_saved').then((remote) => {
+      if (Array.isArray(remote) && remote.length > 0) {
+        setSavedArticles(remote);
+        try {
+          localStorage.setItem(SAVED_NEWS_KEY, JSON.stringify(remote));
+        } catch {
+          // ignore
+        }
+      }
+    });
+  }, [user?.id]);
 
   const handleOpenInBookReader = async (art: NewsArticle) => {
     if (art.hfMarkdown) {

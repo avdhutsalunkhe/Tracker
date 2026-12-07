@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, X, CheckSquare, AlertTriangle, FileText } from 'lucide-react';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { pushCloudState } from '../../lib/cloudSync';
 import { format } from 'date-fns';
 
 type CaptureType = 'task' | 'mistake' | 'note';
@@ -10,6 +12,7 @@ const QUICK_NOTES_KEY = 'avdhut_quick_notes_v1';
 
 export const QuickCaptureModal: React.FC = () => {
   const { addTask, addMistake } = useData();
+  const { user } = useAuth();
   const { showToast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
   const [captureType, setCaptureType] = useState<CaptureType>('task');
@@ -52,7 +55,9 @@ export const QuickCaptureModal: React.FC = () => {
           body: details.trim(),
           createdAt: new Date().toISOString(),
         });
-        localStorage.setItem(QUICK_NOTES_KEY, JSON.stringify(list.slice(0, 50)));
+        const nextNotes = list.slice(0, 50);
+        localStorage.setItem(QUICK_NOTES_KEY, JSON.stringify(nextNotes));
+        pushCloudState(user?.id, 'quick_notes', nextNotes);
         showToast({ type: 'success', title: 'Note Saved', message: 'Saved Quick Note' });
       }
       setTitle('');

@@ -364,6 +364,27 @@ export const BookReaderPage: React.FC = () => {
         }
       }
     });
+    pullCloudState<ReaderBookmark[]>(user.id, 'reader_bookmarks').then((remoteBm) => {
+      if (Array.isArray(remoteBm) && remoteBm.length > 0) {
+        setBookmarks(remoteBm);
+        try {
+          localStorage.setItem('avdhut_reader_bookmarks_v1', JSON.stringify(remoteBm));
+        } catch {
+          // ignore
+        }
+      }
+    });
+    pullCloudState<Record<string, number>>(user.id, 'reader_progress').then((remoteProg) => {
+      if (remoteProg && typeof remoteProg === 'object') {
+        try {
+          const raw = localStorage.getItem('avdhut_reader_progress_v1');
+          const merged = { ...(raw ? JSON.parse(raw) : {}), ...remoteProg };
+          localStorage.setItem('avdhut_reader_progress_v1', JSON.stringify(merged));
+        } catch {
+          // ignore
+        }
+      }
+    });
   }, [user?.id]);
 
   // Visually apply <mark> highlights inside rendered article text nodes
@@ -475,6 +496,7 @@ export const BookReaderPage: React.FC = () => {
     } catch {
       // ignore
     }
+    pushCloudState(user?.id, 'reader_bookmarks', next);
     showToast({ type: 'success', title: 'Bookmark Added', message: `Bookmarked at ${scrollPct}%` });
   };
 
@@ -493,6 +515,7 @@ export const BookReaderPage: React.FC = () => {
           const map = raw ? JSON.parse(raw) : {};
           map[docProgressKey] = pct;
           localStorage.setItem('avdhut_reader_progress_v1', JSON.stringify(map));
+          pushCloudState(user?.id, 'reader_progress', map, 2500);
         } catch {
           // ignore
         }
