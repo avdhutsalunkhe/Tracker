@@ -182,27 +182,29 @@ async function callFreeAi(
       ''
     ).trim();
     if (geminiKey) {
-      const resp = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
-              },
-            ],
-            generationConfig: { temperature: 0.3, maxOutputTokens: maxTokens },
-          }),
-        },
-        20000
-      );
-      if (resp.ok) {
-        const json = await resp.json();
-        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (text) return { text, source: 'gemini' };
+      for (const gemModel of ['gemma-4-31b-it', 'gemini-flash-latest']) {
+        const resp = await fetchWithTimeout(
+          `https://generativelanguage.googleapis.com/v1beta/models/${gemModel}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: 'user',
+                  parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
+                },
+              ],
+              generationConfig: { temperature: 0.3, maxOutputTokens: maxTokens },
+            }),
+          },
+          20000
+        );
+        if (resp.ok) {
+          const json = await resp.json();
+          const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (text) return { text, source: 'gemini' };
+        }
       }
     }
   } catch {
