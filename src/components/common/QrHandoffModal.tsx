@@ -29,7 +29,7 @@ export const QrHandoffModal: React.FC<QrHandoffModalProps> = ({
     try {
       const u = new URL(handoffUrl);
       const cleanPath = u.pathname.replace(/^\/+/, '');
-      return `avdhuttracker://${cleanPath}${u.search}`;
+      return `avdhuttracker://${cleanPath}${u.search}${u.hash}`;
     } catch {
       return handoffUrl;
     }

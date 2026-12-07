@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { AuthModal } from '../components/auth/AuthModal';
+import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { markdownToHtml, htmlToMarkdown } from '../utils/mdHtmlConverter';
 import {
   StudyDocument,
@@ -54,7 +55,35 @@ import {
   ZoomOut,
   X,
   ArrowLeft,
+  Share2,
+  QrCode,
 } from 'lucide-react';
+
+function encodeMdShare(md: string): string {
+  try {
+    const bytes = new TextEncoder().encode(md);
+    let bin = '';
+    bytes.forEach((b) => {
+      bin += String.fromCharCode(b);
+    });
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function decodeMdShare(b64: string): string {
+  try {
+    const norm = b64.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = norm + '='.repeat((4 - (norm.length % 4)) % 4);
+    const bin = atob(pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return '';
+  }
+}
 
 type AccessMode = 'read' | 'edit' | 'source' | 'split';
 
@@ -84,6 +113,7 @@ export const MdReaderPage: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const visualEditorRef = useRef<HTMLDivElement>(null);
@@ -96,6 +126,58 @@ export const MdReaderPage: React.FC = () => {
   const [showToc, setShowToc] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+
+  // Load shared markdown from URL (#share=... or ?doc=...)
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const qTitle = params.get('title');
+    const qDoc = params.get('doc');
+    const hash = window.location.hash || '';
+    if (hash.startsWith('#share=')) {
+      const decoded = decodeMdShare(hash.slice(7));
+      if (decoded) {
+        if (qTitle) setTitle(qTitle);
+        setMarkdown(decoded);
+        setMode('read');
+        return;
+      }
+    }
+    if (qDoc) {
+      if (qTitle) setTitle(qTitle);
+      fetchStudyDocumentText(qDoc)
+        .then((txt) => {
+          setMarkdown(txt);
+          setMode('read');
+        })
+        .catch(() => {});
+    }
+  }, [location.search]);
+
+  const shareUrl = useMemo(() => {
+    const origin = 'https://tracker-gamma-umber.vercel.app';
+    const encoded = encodeMdShare(markdown);
+    if (encoded && encoded.length <= 28000) {
+      return `${origin}/md-reader?title=${encodeURIComponent(title || 'Shared Note')}#share=${encoded}`;
+    }
+    return `${origin}/md-reader?title=${encodeURIComponent(title || 'Shared Note')}`;
+  }, [markdown, title]);
+
+  const handleNativeShare = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: title || 'Shared Markdown Note',
+          text: `Open "${title || 'Markdown Note'}" in Tracker`,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // user cancelled or unsupported -> fall back to QR/Copy modal
+      }
+    }
+    setShowShareModal(true);
+  };
 
   // Auth & Save state
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -513,6 +595,25 @@ export const MdReaderPage: React.FC = () => {
             >
               <Download className="w-3.5 h-3.5" />
               Export .md
+            </button>
+
+            <button
+              type="button"
+              onClick={handleNativeShare}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition-colors"
+              title="Share link via WhatsApp / Telegram / Copy"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              Share
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowShareModal(true)}
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+              title="Share via QR Code"
+            >
+              <QrCode className="w-3.5 h-3.5" />
             </button>
 
             <button
@@ -1037,6 +1138,15 @@ export const MdReaderPage: React.FC = () => {
 
       {/* Login Modal for Save Action */}
       <AuthModal isOpen={isAuthOpen} onClose={() => setIsAuthOpen(false)} />
+
+      {/* Share Link & QR Code Modal */}
+      <QrHandoffModal
+        isOpen={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        title={title || 'Markdown Document'}
+        subtitle="Anyone with this link can read it directly (no login needed)"
+        handoffUrl={shareUrl}
+      />
     </div>
   );
 };
