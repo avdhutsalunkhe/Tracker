@@ -32,7 +32,7 @@ import {
   saveExternalStorageConfig,
 } from '../lib/externalStorage';
 import { pushCloudState, pullCloudState } from '../lib/cloudSync';
-import { getFirebaseRtdbUrl, setFirebaseRtdbUrl } from '../lib/firebaseSync';
+import { getFirebaseRtdbUrl } from '../lib/firebaseSync';
 import {
   Settings,
   Calendar,
@@ -132,7 +132,7 @@ export const SettingsPage: React.FC = () => {
   const [extStorageCfg, setExtStorageCfg] = useState<ExternalStorageConfig>(
     loadExternalStorageConfig
   );
-  const [firebaseRtdbUrl, setFirebaseRtdbUrlState] = useState<string>(getFirebaseRtdbUrl);
+  const firebaseConfigured = Boolean(getFirebaseRtdbUrl());
 
   useEffect(() => {
     if (!user?.id) return;
@@ -1147,39 +1147,25 @@ export const SettingsPage: React.FC = () => {
           )}
         </div>
 
-        {/* Firebase Realtime DB Load Balancer (Zero Analytics, Pure Live Data) */}
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
-          <div className="font-bold text-slate-800 dark:text-slate-200">
-            Firebase Realtime DB Load Balancer (Optional — Zero Credit Card)
+        {/* Firebase Realtime DB Load Balancer Status (Configured via .env only) */}
+        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs flex items-center justify-between gap-2">
+          <div>
+            <div className="font-bold text-slate-800 dark:text-slate-200">
+              Firebase Realtime DB Load Balancer
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Configured privately via <code>VITE_FIREBASE_DATABASE_URL</code> in <code>.env</code> / Vercel Env.
+            </div>
           </div>
-          <p className="text-[11px] text-slate-500">
-            Offload live real-time state sync (music, DSA progress, tasks) to Firebase RTDB via SSE so updates appear without refreshing and Supabase load stays low.
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={firebaseRtdbUrl}
-              onChange={(e) => setFirebaseRtdbUrlState(e.target.value)}
-              placeholder="https://your-project-default-rtdb.firebaseio.com"
-              className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                setFirebaseRtdbUrl(firebaseRtdbUrl);
-                showToast({
-                  type: 'success',
-                  title: 'Firebase RTDB Saved',
-                  message: firebaseRtdbUrl.trim()
-                    ? 'Live load balancing enabled via Firebase RTDB!'
-                    : 'Cleared Firebase RTDB URL (using Supabase Realtime)',
-                });
-              }}
-              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0"
-            >
-              Save URL
-            </button>
-          </div>
+          <span
+            className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+              firebaseConfigured
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {firebaseConfigured ? 'Active (.env)' : 'Using Supabase Realtime'}
+          </span>
         </div>
 
         {user && (
@@ -1207,39 +1193,25 @@ export const SettingsPage: React.FC = () => {
           </div>
         )}
 
-        {/* Firebase Realtime DB Load Balancer (Zero Analytics, Pure Live Data) */}
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2 text-xs">
-          <div className="font-bold text-slate-800 dark:text-slate-200">
-            Firebase Realtime DB Load Balancer (Optional — Zero Credit Card)
+        {/* Firebase Realtime DB Load Balancer Status (Configured via .env only) */}
+        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs flex items-center justify-between gap-2">
+          <div>
+            <div className="font-bold text-slate-800 dark:text-slate-200">
+              Firebase Realtime DB Load Balancer
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Configured privately via <code>VITE_FIREBASE_DATABASE_URL</code> in <code>.env</code> / Vercel Env.
+            </div>
           </div>
-          <p className="text-[11px] text-slate-500">
-            Offload live real-time state sync (music, DSA progress, tasks) to Firebase RTDB via SSE so updates appear without refreshing and Supabase load stays low.
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={firebaseRtdbUrl}
-              onChange={(e) => setFirebaseRtdbUrlState(e.target.value)}
-              placeholder="https://your-project-default-rtdb.firebaseio.com"
-              className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                setFirebaseRtdbUrl(firebaseRtdbUrl);
-                showToast({
-                  type: 'success',
-                  title: 'Firebase RTDB Saved',
-                  message: firebaseRtdbUrl.trim()
-                    ? 'Live load balancing enabled via Firebase RTDB!'
-                    : 'Cleared Firebase RTDB URL (using Supabase Realtime)',
-                });
-              }}
-              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0"
-            >
-              Save URL
-            </button>
-          </div>
+          <span
+            className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+              firebaseConfigured
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {firebaseConfigured ? 'Active (.env)' : 'Using Supabase Realtime'}
+          </span>
         </div>
 
         {user && (
