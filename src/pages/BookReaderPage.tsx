@@ -41,6 +41,7 @@ import {
   Bookmark,
   AlignJustify,
   Trash2,
+  CheckCircle2,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -49,6 +50,7 @@ interface BookReaderState {
   markdown?: string;
   storagePath?: string;
   sourceUrl?: string;
+  topicId?: string;
 }
 
 type ReaderTheme = 'light' | 'sepia' | 'night';
@@ -92,9 +94,42 @@ export const BookReaderPage: React.FC = () => {
     return {};
   }, [location.state, location.search]);
   const { formattedTime, isRunning, startTimer, pauseTimer } = useTimer();
-  const { addFlashcard } = useData();
+  const { addFlashcard, topics, markTopicRevised } = useData();
   const { user } = useAuth();
   const { showToast } = useToast();
+  const [revisedDone, setRevisedDone] = useState(false);
+
+  const matchedTopic = useMemo(() => {
+    if (state.topicId) {
+      const byId = topics.find((t) => t.id === state.topicId);
+      if (byId) return byId;
+    }
+    const sub = (state.subtitle || '').trim().toLowerCase();
+    const ttl = (state.title || '').trim().toLowerCase();
+    return topics.find(
+      (t) =>
+        (sub && t.topic_name.toLowerCase() === sub) ||
+        (ttl && t.topic_name.toLowerCase() === ttl)
+    );
+  }, [state.topicId, state.subtitle, state.title, topics]);
+
+  const handleMarkRevised = async () => {
+    if (!matchedTopic) {
+      showToast({
+        type: 'info',
+        title: 'No Linked Topic',
+        message: 'Open a GATE topic note from Study Hub to mark it revised.',
+      });
+      return;
+    }
+    await markTopicRevised(matchedTopic.id, `Revised in Reader (${scrollPct}%)`);
+    setRevisedDone(true);
+    showToast({
+      type: 'success',
+      title: 'Topic Revised',
+      message: `${matchedTopic.topic_name} marked revised!`,
+    });
+  };
   const [ttsSpeaking, setTtsSpeaking] = useState(false);
   const [ttsRate, setTtsRate] = useState<number>(1.25);
   const [selectedText, setSelectedText] = useState<string>('');
@@ -595,33 +630,52 @@ export const BookReaderPage: React.FC = () => {
       {/* Distraction-Free Toolbar (Hidden in Focus Mode) */}
       {!focusMode && (
         <header
-          className={`shrink-0 border-b px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2 backdrop-blur-md transition-all ${barClasses[theme]}`}
+          className={`shrink-0 border-b px-3 sm:px-6 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 backdrop-blur-md transition-all ${barClasses[theme]}`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => navigate(-1)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold shrink-0 transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Back</span>
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-xs sm:text-sm font-bold truncate">
-                {state.title || 'Book Reader'}
-              </h1>
-              <div className="flex items-center gap-2 text-[10px] opacity-65 truncate">
-                {state.subtitle && <span className="truncate">{state.subtitle}</span>}
-                {readingMinutes > 0 && (
-                  <span className="inline-flex items-center gap-1 shrink-0 tabular-nums">
-                    • <Clock className="w-2.5 h-2.5" /> {readingMinutes} min read • {scrollPct}%
-                  </span>
-                )}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold shrink-0 transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Back</span>
+              </button>
+              <div className="min-w-0">
+                <h1 className="text-xs sm:text-sm font-bold truncate">
+                  {state.title || 'Book Reader'}
+                </h1>
+                <div className="flex items-center gap-2 text-[10px] opacity-65 truncate">
+                  {state.subtitle && <span className="truncate">{state.subtitle}</span>}
+                  {readingMinutes > 0 && (
+                    <span className="inline-flex items-center gap-1 shrink-0 tabular-nums">
+                      • <Clock className="w-2.5 h-2.5" /> {readingMinutes} min read • {scrollPct}%
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
+
+            {/* 1-Click Mark Topic Revised */}
+            {matchedTopic && (
+              <button
+                type="button"
+                onClick={handleMarkRevised}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold shrink-0 transition-colors ${
+                  revisedDone
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/25'
+                }`}
+                title={`Mark "${matchedTopic.topic_name}" Revised`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{revisedDone ? 'Revised' : 'Revise'}</span>
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 sm:shrink-0">
             {/* Live Study Timer Pill */}
             <button
               type="button"
