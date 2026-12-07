@@ -48,6 +48,7 @@ import { MusicPage } from './pages/MusicPage';
 import { NewsPage } from './pages/NewsPage';
 import { AiHubPage } from './pages/AiHubPage';
 import { MovieTheaterPage } from './pages/MovieTheaterPage';
+import { MdReaderPage } from './pages/MdReaderPage';
 
 const AppContent: React.FC = () => {
   const { user, loading: authLoading, isPasswordRecovery, updatePassword } = useAuth();
@@ -130,6 +131,14 @@ const AppContent: React.FC = () => {
   }
 
   if (!user) {
+    if (location.pathname === '/md-reader' || location.pathname === '/md') {
+      return (
+        <>
+          <MdReaderPage />
+          <ToastContainer />
+        </>
+      );
+    }
     return (
       <>
         <LoginPage />
@@ -238,6 +247,8 @@ const AppContent: React.FC = () => {
             <Route path="/news" element={<NewsPage />} />
             <Route path="/ai" element={<AiHubPage />} />
             <Route path="/movie" element={<MovieTheaterPage />} />
+            <Route path="/md-reader" element={<MdReaderPage />} />
+            <Route path="/md" element={<MdReaderPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

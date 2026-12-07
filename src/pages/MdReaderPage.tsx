@@ -1,0 +1,1042 @@
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import { useToast } from '../context/ToastContext';
+import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
+import { AuthModal } from '../components/auth/AuthModal';
+import { markdownToHtml, htmlToMarkdown } from '../utils/mdHtmlConverter';
+import {
+  StudyDocument,
+  StudyDocCategory,
+  fetchStudyDocuments,
+  getCachedStudyDocuments,
+  fetchStudyDocumentText,
+  uploadStudyDocument,
+  deleteStudyDocument,
+  formatFileSize,
+} from '../lib/studyDocuments';
+import {
+  BookOpen,
+  Edit3,
+  Code2,
+  Columns,
+  Upload,
+  Save,
+  Download,
+  Copy,
+  Check,
+  FileText,
+  FolderOpen,
+  Lock,
+  LogIn,
+  Plus,
+  Sun,
+  Moon,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  List,
+  ListOrdered,
+  Quote,
+  Heading1,
+  Heading2,
+  Heading3,
+  Undo2,
+  Redo2,
+  Link as LinkIcon,
+  Minus,
+  Trash2,
+  Loader2,
+  ListTree,
+  ZoomIn,
+  ZoomOut,
+  X,
+  ArrowLeft,
+} from 'lucide-react';
+
+type AccessMode = 'read' | 'edit' | 'source' | 'split';
+
+const DEFAULT_WELCOME_MD = `# Welcome to Markdown Reader & Visual Editor
+
+Open any \`.md\` file from your computer or start writing right here — **no login required** for reading or editing!
+
+## Features Available Without Login
+- **Read Mode**: Clean formatted view with math, tables, and runnable code blocks.
+- **Text Edit Mode**: Edit directly in formatted text (headings, bold, lists, quotes) — no need to type raw Markdown syntax.
+- **Raw .md Mode & Split View**: Switch anytime if you want to inspect or paste raw Markdown.
+- **Open & Export**: Drag & drop any \`.md\` file to read/edit, or download your changes as \`.md\`.
+
+## Cloud Save (Login Required)
+Click **Save to Account** whenever you want to store your document permanently in your Study Hub. If you're not signed in yet, you'll be prompted to log in without losing your current work.
+`;
+
+const CATEGORIES: StudyDocCategory[] = [
+  'Notes',
+  'DPP',
+  'Practice Questions',
+  'Test Questions',
+];
+
+export const MdReaderPage: React.FC = () => {
+  const { user } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const visualEditorRef = useRef<HTMLDivElement>(null);
+  const lastHtmlSyncRef = useRef<string>('');
+
+  const [title, setTitle] = useState('Untitled Document');
+  const [markdown, setMarkdown] = useState<string>(DEFAULT_WELCOME_MD);
+  const [mode, setMode] = useState<AccessMode>('read');
+  const [fontScale, setFontScale] = useState<'sm' | 'base' | 'lg'>('base');
+  const [showToc, setShowToc] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // Auth & Save state
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [showSavePanel, setShowSavePanel] = useState(false);
+  const [saveCategory, setSaveCategory] = useState<StudyDocCategory>('Notes');
+  const [savePaper, setSavePaper] = useState<'CS' | 'DA'>('CS');
+  const [saving, setSaving] = useState(false);
+  const [pendingSaveAfterLogin, setPendingSaveAfterLogin] = useState(false);
+
+  // Saved docs drawer
+  const [showSavedDrawer, setShowSavedDrawer] = useState(false);
+  const [savedDocs, setSavedDocs] = useState<StudyDocument[]>([]);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+  const [loadingDocId, setLoadingDocId] = useState<string | null>(null);
+
+  // Load saved .md documents when logged in
+  const loadSavedDocs = useCallback(async () => {
+    if (!user) {
+      setSavedDocs([]);
+      return;
+    }
+    setLoadingDocs(true);
+    try {
+      const cached = getCachedStudyDocuments(user.id).filter((d) =>
+        ['md', 'markdown', 'txt'].includes(d.file_type.toLowerCase())
+      );
+      setSavedDocs(cached);
+      const fresh = await fetchStudyDocuments(user.id);
+      setSavedDocs(
+        fresh.filter((d) =>
+          ['md', 'markdown', 'txt'].includes(d.file_type.toLowerCase())
+        )
+      );
+    } finally {
+      setLoadingDocs(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (user) {
+      loadSavedDocs();
+      if (pendingSaveAfterLogin) {
+        setPendingSaveAfterLogin(false);
+        setShowSavePanel(true);
+      }
+    } else {
+      setSavedDocs([]);
+    }
+  }, [user, loadSavedDocs, pendingSaveAfterLogin]);
+
+  // Sync Markdown -> Visual Editor HTML whenever entering visual edit or split mode
+  useEffect(() => {
+    if ((mode === 'edit' || mode === 'split') && visualEditorRef.current) {
+      const html = markdownToHtml(markdown);
+      if (lastHtmlSyncRef.current !== html) {
+        visualEditorRef.current.innerHTML = html;
+        lastHtmlSyncRef.current = html;
+      }
+    }
+  }, [mode, markdown]);
+
+  const handleVisualInput = () => {
+    if (!visualEditorRef.current) return;
+    const currentHtml = visualEditorRef.current.innerHTML;
+    lastHtmlSyncRef.current = currentHtml;
+    const nextMd = htmlToMarkdown(currentHtml);
+    setMarkdown(nextMd);
+  };
+
+  const execFormat = (command: string, value?: string) => {
+    if (!visualEditorRef.current) return;
+    visualEditorRef.current.focus();
+    document.execCommand(command, false, value);
+    handleVisualInput();
+  };
+
+  const handleInsertLink = () => {
+    const url = window.prompt('Enter URL (https://...):', 'https://');
+    if (url && url.trim()) {
+      execFormat('createLink', url.trim());
+    }
+  };
+
+  const handleInsertInlineCode = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const selectedText = sel.toString();
+    if (!selectedText) {
+      execFormat('insertHTML', '<code>code</code>');
+    } else {
+      const escaped = selectedText
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      execFormat('insertHTML', `<code>${escaped}</code>`);
+    }
+  };
+
+  // Extract headings for Table of Contents
+  const headings = useMemo(() => {
+    const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+    const list: { level: number; text: string }[] = [];
+    let inFence = false;
+    for (const line of lines) {
+      if (line.trim().startsWith('```')) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      const m = line.trim().match(/^(#{1,3})\s+(.+)$/);
+      if (m) {
+        list.push({ level: m[1].length, text: m[2].replace(/[*_`]/g, '') });
+      }
+    }
+    return list;
+  }, [markdown]);
+
+  const stats = useMemo(() => {
+    const words = markdown.trim() ? markdown.trim().split(/\s+/).length : 0;
+    const mins = Math.max(1, Math.ceil(words / 200));
+    return { words, chars: markdown.length, mins };
+  }, [markdown]);
+
+  // Open local .md file
+  const openLocalFile = async (file: File) => {
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    if (!['md', 'markdown', 'txt'].includes(ext)) {
+      showToast({
+        type: 'error',
+        title: 'Unsupported File',
+        message: 'Please choose a .md, .markdown, or .txt file.',
+      });
+      return;
+    }
+    const text = await file.text();
+    const cleanName = file.name.replace(/\.(md|markdown|txt)$/i, '');
+    setTitle(cleanName || 'Untitled Document');
+    lastHtmlSyncRef.current = '';
+    setMarkdown(text);
+    setMode('read');
+    showToast({
+      type: 'success',
+      title: 'File Opened',
+      message: `${file.name} loaded in Read mode.`,
+    });
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) openLocalFile(file);
+    e.target.value = '';
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) openLocalFile(file);
+  };
+
+  const handleDownloadMd = () => {
+    const safeName = (title.trim() || 'document').replace(/[^a-zA-Z0-9._-\s]/g, '_') + '.md';
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = safeName;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopyContent = async () => {
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      showToast({ type: 'error', title: 'Copy failed', message: 'Clipboard permission denied.' });
+    }
+  };
+
+  // Save button click: requires login!
+  const handleSaveClick = () => {
+    if (!user) {
+      setPendingSaveAfterLogin(true);
+      setIsAuthOpen(true);
+      showToast({
+        type: 'info',
+        title: 'Login Required to Save',
+        message: 'Sign in to save your .md file to your account. Your edits are preserved.',
+      });
+      return;
+    }
+    setShowSavePanel((v) => !v);
+  };
+
+  const handleConfirmSaveToAccount = async () => {
+    if (!user) {
+      setPendingSaveAfterLogin(true);
+      setIsAuthOpen(true);
+      return;
+    }
+    if (!markdown.trim()) {
+      showToast({ type: 'error', title: 'Empty Document', message: 'Add some content before saving.' });
+      return;
+    }
+    setSaving(true);
+    try {
+      const safeFileName = `${(title.trim() || 'untitled').replace(/\.(md|markdown|txt)$/i, '')}.md`;
+      const file = new File([markdown], safeFileName, { type: 'text/markdown' });
+      await uploadStudyDocument({
+        userId: user.id,
+        file,
+        paper: savePaper,
+        category: saveCategory,
+      });
+      setShowSavePanel(false);
+      await loadSavedDocs();
+      showToast({
+        type: 'success',
+        title: 'Saved to Account',
+        message: `"${safeFileName}" saved under ${saveCategory} (${savePaper}).`,
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Save Failed',
+        message: (err as Error).message || 'Could not save document.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleOpenSavedDoc = async (doc: StudyDocument) => {
+    setLoadingDocId(doc.id);
+    try {
+      const text = await fetchStudyDocumentText(doc.storage_path, doc.id);
+      setTitle(doc.title);
+      lastHtmlSyncRef.current = '';
+      setMarkdown(text);
+      setShowSavedDrawer(false);
+      setMode('read');
+      showToast({
+        type: 'success',
+        title: 'Document Loaded',
+        message: `Opened "${doc.title}"`,
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Load Failed',
+        message: (err as Error).message || 'Could not load document.',
+      });
+    } finally {
+      setLoadingDocId(null);
+    }
+  };
+
+  const handleDeleteSavedDoc = async (doc: StudyDocument) => {
+    if (!user) return;
+    try {
+      await deleteStudyDocument(user.id, doc);
+      setSavedDocs((prev) => prev.filter((d) => d.id !== doc.id));
+      showToast({ type: 'info', title: 'Deleted', message: `Removed "${doc.title}"` });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'Delete Failed',
+        message: (err as Error).message || 'Could not delete document.',
+      });
+    }
+  };
+
+  const fontSizeClass =
+    fontScale === 'sm' ? 'text-xs' : fontScale === 'lg' ? 'text-base' : 'text-sm';
+
+  return (
+    <div
+      className={`min-h-screen flex flex-col bg-lightBg dark:bg-darkBg text-slate-900 dark:text-slate-100 transition-colors ${
+        !user ? 'px-3 sm:px-6 py-4 max-w-6xl mx-auto' : 'space-y-4 pb-12'
+      }`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={() => setIsDragging(false)}
+      onDrop={handleDrop}
+    >
+      {/* Public Guest Top Bar (shown only when NOT logged in) */}
+      {!user && (
+        <div className="flex items-center justify-between gap-3 mb-4 pb-3 border-b border-lightBorder dark:border-darkBorder flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-darkCard text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Login Screen
+            </button>
+            <div>
+              <h1 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                Markdown Reader &amp; Visual Editor
+              </h1>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Read &amp; edit freely without login · Login required only to save
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="p-2 rounded-xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+              title="Toggle Theme"
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-indigo-600" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsAuthOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-sm transition-colors"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              Sign In to Save
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Logged-in Header */}
+      {user && (
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <FileText className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+              Markdown Reader &amp; Visual Editor
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Read formatted .md files, edit directly as rich text or raw Markdown, and save to your account.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Drag & Drop Overlay */}
+      {isDragging && (
+        <div className="fixed inset-0 z-50 bg-indigo-600/20 backdrop-blur-xs border-4 border-dashed border-indigo-500 flex items-center justify-center pointer-events-none">
+          <div className="bg-white dark:bg-slate-900 px-8 py-6 rounded-2xl shadow-2xl text-center space-y-2">
+            <Upload className="w-10 h-10 text-indigo-500 mx-auto" />
+            <div className="text-base font-bold">Drop your .md file to open</div>
+            <div className="text-xs text-slate-500">Opens instantly in Read &amp; Edit modes</div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Toolbar Card */}
+      <div className="bg-white dark:bg-darkCard rounded-2xl border border-lightBorder dark:border-darkBorder p-3.5 sm:p-4 shadow-sm space-y-3">
+        {/* Top Row: Document Title + File Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+            <FileText className="w-4 h-4 text-indigo-500 shrink-0" />
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Document Title..."
+              className="flex-1 bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 text-sm font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Open .md
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".md,.markdown,.txt"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                setTitle('Untitled Document');
+                lastHtmlSyncRef.current = '';
+                setMarkdown('');
+                setMode('edit');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              New
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadMd}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold transition-colors"
+              title="Download as .md file"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export .md
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  setIsAuthOpen(true);
+                  showToast({
+                    type: 'info',
+                    title: 'Login Required',
+                    message: 'Sign in to view your saved .md files.',
+                  });
+                } else {
+                  setShowSavedDrawer((v) => !v);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold transition-colors"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-amber-500" />
+              Saved Files {user && savedDocs.length > 0 ? `(${savedDocs.length})` : ''}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSaveClick}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-sm transition-colors"
+            >
+              {user ? <Save className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+              {user ? 'Save to Account' : 'Save (Login Required)'}
+            </button>
+          </div>
+        </div>
+
+        {/* Save Options Panel (Logged-in only) */}
+        {showSavePanel && user && (
+          <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-150">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="text-xs font-bold text-indigo-800 dark:text-indigo-200">
+                Save &ldquo;{title.trim() || 'Untitled'}&rdquo; to Account:
+              </div>
+              <select
+                value={savePaper}
+                onChange={(e) => setSavePaper(e.target.value as 'CS' | 'DA')}
+                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+              >
+                <option value="CS">GATE CS</option>
+                <option value="DA">GATE DA</option>
+              </select>
+              <select
+                value={saveCategory}
+                onChange={(e) => setSaveCategory(e.target.value as StudyDocCategory)}
+                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleConfirmSaveToAccount}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold"
+              >
+                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                {saving ? 'Saving...' : 'Confirm Save'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSavePanel(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Access Modes Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl">
+            {(
+              [
+                { id: 'read', label: 'Read', icon: BookOpen },
+                { id: 'edit', label: 'Text Edit (Visual)', icon: Edit3 },
+                { id: 'source', label: 'Raw .md', icon: Code2 },
+                { id: 'split', label: 'Split View', icon: Columns },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setMode(id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  id === 'split' ? 'hidden md:inline-flex' : ''
+                } ${
+                  mode === id
+                    ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="hidden sm:inline font-medium">
+              {stats.words} words · ~{stats.mins} min read
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setShowToc((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors ${
+                showToc
+                  ? 'border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300'
+                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+              title="Toggle Outline"
+            >
+              <ListTree className="w-3.5 h-3.5" />
+              Outline ({headings.length})
+            </button>
+
+            <div className="flex items-center border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setFontScale((s) => (s === 'lg' ? 'base' : 'sm'))}
+                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                title="Smaller text"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setFontScale((s) => (s === 'sm' ? 'base' : 'lg'))}
+                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 border-l border-slate-200 dark:border-slate-700"
+                title="Larger text"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCopyContent}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Visual Text Editor Formatting Toolbar */}
+      {(mode === 'edit' || mode === 'split') && (
+        <div className="bg-white dark:bg-darkCard rounded-xl border border-lightBorder dark:border-darkBorder px-3 py-2 flex flex-wrap items-center gap-1 shadow-xs">
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('undo');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Undo"
+          >
+            <Undo2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('redo');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Redo"
+          >
+            <Redo2 className="w-4 h-4" />
+          </button>
+
+          <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('formatBlock', 'P');
+            }}
+            className="px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold"
+            title="Normal Text"
+          >
+            Text
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('formatBlock', 'H1');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Heading 1"
+          >
+            <Heading1 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('formatBlock', 'H2');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Heading 2"
+          >
+            <Heading2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('formatBlock', 'H3');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Heading 3"
+          >
+            <Heading3 className="w-4 h-4" />
+          </button>
+
+          <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('bold');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Bold"
+          >
+            <Bold className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('italic');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Italic"
+          >
+            <Italic className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('underline');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Underline"
+          >
+            <Underline className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('strikeThrough');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Strikethrough"
+          >
+            <Strikethrough className="w-4 h-4" />
+          </button>
+
+          <div className="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-1" />
+
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('insertUnorderedList');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Bullet List"
+          >
+            <List className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('insertOrderedList');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Numbered List"
+          >
+            <ListOrdered className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('formatBlock', 'BLOCKQUOTE');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Quote"
+          >
+            <Quote className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              handleInsertInlineCode();
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Inline Code"
+          >
+            <Code2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              handleInsertLink();
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Insert Link"
+          >
+            <LinkIcon className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              execFormat('insertHorizontalRule');
+            }}
+            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            title="Divider Line"
+          >
+            <Minus className="w-4 h-4" />
+          </button>
+
+          <span className="ml-auto text-[11px] text-slate-400 hidden sm:inline">
+            Visual Text Editor — edit formatted text directly
+          </span>
+        </div>
+      )}
+
+      {/* Workspace Grid */}
+      <div className="flex-1 flex gap-4 min-h-[60vh]">
+        {/* Optional Outline Sidebar */}
+        {showToc && (
+          <aside className="hidden lg:block w-60 shrink-0 bg-white dark:bg-darkCard rounded-2xl border border-lightBorder dark:border-darkBorder p-4 space-y-2 h-fit sticky top-20">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              Document Outline
+            </div>
+            {headings.length === 0 ? (
+              <p className="text-xs text-slate-400 italic">No headings found.</p>
+            ) : (
+              <ul className="space-y-1.5 text-xs">
+                {headings.map((h, i) => (
+                  <li
+                    key={i}
+                    style={{ paddingLeft: `${(h.level - 1) * 10}px` }}
+                    className="text-slate-700 dark:text-slate-300 truncate font-medium"
+                    title={h.text}
+                  >
+                    {h.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </aside>
+        )}
+
+        {/* Main Content Area */}
+        <div className={`flex-1 min-w-0 grid gap-4 ${mode === 'split' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+          {/* Visual Text Editor */}
+          {(mode === 'edit' || mode === 'split') && (
+            <div className="bg-white dark:bg-darkCard rounded-2xl border border-lightBorder dark:border-darkBorder p-5 sm:p-7 shadow-sm flex flex-col">
+              <div
+                ref={visualEditorRef}
+                contentEditable
+                suppressContentEditableWarning
+                onInput={handleVisualInput}
+                onBlur={handleVisualInput}
+                className={`flex-1 min-h-[55vh] outline-none prose dark:prose-invert max-w-none leading-relaxed ${fontSizeClass}
+                  [&_h1]:text-2xl [&_h1]:font-extrabold [&_h1]:mt-4 [&_h1]:mb-2
+                  [&_h2]:text-xl [&_h2]:font-bold [&_h2]:mt-4 [&_h2]:mb-2
+                  [&_h3]:text-base [&_h3]:font-bold [&_h3]:mt-3 [&_h3]:mb-1.5
+                  [&_p]:my-2
+                  [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-2
+                  [&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:my-2
+                  [&_blockquote]:border-l-4 [&_blockquote]:border-indigo-400 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-slate-600 dark:[&_blockquote]:text-slate-400 [&_blockquote]:my-3
+                  [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded [&_code]:bg-slate-100 dark:[&_code]:bg-slate-800 [&_code]:font-mono [&_code]:text-[0.9em]
+                  [&_pre]:p-3 [&_pre]:rounded-xl [&_pre]:bg-slate-950 [&_pre]:text-slate-100 [&_pre]:font-mono [&_pre]:text-xs [&_pre]:overflow-x-auto [&_pre]:my-3
+                  [&_a]:text-indigo-600 dark:[&_a]:text-indigo-400 [&_a]:underline
+                  [&_table]:w-full [&_table]:border-collapse [&_table]:my-3 [&_th]:border [&_th]:border-slate-300 dark:[&_th]:border-slate-700 [&_th]:px-3 [&_th]:py-1.5 [&_th]:bg-slate-50 dark:[&_th]:bg-slate-800 [&_td]:border [&_td]:border-slate-300 dark:[&_td]:border-slate-700 [&_td]:px-3 [&_td]:py-1.5`}
+              />
+            </div>
+          )}
+
+          {/* Raw Markdown Source Editor */}
+          {mode === 'source' && (
+            <div className="bg-white dark:bg-darkCard rounded-2xl border border-lightBorder dark:border-darkBorder p-4 shadow-sm flex flex-col">
+              <textarea
+                value={markdown}
+                onChange={(e) => {
+                  lastHtmlSyncRef.current = '';
+                  setMarkdown(e.target.value);
+                }}
+                placeholder="Write or paste raw Markdown here..."
+                className="w-full flex-1 min-h-[60vh] bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 rounded-xl p-4 font-mono text-xs sm:text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y leading-relaxed"
+              />
+            </div>
+          )}
+
+          {/* Rendered Read View */}
+          {(mode === 'read' || mode === 'split') && (
+            <div className="bg-white dark:bg-darkCard rounded-2xl border border-lightBorder dark:border-darkBorder p-5 sm:p-8 shadow-sm overflow-y-auto">
+              {markdown.trim() ? (
+                <div className={fontSizeClass}>
+                  <MarkdownRenderer text={markdown} />
+                </div>
+              ) : (
+                <div className="py-16 text-center text-sm text-slate-400">
+                  Document is empty. Switch to <strong>Text Edit (Visual)</strong> or{' '}
+                  <strong>Open .md</strong> to start reading or writing.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Saved Documents Modal/Drawer (Logged-in users) */}
+      {showSavedDrawer && user && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            onClick={() => setShowSavedDrawer(false)}
+          />
+          <div className="relative w-full max-w-md bg-white dark:bg-[#0F172A] border-l border-slate-200 dark:border-slate-800 h-full p-5 overflow-y-auto shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <FolderOpen className="w-4 h-4 text-amber-500" />
+                  Saved Markdown Files
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Click any file to open in Reader &amp; Visual Editor
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSavedDrawer(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {loadingDocs ? (
+              <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
+                <Loader2 className="w-4 h-4 animate-spin" /> Loading saved files...
+              </div>
+            ) : savedDocs.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+                <p>No saved .md files yet.</p>
+                <p>Click &ldquo;Save to Account&rdquo; to save your current document.</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {savedDocs.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 flex items-center justify-between gap-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleOpenSavedDoc(doc)}
+                      disabled={loadingDocId === doc.id}
+                      className="flex-1 text-left min-w-0"
+                    >
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {doc.title}
+                      </div>
+                      <div className="text-[10px] text-slate-500 flex items-center gap-2 mt-0.5">
+                        <span>{doc.category}</span>
+                        <span>·</span>
+                        <span>{doc.paper}</span>
+                        <span>·</span>
+                        <span>{formatFileSize(doc.file_size)}</span>
+                      </div>
+                    </button>
+                    {loadingDocId === doc.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-indigo-500 shrink-0" />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSavedDoc(doc)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 transition-colors shrink-0"
+                        title="Delete file"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Login Modal for Save Action */}
+      <AuthModal isOpen={isAuthOpen} onClose={() => setIsAuthOpen(false)} />
+    </div>
+  );
+};

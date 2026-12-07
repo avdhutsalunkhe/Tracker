@@ -21,6 +21,7 @@ import {
   Newspaper,
   Sparkles,
   Film,
+  FileEdit,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 
@@ -40,6 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
     { to: '/timer', label: 'Study Timer', icon: Timer },
     { to: '/cbt', label: 'CBT Simulator', icon: MonitorPlay },
     { to: '/notes', label: 'Study Hub', icon: FileText },
+    { to: '/md-reader', label: 'MD Reader & Editor', icon: FileEdit },
     { to: '/music', label: 'Focus Music', icon: Music },
     { to: '/news', label: 'AI & Tech News', icon: Newspaper },
     { to: '/ai', label: 'AI Hub & DSA', icon: Sparkles },

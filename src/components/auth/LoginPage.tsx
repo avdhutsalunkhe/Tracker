@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { supabase } from '../../lib/supabase';
 import { QRCodeSVG } from 'qrcode.react';
-import { Mail, Lock, LogIn, UserPlus, AlertCircle, Sun, Moon, CheckCircle2, QrCode } from 'lucide-react';
+import { Mail, Lock, LogIn, UserPlus, AlertCircle, Sun, Moon, CheckCircle2, QrCode, FileText } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
+  const navigate = useNavigate();
   const { signIn, signUp, resetPassword, isConfigured } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
@@ -291,6 +293,18 @@ export const LoginPage: React.FC = () => {
             </div>
           )}
         </form>
+
+        {/* Public .md Reader & Visual Editor (No Login Required) */}
+        <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => navigate('/md-reader')}
+            className="w-full py-2.5 px-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+          >
+            <FileText className="w-4 h-4" />
+            Open .md Reader &amp; Text Editor (No Login Required)
+          </button>
+        </div>
       </div>
     </div>
   );

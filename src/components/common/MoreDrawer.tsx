@@ -21,6 +21,7 @@ import {
   Timer,
   Code2,
   Bookmark,
+  FileEdit,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -56,6 +57,7 @@ export const MoreDrawer: React.FC<MoreDrawerProps> = ({ isOpen, onClose, onOpenA
         { to: '/cbt', label: 'CBT Exam', icon: MonitorPlay, tone: 'bg-rose-500/15 text-rose-600 dark:text-rose-300' },
         { to: '/timer', label: 'Focus Timer', icon: Timer, tone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
         { to: '/notes', label: 'Study Hub', icon: FileText, tone: 'bg-violet-500/15 text-violet-600 dark:text-violet-300' },
+        { to: '/md-reader', label: 'MD Reader', icon: FileEdit, tone: 'bg-teal-500/15 text-teal-600 dark:text-teal-300' },
         { to: '/revisions', label: 'Revisions', icon: RotateCcw, tone: 'bg-amber-500/15 text-amber-600 dark:text-amber-300' },
       ],
     },
