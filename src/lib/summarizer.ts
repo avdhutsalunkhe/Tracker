@@ -439,3 +439,62 @@ export async function generateMindMapFromNotes(
     source: 'local',
   };
 }
+
+/**
+ * Generates up to 5 GATE trap questions specifically targeting the user's Mistake Notebook.
+ */
+export async function generateMistakeTrapQuiz(
+  mistakes: Array<{ title: string; category: string; fix_note?: string | null }>
+): Promise<QuizResult> {
+  const sample = mistakes.slice(0, 8);
+  const promptText = sample
+    .map((m, i) => `${i + 1}. [${m.category}] ${m.title}${m.fix_note ? ` (Fix: ${m.fix_note})` : ''}`)
+    .join('\n');
+
+  const res = await callFreeAi(
+    'You are a GATE CS/DA coach. Return ONLY valid JSON (no markdown fences) matching: [{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"...","tag":"Mistake Trap","marks":2}]. Generate up to 5 tricky GATE MCQs directly testing these past mistakes so the student never repeats them.',
+    `Student's recent mistakes:\n${promptText}`,
+    1200
+  );
+
+  if (res) {
+    try {
+      const rawJson = res.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      const match = rawJson.match(/\[[\s\S]*\]/);
+      const parsed = JSON.parse(match ? match[0] : rawJson);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const valid: QuizQuestion[] = parsed
+          .filter((q) => q && typeof q.question === 'string' && Array.isArray(q.options) && typeof q.correctIndex === 'number')
+          .slice(0, 5)
+          .map((q) => ({
+            question: q.question,
+            options: q.options.slice(0, 4).map(String),
+            correctIndex: Math.min(Math.max(0, q.correctIndex), q.options.length - 1),
+            explanation: String(q.explanation || 'Review your Mistake Notebook fix note.'),
+            tag: 'Mistake Trap',
+            marks: 2,
+          }));
+        if (valid.length > 0) return { questions: valid, source: res.source };
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  return {
+    questions: sample.slice(0, 3).map((m) => ({
+      question: `Trap Check (${m.category}): Which rule prevents "${m.title}"?`,
+      options: [
+        m.fix_note || 'Apply exact boundary & definition checks before answering',
+        'Assume default/average case without checking constraints',
+        'Skip units and indexing verification',
+        'Ignore corner cases for speed',
+      ],
+      correctIndex: 0,
+      explanation: m.fix_note || `Review: ${m.title}`,
+      tag: 'Mistake Trap',
+      marks: 2,
+    })),
+    source: 'local',
+  };
+}

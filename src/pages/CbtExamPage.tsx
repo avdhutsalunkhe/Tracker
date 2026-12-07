@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { CbtQuestion, CbtSession, QuestionStatus } from './CbtSetupPage';
+import { GateCalculatorModal } from '../components/common/GateCalculatorModal';
 import {
   ChevronLeft, ChevronRight, Flag, RotateCcw, LogOut,
   Clock, AlertTriangle, CheckSquare, Hash, ZoomIn, ZoomOut,
-  Maximize, Minimize
+  Maximize, Minimize, Calculator
 } from 'lucide-react';
 
 // ─── Scoring constants (GATE 2024 rules) ───────────────────────────────────
@@ -141,6 +142,7 @@ export const CbtExamPage: React.FC = () => {
 
   const q = questions[currentIdx];
   const totalQ = questions.length;
+  const [showCalcModal, setShowCalcModal] = useState(false);
 
   const zoomIn = () => setZoom(z => Math.min(150, z + 10));
   const zoomOut = () => setZoom(z => Math.max(75, z - 10));
@@ -387,6 +389,17 @@ export const CbtExamPage: React.FC = () => {
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {/* GATE Virtual Calculator */}
+          <button
+            type="button"
+            onClick={() => setShowCalcModal(true)}
+            title="GATE Virtual Scientific Calculator"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-indigo-300 transition-colors"
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Calc</span>
+          </button>
 
           {/* Fullscreen Button */}
           <button
@@ -726,6 +739,8 @@ export const CbtExamPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <GateCalculatorModal isOpen={showCalcModal} onClose={() => setShowCalcModal(false)} />
     </div>
   );
 };

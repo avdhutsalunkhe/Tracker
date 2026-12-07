@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
+import { GateCalculatorModal } from '../components/common/GateCalculatorModal';
 import { ReaderBoardOverlay } from '../components/reader/ReaderBoardOverlay';
 import { useAuth } from '../context/AuthContext';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -20,6 +21,7 @@ import {
   QuizQuestion,
   generateMindMapFromNotes,
   MindMapResult,
+  generateMistakeTrapQuiz,
 } from '../lib/summarizer';
 import { saveLastReadingSession } from '../lib/bookLibrary';
 import { MistakeCategory } from '../types';
@@ -69,6 +71,7 @@ import {
   EyeOff,
   Eye,
   Radio,
+  Calculator,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -340,6 +343,7 @@ export const BookReaderPage: React.FC = () => {
   const [podcastPlaying, setPodcastPlaying] = useState(false);
   const [podcastIdx, setPodcastIdx] = useState(0);
   const [podcastRate, setPodcastRate] = useState(1.25);
+  const [showCalcModal, setShowCalcModal] = useState(false);
 
   const jumpToSearchMatch = (idx: number) => {
     if (!articleRef.current || !searchQuery.trim()) return;
@@ -1384,6 +1388,16 @@ export const BookReaderPage: React.FC = () => {
               <Download className="w-3.5 h-3.5" />
             </button>
 
+            {/* GATE Virtual Scientific Calculator */}
+            <button
+              type="button"
+              onClick={() => setShowCalcModal(true)}
+              title="GATE Virtual Scientific Calculator"
+              className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <Calculator className="w-3.5 h-3.5" />
+            </button>
+
             {/* QR Code PC -> Phone Handoff */}
             {(state.sourceUrl || state.storagePath) && (
               <button
@@ -2171,13 +2185,37 @@ export const BookReaderPage: React.FC = () => {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowMistakesModal(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {scopedMistakes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setShowMistakesModal(false);
+                      setShowQuizModal(true);
+                      setQuizLoading(true);
+                      setQuizAnswers({});
+                      try {
+                        const res = await generateMistakeTrapQuiz(scopedMistakes);
+                        setQuizQuestions(res.questions);
+                      } finally {
+                        setQuizLoading(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold"
+                    title="Turn your logged mistakes into a 5-question GATE trap drill"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    Quiz Mistakes
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowMistakesModal(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <form
@@ -2605,6 +2643,9 @@ export const BookReaderPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* GATE Virtual Scientific Calculator */}
+      <GateCalculatorModal isOpen={showCalcModal} onClose={() => setShowCalcModal(false)} />
     </div>
   );
 };

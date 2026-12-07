@@ -976,6 +976,31 @@ export const SettingsPage: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => {
+              if (!flashcards || flashcards.length === 0) {
+                showToast({ type: 'info', title: 'No Flashcards', message: 'Save highlights or summaries as flashcards first.' });
+                return;
+              }
+              const sanitize = (s: string) => s.replace(/\t+/g, ' ').replace(/\r?\n/g, '<br>');
+              const rows = flashcards.map((f) => `${sanitize(f.front_prompt)}\t${sanitize(f.back_answer)}`);
+              const blob = new Blob([rows.join('\n')], { type: 'text/tab-separated-values;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `tracker_anki_deck_${new Date().toISOString().slice(0, 10)}.tsv`;
+              a.click();
+              URL.revokeObjectURL(url);
+              showToast({ type: 'success', title: 'Anki Deck Exported', message: `${flashcards.length} cards ready to import into Anki.` });
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-purple-300 dark:border-purple-800 bg-purple-50/70 dark:bg-purple-950/30 text-purple-700 dark:text-purple-300 text-xs font-semibold hover:bg-purple-100 transition-colors shadow-2xs"
+            title="Tab-separated file ready for Anki import"
+          >
+            <Download className="w-4 h-4" />
+            <span>Export Anki (.tsv)</span>
+          </button>
+
+          <button
+            type="button"
             disabled={resetting}
             onClick={() => setConfirmResetOpen(true)}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-rose-300 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-100 dark:hover:bg-rose-950/60 transition-colors shadow-2xs disabled:opacity-50"
