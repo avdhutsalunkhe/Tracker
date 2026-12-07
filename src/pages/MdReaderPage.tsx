@@ -8,6 +8,13 @@ import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { AuthModal } from '../components/auth/AuthModal';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { markdownToHtml, htmlToMarkdown } from '../utils/mdHtmlConverter';
+import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
+import {
+  MdLibraryBook,
+  loadBookLibrary,
+  saveBookToLibrary,
+  deleteBookFromLibrary,
+} from '../lib/bookLibrary';
 import {
   StudyDocument,
   StudyDocCategory,
@@ -118,6 +125,50 @@ export const MdReaderPage: React.FC = () => {
   const location = useLocation();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const [libraryBooks, setLibraryBooks] = useState<MdLibraryBook[]>(() => loadBookLibrary());
+  const [convertingPdf, setConvertingPdf] = useState<string | null>(null);
+
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setConvertingPdf('Starting...');
+      const res = await convertPdfToMarkdown(file, (p, total) => {
+        setConvertingPdf(`Page ${p}/${total}`);
+      });
+      const book: MdLibraryBook = {
+        id: `book-${Date.now()}`,
+        title: res.title,
+        markdown: res.markdown,
+        pageCount: res.pageCount,
+        originalBytes: res.originalBytes,
+        markdownBytes: res.markdownBytes,
+        createdAt: new Date().toISOString(),
+      };
+      const updated = saveBookToLibrary(book);
+      setLibraryBooks(updated);
+      setTitle(res.title);
+      lastHtmlSyncRef.current = '';
+      setMarkdown(res.markdown);
+      setMode('read');
+      showToast({
+        type: 'success',
+        title: 'PDF Converted to .md Book',
+        message: `${formatFileSize(res.originalBytes)} PDF → ${formatFileSize(res.markdownBytes)} .md (${res.savedPct}% smaller)`,
+      });
+    } catch (err: unknown) {
+      const error = err as Error;
+      showToast({
+        type: 'error',
+        title: 'PDF Conversion Failed',
+        message: error.message || 'Could not extract text from this PDF.',
+      });
+    } finally {
+      setConvertingPdf(null);
+      if (pdfInputRef.current) pdfInputRef.current.value = '';
+    }
+  };
   const visualEditorRef = useRef<HTMLDivElement>(null);
   const lastHtmlSyncRef = useRef<string>('');
 
@@ -572,6 +623,24 @@ export const MdReaderPage: React.FC = () => {
               type="file"
               accept=".md,.markdown,.txt"
               onChange={handleFileChange}
+              className="hidden"
+            />
+
+            <button
+              type="button"
+              disabled={Boolean(convertingPdf)}
+              onClick={() => pdfInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-xs font-bold transition-colors disabled:opacity-60"
+              title="Upload any PDF, convert to compact .md & add to your Book Library"
+            >
+              {convertingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />}
+              {convertingPdf ? convertingPdf : 'PDF → .md Book'}
+            </button>
+            <input
+              ref={pdfInputRef}
+              type="file"
+              accept="application/pdf,.pdf"
+              onChange={handlePdfUpload}
               className="hidden"
             />
 
@@ -1137,6 +1206,121 @@ export const MdReaderPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* My Markdown Book Library (PDF -> MD Converted Books) */}
+      <div className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-amber-500" />
+              My Book Library ({libraryBooks.length})
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              PDFs converted to ultra-lightweight `.md` books stored offline in your library.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={Boolean(convertingPdf)}
+            onClick={() => pdfInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-2xs disabled:opacity-60"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add PDF Book
+          </button>
+        </div>
+
+        {libraryBooks.length === 0 ? (
+          <p className="text-xs text-slate-400 py-3">
+            No converted books yet. Click <strong>Add PDF Book</strong> to convert any PDF into a tiny Markdown book.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {libraryBooks.map((book) => {
+              const savedPct = book.originalBytes > 0
+                ? Math.max(0, Math.round((1 - book.markdownBytes / book.originalBytes) * 100))
+                : 0;
+              return (
+                <div
+                  key={book.id}
+                  className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 flex flex-col justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                      {book.title}
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                      <span>{book.pageCount} pages</span>
+                      <span>·</span>
+                      <span>{formatFileSize(book.markdownBytes)}</span>
+                      {savedPct > 0 && (
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                          ({savedPct}% smaller)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate('/reader', {
+                          state: {
+                            title: book.title,
+                            subtitle: `${book.pageCount} pages · MD Library`,
+                            markdown: book.markdown,
+                            bookId: book.id,
+                          },
+                        })
+                      }
+                      className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold"
+                    >
+                      <BookOpen className="w-3 h-3" />
+                      Read Book
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTitle(book.title);
+                        lastHtmlSyncRef.current = '';
+                        setMarkdown(book.markdown);
+                        setMode('read');
+                      }}
+                      className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      Open
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blob = new Blob([book.markdown], { type: 'text/markdown;charset=utf-8' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `${book.title.replace(/[^a-z0-9_-]+/gi, '_')}.md`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      title="Download .md"
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    >
+                      <Download className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLibraryBooks(deleteBookFromLibrary(book.id))}
+                      title="Remove from library"
+                      className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Login Modal for Save Action */}
       <AuthModal isOpen={isAuthOpen} onClose={() => setIsAuthOpen(false)} />

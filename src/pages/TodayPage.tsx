@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { QrCode } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { QrCode, BookOpen, ArrowRight } from 'lucide-react';
+import { loadLastReadingSession, loadBookLibrary } from '../lib/bookLibrary';
 import { GateCountdown } from '../components/common/GateCountdown';
 import { QrLoginScannerModal } from '../components/common/QrLoginScannerModal';
 import { NextUpCard } from '../components/today/NextUpCard';
@@ -13,7 +15,9 @@ import { DailyCheckInCard } from '../components/today/DailyCheckInCard';
 import { BossChallengeCard } from '../components/today/BossChallengeCard';
 
 export const TodayPage: React.FC = () => {
+  const navigate = useNavigate();
   const [showQrScanner, setShowQrScanner] = useState(false);
+  const lastReading = useMemo(() => loadLastReadingSession(), []);
   const now = new Date();
   const isSunday = now.getDay() === 0;
   const isWindDown = now.getHours() >= 23 && now.getMinutes() >= 20;
@@ -59,6 +63,48 @@ export const TodayPage: React.FC = () => {
 
       {/* 3. Smart Recommendation Engine */}
       <NextUpCard />
+
+      {/* Continue Reading Memory Card */}
+      {lastReading && (
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <BookOpen className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                Continue Reading · {lastReading.pct}%
+              </div>
+              <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                {lastReading.title}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const libBook = lastReading.bookId
+                ? loadBookLibrary().find((b) => b.id === lastReading.bookId)
+                : undefined;
+              navigate('/reader', {
+                state: {
+                  title: lastReading.title,
+                  subtitle: lastReading.subtitle,
+                  storagePath: lastReading.storagePath,
+                  topicId: lastReading.topicId,
+                  sourceUrl: lastReading.sourceUrl,
+                  bookId: lastReading.bookId,
+                  markdown: libBook?.markdown ?? lastReading.markdownPreview,
+                },
+              });
+            }}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 shadow-xs"
+          >
+            <span>Resume</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* 3. Today's Planned Study Schedule */}
       <TodayScheduleWidget />

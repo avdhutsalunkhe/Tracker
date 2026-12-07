@@ -1,6 +1,20 @@
+export type SummarySource = 'openrouter' | 'pollinations' | 'local';
+
 export interface SummaryResult {
   summary: string;
-  source: 'openrouter' | 'pollinations' | 'local';
+  source: SummarySource;
+}
+
+export interface QuizQuestion {
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface QuizResult {
+  questions: QuizQuestion[];
+  source: SummarySource;
 }
 
 const SYSTEM_PROMPT =
@@ -157,4 +171,182 @@ export async function summarizeForRevision(
     summary: buildLocalRevisionSummary(markdown, title),
     source: 'local',
   };
+}
+
+async function callFreeAi(
+  systemPrompt: string,
+  userPrompt: string,
+  maxTokens = 650
+): Promise<{ text: string; source: 'openrouter' | 'pollinations' } | null> {
+  try {
+    const openRouterKey = localStorage.getItem('avdhut_openrouter_key_v1')?.trim();
+    if (openRouterKey) {
+      const resp = await fetchWithTimeout(
+        'https://openrouter.ai/api/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${openRouterKey}`,
+          },
+          body: JSON.stringify({
+            model: 'meta-llama/llama-3.3-70b-instruct:free',
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+            temperature: 0.3,
+            max_tokens: maxTokens,
+          }),
+        },
+        18000
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        const text = json?.choices?.[0]?.message?.content?.trim();
+        if (text) return { text, source: 'openrouter' };
+      }
+    }
+  } catch {
+    // fall through
+  }
+
+  try {
+    const resp = await fetchWithTimeout(
+      'https://text.pollinations.ai/',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          model: 'openai',
+        }),
+      },
+      22000
+    );
+    if (resp.ok) {
+      const text = (await resp.text()).trim();
+      if (text && !text.toLowerCase().startsWith('<!doctype') && text.length > 20) {
+        return { text, source: 'pollinations' };
+      }
+    }
+  } catch {
+    // fall through
+  }
+
+  return null;
+}
+
+/**
+ * 1-click "Explain Simply" for highlighted text in Book Reader.
+ */
+export async function explainSnippetSimply(
+  snippet: string,
+  contextTitle?: string
+): Promise<{ explanation: string; source: SummarySource }> {
+  const cleanSnippet = snippet.trim().slice(0, 1200);
+  const res = await callFreeAi(
+    'You are a crystal-clear tutor. Explain the highlighted snippet in 3-4 simple, intuitive sentences with a tiny concrete example if helpful. Keep it under 90 words.',
+    `Topic: ${contextTitle || 'Study Notes'}\n\nHighlighted text:\n"${cleanSnippet}"`,
+    250
+  );
+  if (res) return { explanation: res.text, source: res.source };
+
+  const words = cleanSnippet.split(/\s+/).slice(0, 28).join(' ');
+  return {
+    explanation: `Key takeaway: ${words}${cleanSnippet.length > words.length ? '...' : ''}\n\nBreak this down into: (1) what rule/definition it states, (2) its input/conditions, and (3) one edge case to remember for exams.`,
+    source: 'local',
+  };
+}
+
+/**
+ * Generates 3 quick revision MCQs from notes using free AI (with local fallback).
+ */
+export async function generateQuizFromNotes(
+  markdown: string,
+  title?: string
+): Promise<QuizResult> {
+  const clipped = markdown.trim().slice(0, 7500);
+  const res = await callFreeAi(
+    'You are a GATE CS/DA exam question writer. Return ONLY valid JSON (no markdown fences) matching this exact schema: [{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"..."}]. Generate exactly 3 concise, high-yield conceptual MCQs.',
+    `Create 3 MCQs based on "${title || 'Study Notes'}":\n\n${clipped}`,
+    900
+  );
+
+  if (res) {
+    try {
+      const rawJson = res.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      const match = rawJson.match(/\[[\s\S]*\]/);
+      const parsed = JSON.parse(match ? match[0] : rawJson);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const valid: QuizQuestion[] = parsed
+          .filter(
+            (q) =>
+              q &&
+              typeof q.question === 'string' &&
+              Array.isArray(q.options) &&
+              q.options.length >= 2 &&
+              typeof q.correctIndex === 'number'
+          )
+          .slice(0, 3)
+          .map((q) => ({
+            question: q.question,
+            options: q.options.slice(0, 4).map(String),
+            correctIndex: Math.min(Math.max(0, q.correctIndex), q.options.length - 1),
+            explanation: String(q.explanation || 'Review the highlighted section in your notes.'),
+          }));
+        if (valid.length > 0) {
+          return { questions: valid, source: res.source };
+        }
+      }
+    } catch {
+      // fall through to local quiz builder
+    }
+  }
+
+  // Local fallback quiz built from bolded definitions in the notes
+  const defs: Array<{ term: string; desc: string }> = [];
+  for (const line of markdown.split(/\r?\n/)) {
+    const m = line.match(/\*\*([^*]{3,45})\*\*[:\s-]+(.{15,120})/);
+    if (m && defs.length < 6) {
+      defs.push({ term: m[1].trim(), desc: m[2].replace(/[*`]/g, '').trim() });
+    }
+  }
+
+  const questions: QuizQuestion[] =
+    defs.length >= 2
+      ? defs.slice(0, 3).map((d, idx) => {
+          const distractors = defs
+            .filter((_, j) => j !== idx)
+            .map((x) => x.term)
+            .slice(0, 3);
+          while (distractors.length < 3) {
+            distractors.push(`Concept Variant ${distractors.length + 1}`);
+          }
+          const options = [d.term, ...distractors];
+          return {
+            question: `Which concept matches: "${d.desc}"?`,
+            options,
+            correctIndex: 0,
+            explanation: `From your notes: **${d.term}** — ${d.desc}`,
+          };
+        })
+      : [
+          {
+            question: `What is the main focus of "${title || 'these notes'}"?`,
+            options: [
+              'Core definitions, properties, and implementation trade-offs',
+              'Unrelated UI styling',
+              'Hardware BIOS interrupts only',
+              'None of the above',
+            ],
+            correctIndex: 0,
+            explanation: 'Use the Short Revision Summary icon to review the core concepts.',
+          },
+        ];
+
+  return { questions, source: 'local' };
 }

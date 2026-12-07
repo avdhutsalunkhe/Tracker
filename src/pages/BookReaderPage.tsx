@@ -12,7 +12,14 @@ import { useTimer } from '../context/TimerContext';
 import { useMusic } from '../context/MusicContext';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
-import { summarizeForRevision, SummaryResult } from '../lib/summarizer';
+import {
+  summarizeForRevision,
+  SummaryResult,
+  explainSnippetSimply,
+  generateQuizFromNotes,
+  QuizQuestion,
+} from '../lib/summarizer';
+import { saveLastReadingSession } from '../lib/bookLibrary';
 import { MistakeCategory } from '../types';
 import {
   ArrowLeft,
@@ -49,6 +56,13 @@ import {
   Check,
   RefreshCw,
   AlertTriangle,
+  Search,
+  ChevronUp,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Columns,
+  HelpCircle,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -58,6 +72,7 @@ interface BookReaderState {
   storagePath?: string;
   sourceUrl?: string;
   topicId?: string;
+  bookId?: string;
 }
 
 type ReaderTheme = 'light' | 'sepia' | 'night';
@@ -284,6 +299,71 @@ export const BookReaderPage: React.FC = () => {
   const [mistakeCategory, setMistakeCategory] = useState<MistakeCategory>('Conceptual Gap');
   const [mistakeFixNote, setMistakeFixNote] = useState('');
 
+  // Feature 1: In-Book Quiz (3 MCQs)
+  const [showQuizModal, setShowQuizModal] = useState(false);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([]);
+  const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
+
+  // Feature 2: Search Inside Book (Ctrl+F)
+  const [showSearchBar, setShowSearchBar] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchMatchIdx, setSearchMatchIdx] = useState(0);
+  const [searchMatchCount, setSearchMatchCount] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Feature 4: E-Book Page-Turn Mode
+  const [pageMode, setPageMode] = useState(false);
+  const [pageIndex, setPageIndex] = useState(0);
+  const touchStartX = useRef<number | null>(null);
+
+  // Feature 5: 1-Click "Explain Simply" on Highlighted Text
+  const [explainingText, setExplainingText] = useState(false);
+  const [snippetExplanation, setSnippetExplanation] = useState<string | null>(null);
+
+  const jumpToSearchMatch = (idx: number) => {
+    if (!articleRef.current || !searchQuery.trim()) return;
+    const q = searchQuery.trim().toLowerCase();
+    const els = Array.from(articleRef.current.querySelectorAll('p, li, div[data-md-heading], td, th, blockquote, pre')) as HTMLElement[];
+    const matches = els.filter((el) => (el.textContent || '').toLowerCase().includes(q));
+    setSearchMatchCount(matches.length);
+    if (matches.length === 0) return;
+    const wrapped = ((idx % matches.length) + matches.length) % matches.length;
+    setSearchMatchIdx(wrapped);
+    matches[wrapped].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    matches[wrapped].classList.add('ring-2', 'ring-amber-400', 'rounded');
+    setTimeout(() => matches[wrapped]?.classList.remove('ring-2', 'ring-amber-400', 'rounded'), 1600);
+  };
+
+  useEffect(() => {
+    if (!showSearchBar || !searchQuery.trim() || !articleRef.current) {
+      setSearchMatchCount(0);
+      return;
+    }
+    const q = searchQuery.trim().toLowerCase();
+    const els = Array.from(articleRef.current.querySelectorAll('p, li, div[data-md-heading], td, th, blockquote, pre')) as HTMLElement[];
+    const matches = els.filter((el) => (el.textContent || '').toLowerCase().includes(q));
+    setSearchMatchCount(matches.length);
+    setSearchMatchIdx(0);
+    if (matches.length > 0) {
+      matches[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [searchQuery, showSearchBar]);
+
+  const handleOpenQuiz = async (forceRefresh = false) => {
+    if (!markdown.trim()) return;
+    setShowQuizModal(true);
+    if (quizQuestions.length > 0 && !forceRefresh) return;
+    setQuizLoading(true);
+    setQuizAnswers({});
+    try {
+      const res = await generateQuizFromNotes(markdown, state.title || state.subtitle);
+      setQuizQuestions(res.questions);
+    } finally {
+      setQuizLoading(false);
+    }
+  };
+
   const scopedMistakes = useMemo(() => {
     if (matchedTopic?.subject_id) {
       return mistakes.filter((m) => m.subject_id === matchedTopic.subject_id);
@@ -426,6 +506,56 @@ export const BookReaderPage: React.FC = () => {
   const [activeHeading, setActiveHeading] = useState<string>('');
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const pages = useMemo(() => {
+    if (!markdown.trim()) return [''];
+    const blocks = markdown.split(/\n{2,}/);
+    const result: string[] = [];
+    let current = '';
+    const PAGE_CHAR_LIMIT = 1800;
+    for (const blk of blocks) {
+      if (current && current.length + blk.length > PAGE_CHAR_LIMIT) {
+        result.push(current.trim());
+        current = blk;
+      } else {
+        current += (current ? '\n\n' : '') + blk;
+      }
+    }
+    if (current.trim()) result.push(current.trim());
+    return result.length > 0 ? result : [''];
+  }, [markdown]);
+
+  useEffect(() => {
+    if (pageIndex >= pages.length) setPageIndex(Math.max(0, pages.length - 1));
+  }, [pages.length, pageIndex]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setShowSearchBar(true);
+        setTimeout(() => searchInputRef.current?.focus(), 40);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Save Continue Reading session on load / progress
+  useEffect(() => {
+    if (!markdown.trim() || loading) return;
+    saveLastReadingSession({
+      title: state.title || matchedTopic?.topic_name || 'Study Notes',
+      subtitle: state.subtitle,
+      pct: scrollPct,
+      storagePath: state.storagePath,
+      topicId: state.topicId || matchedTopic?.id,
+      bookId: state.bookId,
+      sourceUrl: state.sourceUrl,
+      markdownPreview: !state.storagePath && !state.bookId ? markdown.slice(0, 12000) : undefined,
+      updatedAt: new Date().toISOString(),
+    });
+  }, [markdown, loading, scrollPct, state.title, state.subtitle, state.storagePath, state.topicId, state.bookId, state.sourceUrl, matchedTopic]);
 
   useEffect(() => {
     if (state.markdown !== undefined) {
@@ -1023,6 +1153,51 @@ export const BookReaderPage: React.FC = () => {
               <Sparkles className="w-3.5 h-3.5" />
             </button>
 
+            {/* In-Book Quick Quiz */}
+            <button
+              type="button"
+              onClick={() => handleOpenQuiz(false)}
+              title="Quiz Me (3 MCQs from Notes)"
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
+                showQuizModal
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+            </button>
+
+            {/* Search Inside Book */}
+            <button
+              type="button"
+              onClick={() => {
+                setShowSearchBar((v) => !v);
+                setTimeout(() => searchInputRef.current?.focus(), 40);
+              }}
+              title="Search Inside Book (Ctrl+F)"
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
+                showSearchBar
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <Search className="w-3.5 h-3.5" />
+            </button>
+
+            {/* E-Book Page Mode Toggle */}
+            <button
+              type="button"
+              onClick={() => setPageMode((v) => !v)}
+              title={pageMode ? 'Switch to Continuous Scroll' : 'Switch to E-Book Page Mode'}
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
+                pageMode
+                  ? 'bg-amber-600 text-white border-amber-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <Columns className="w-3.5 h-3.5" />
+            </button>
+
             {/* Mistake Notebook Section */}
             <button
               type="button"
@@ -1401,11 +1576,90 @@ export const BookReaderPage: React.FC = () => {
               >
                 Highlight + Save to Flashcards
               </button>
+              <button
+                type="button"
+                disabled={explainingText}
+                onClick={async () => {
+                  setExplainingText(true);
+                  setSnippetExplanation(null);
+                  try {
+                    const res = await explainSnippetSimply(selectedText, state.title || state.subtitle);
+                    setSnippetExplanation(res.explanation);
+                  } finally {
+                    setExplainingText(false);
+                  }
+                }}
+                className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 font-bold text-[11px] inline-flex items-center justify-center gap-1"
+              >
+                <Sparkles className="w-3 h-3" />
+                {explainingText ? 'Explaining...' : 'Explain Simply'}
+              </button>
+              {snippetExplanation && (
+                <div className="p-2 rounded-lg bg-slate-800/95 border border-emerald-500/40 text-[11px] leading-relaxed text-slate-100 max-h-40 overflow-y-auto">
+                  {snippetExplanation}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Floating Search Inside Book Bar */}
+          {showSearchBar && (
+            <div className="sticky top-2 z-30 max-w-md mx-auto mb-3 p-2 rounded-xl bg-slate-900/95 text-white border border-slate-700 shadow-xl flex items-center gap-2">
+              <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') jumpToSearchMatch(e.shiftKey ? searchMatchIdx - 1 : searchMatchIdx + 1);
+                  if (e.key === 'Escape') setShowSearchBar(false);
+                }}
+                placeholder="Find in notes..."
+                className="flex-1 bg-transparent text-xs outline-none placeholder:text-slate-400 min-w-0"
+              />
+              <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
+                {searchMatchCount > 0 ? `${searchMatchIdx + 1}/${searchMatchCount}` : '0/0'}
+              </span>
+              <button
+                type="button"
+                onClick={() => jumpToSearchMatch(searchMatchIdx - 1)}
+                className="p-1 rounded hover:bg-slate-800"
+                title="Previous match"
+              >
+                <ChevronUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpToSearchMatch(searchMatchIdx + 1)}
+                className="p-1 rounded hover:bg-slate-800"
+                title="Next match"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSearchBar(false)}
+                className="p-1 rounded hover:bg-slate-800"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
 
           <article
             ref={articleRef}
+            onTouchStart={(e) => {
+              if (!pageMode) return;
+              touchStartX.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              if (!pageMode || touchStartX.current === null) return;
+              const dx = (e.changedTouches[0]?.clientX ?? 0) - touchStartX.current;
+              touchStartX.current = null;
+              if (dx < -50 && pageIndex < pages.length - 1) setPageIndex((p) => p + 1);
+              if (dx > 50 && pageIndex > 0) setPageIndex((p) => p - 1);
+            }}
             className={`${widePage ? 'max-w-[92ch]' : 'max-w-[70ch]'} mx-auto leading-[1.85] overflow-x-auto pb-24 relative`}
             style={{ fontSize: `${fontSize}px` }}
           >
@@ -1439,7 +1693,41 @@ export const BookReaderPage: React.FC = () => {
                     : '[&_[data-md-heading]]:!text-slate-900 [&_[data-md-heading]]:!border-slate-200 [&_h1]:!text-slate-900 [&_h2]:!text-slate-900 [&_h3]:!text-slate-800 [&_h4]:!text-slate-800 [&_p]:!text-slate-700 [&_li]:!text-slate-700 [&_strong]:!text-slate-950 [&_em]:!text-slate-700 [&_blockquote]:!text-slate-700 [&_blockquote]:!bg-slate-100 [&_a]:!text-indigo-700 [&_hr]:!border-slate-200 [&_th]:!text-slate-900 [&_td]:!text-slate-700'
                 }
               >
-                <MarkdownRenderer text={markdown} className="!text-[length:inherit] space-y-1.5" />
+                <MarkdownRenderer
+                  text={pageMode ? pages[pageIndex] || '' : markdown}
+                  className="!text-[length:inherit] space-y-1.5"
+                />
+                {pageMode && pages.length > 1 && (
+                  <div className="mt-8 pt-4 border-t border-current/15 flex items-center justify-between gap-2 text-xs font-bold">
+                    <button
+                      type="button"
+                      disabled={pageIndex === 0}
+                      onClick={() => {
+                        setPageIndex((p) => Math.max(0, p - 1));
+                        scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-current/20 disabled:opacity-35 hover:bg-black/5 dark:hover:bg-white/10"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      Prev Page
+                    </button>
+                    <span className="tabular-nums opacity-75">
+                      Page {pageIndex + 1} / {pages.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={pageIndex >= pages.length - 1}
+                      onClick={() => {
+                        setPageIndex((p) => Math.min(pages.length - 1, p + 1));
+                        scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-current/20 disabled:opacity-35 hover:bg-black/5 dark:hover:bg-white/10"
+                    >
+                      Next Page
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </article>
@@ -1837,6 +2125,91 @@ export const BookReaderPage: React.FC = () => {
                     )}
                   </div>
                 ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* In-Book Quick Quiz Modal (3 MCQs) */}
+      {showQuizModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
+          onClick={() => setShowQuizModal(false)}
+        >
+          <div
+            className="w-full max-w-xl max-h-[85vh] rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="w-4 h-4 text-indigo-500" />
+                <h2 className="text-sm font-bold">Quick Recall Quiz (3 MCQs)</h2>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={quizLoading}
+                  onClick={() => handleOpenQuiz(true)}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  title="New Questions"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${quizLoading ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowQuizModal(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+              {quizLoading ? (
+                <div className="py-16 flex flex-col items-center justify-center gap-3 text-xs text-slate-500">
+                  <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+                  <span>Generating 3 quick MCQs from your notes...</span>
+                </div>
+              ) : (
+                quizQuestions.map((q, qi) => {
+                  const chosen = quizAnswers[qi];
+                  const answered = chosen !== undefined;
+                  return (
+                    <div key={qi} className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+                      <div className="text-xs sm:text-sm font-bold">
+                        {qi + 1}. {q.question}
+                      </div>
+                      <div className="space-y-1.5">
+                        {q.options.map((opt, oi) => {
+                          const isCorrect = oi === q.correctIndex;
+                          const isChosen = chosen === oi;
+                          let cls = 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/60';
+                          if (answered) {
+                            if (isCorrect) cls = 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold';
+                            else if (isChosen) cls = 'border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300';
+                          }
+                          return (
+                            <button
+                              key={oi}
+                              type="button"
+                              disabled={answered}
+                              onClick={() => setQuizAnswers((prev) => ({ ...prev, [qi]: oi }))}
+                              className={`w-full text-left px-3 py-2 rounded-lg border text-xs transition-colors ${cls}`}
+                            >
+                              {opt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {answered && (
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/50 p-2 rounded-lg">
+                          {q.explanation}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
