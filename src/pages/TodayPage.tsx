@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { QrCode } from 'lucide-react';
 import { GateCountdown } from '../components/common/GateCountdown';
+import { QrLoginScannerModal } from '../components/common/QrLoginScannerModal';
 import { NextUpCard } from '../components/today/NextUpCard';
 import { DateSwitcher } from '../components/today/DateSwitcher';
 import { HabitList } from '../components/today/HabitList';
@@ -11,12 +13,37 @@ import { DailyCheckInCard } from '../components/today/DailyCheckInCard';
 import { BossChallengeCard } from '../components/today/BossChallengeCard';
 
 export const TodayPage: React.FC = () => {
+  const [showQrScanner, setShowQrScanner] = useState(false);
   const now = new Date();
   const isSunday = now.getDay() === 0;
   const isWindDown = now.getHours() >= 23 && now.getMinutes() >= 20;
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
+      {/* Mobile-only Quick QR Login Scanner */}
+      <div className="md:hidden flex items-center justify-between gap-3 p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60">
+        <div className="text-xs">
+          <div className="font-extrabold text-indigo-700 dark:text-indigo-300">
+            Log In PC via QR
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+            Scan QR shown on your PC login screen
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowQrScanner(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 shadow-sm"
+        >
+          <QrCode className="w-4 h-4" />
+          Scan QR
+        </button>
+      </div>
+
+      <QrLoginScannerModal
+        isOpen={showQrScanner}
+        onClose={() => setShowQrScanner(false)}
+      />
       {isWindDown && (
         <div className="p-3.5 rounded-2xl bg-indigo-950/90 border border-indigo-500/40 text-indigo-100 text-xs flex items-center justify-between gap-3">
           <span>
