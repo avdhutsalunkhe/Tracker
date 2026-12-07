@@ -136,7 +136,42 @@ async function callFreeAi(
   userPrompt: string,
   maxTokens = 650
 ): Promise<{ text: string; source: 'openrouter' | 'groq' | 'gemini' } | null> {
-  // 1. OpenRouter :free tier
+  // 1. Google Gemini Free Tier (via .env VITE_GEMINI_API_KEY or saved localStorage key)
+  try {
+    const geminiKey = (
+      (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) ||
+      localStorage.getItem('avdhut_gemini_key_v1') ||
+      ''
+    ).trim();
+    if (geminiKey) {
+      const resp = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: 'user',
+                parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
+              },
+            ],
+            generationConfig: { temperature: 0.3, maxOutputTokens: maxTokens },
+          }),
+        },
+        18000
+      );
+      if (resp.ok) {
+        const json = await resp.json();
+        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) return { text, source: 'gemini' };
+      }
+    }
+  } catch {
+    // fall through
+  }
+
+  // 2. OpenRouter :free tier
   try {
     const openRouterKey = localStorage.getItem('avdhut_openrouter_key_v1')?.trim();
     if (openRouterKey) {
@@ -170,7 +205,7 @@ async function callFreeAi(
     // fall through
   }
 
-  // 2. Groq Free Tier (llama-3.3-70b-versatile)
+  // 3. Groq Free Tier (llama-3.3-70b-versatile)
   try {
     const groqKey = localStorage.getItem('avdhut_groq_key_v1')?.trim();
     if (groqKey) {
@@ -198,37 +233,6 @@ async function callFreeAi(
         const json = await resp.json();
         const text = json?.choices?.[0]?.message?.content?.trim();
         if (text) return { text, source: 'groq' };
-      }
-    }
-  } catch {
-    // fall through
-  }
-
-  // 3. Google Gemini Free Tier (gemini-2.0-flash)
-  try {
-    const geminiKey = localStorage.getItem('avdhut_gemini_key_v1')?.trim();
-    if (geminiKey) {
-      const resp = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
-              },
-            ],
-            generationConfig: { temperature: 0.3, maxOutputTokens: maxTokens },
-          }),
-        },
-        18000
-      );
-      if (resp.ok) {
-        const json = await resp.json();
-        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (text) return { text, source: 'gemini' };
       }
     }
   } catch {
