@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.avdhut.tracker",
+      "sha256_cert_fingerprints": [
+        "65:DC:E1:A7:72:44:77:3B:34:BC:B4:04:87:2A:DA:3E:B0:B7:49:CA:1A:1C:08:D4:56:48:34:F7:C0:3D:7E:70"
+      ]
+    }
+  }
+]

@@ -68,6 +68,35 @@ const AppContent: React.FC = () => {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
 
+  // Handle Android App Links / Custom Deep Links (https://tracker-gamma-umber.vercel.app/... or avdhuttracker://...)
+  useEffect(() => {
+    const routeFromUrl = (rawUrl: string) => {
+      try {
+        const u = new URL(rawUrl);
+        if (u.protocol === 'avdhuttracker:') {
+          const pathPart = `${u.host ? `/${u.host}` : ''}${u.pathname === '/' ? '' : u.pathname}`;
+          navigate(`${pathPart || '/'}${u.search}`);
+        } else {
+          navigate(`${u.pathname || '/'}${u.search}`);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    const capApp = (window as unknown as {
+      Capacitor?: { Plugins?: { App?: { addListener?: (ev: string, cb: (d: { url?: string }) => void) => Promise<{ remove: () => void }> } } };
+    }).Capacitor?.Plugins?.App;
+    let handlePromise: Promise<{ remove: () => void }> | undefined;
+    if (capApp?.addListener) {
+      handlePromise = capApp.addListener('appUrlOpen', (data) => {
+        if (data?.url) routeFromUrl(data.url);
+      });
+    }
+    return () => {
+      handlePromise?.then((h) => h.remove()).catch(() => {});
+    };
+  }, [navigate]);
+
   // 30-second background check for timed [HH:mm] tasks -> automatic SMTP email
   useEffect(() => {
     if (!user) return;
