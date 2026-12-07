@@ -206,7 +206,7 @@ async function callFreeAi(
   userPrompt: string,
   maxTokens = 650
 ): Promise<{ text: string; source: 'openrouter' | 'groq' | 'gemini' } | null> {
-  // 1. Groq Free Tier (via .env VITE_GROQ_API_KEY or saved localStorage key) — fastest & highest reliability
+  // 1. Groq Free Tier (via .env VITE_GROQ_API_KEY or saved localStorage key)
   try {
     const groqKey = (
       (import.meta.env.VITE_GROQ_API_KEY as string | undefined) ||
@@ -214,30 +214,32 @@ async function callFreeAi(
       ''
     ).trim();
     if (groqKey) {
-      const resp = await fetchWithTimeout(
-        'https://api.groq.com/openai/v1/chat/completions',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${groqKey}`,
+      for (const groqModel of ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b']) {
+        const resp = await fetchWithTimeout(
+          'https://api.groq.com/openai/v1/chat/completions',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${groqKey}`,
+            },
+            body: JSON.stringify({
+              model: groqModel,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt },
+              ],
+              temperature: 0.3,
+              max_tokens: maxTokens,
+            }),
           },
-          body: JSON.stringify({
-            model: 'llama-3.3-70b-versatile',
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: userPrompt },
-            ],
-            temperature: 0.3,
-            max_tokens: maxTokens,
-          }),
-        },
-        20000
-      );
-      if (resp.ok) {
-        const json = await resp.json();
-        const text = json?.choices?.[0]?.message?.content?.trim();
-        if (text) return { text, source: 'groq' };
+          20000
+        );
+        if (resp.ok) {
+          const json = await resp.json();
+          const text = json?.choices?.[0]?.message?.content?.trim();
+          if (text) return { text, source: 'groq' };
+        }
       }
     }
   } catch {
