@@ -632,10 +632,10 @@ export const BookReaderPage: React.FC = () => {
       {/* Distraction-Free Toolbar (Hidden in Focus Mode) */}
       {!focusMode && (
         <header
-          className={`shrink-0 border-b px-3 sm:px-6 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 backdrop-blur-md transition-all ${barClasses[theme]}`}
+          className={`shrink-0 border-b px-3 sm:px-6 py-2 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2 backdrop-blur-md transition-all ${barClasses[theme]}`}
         >
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-2 min-w-0 xl:flex-1">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => navigate(-1)}
@@ -677,13 +677,13 @@ export const BookReaderPage: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0 sm:shrink-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full py-1 xl:py-0 xl:shrink-0">
             {/* Live Study Timer Pill */}
             <button
               type="button"
               onClick={() => (isRunning ? pauseTimer() : startTimer())}
               title={isRunning ? 'Pause study timer' : 'Start study timer'}
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold tabular-nums transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold tabular-nums transition-colors ${
                 isRunning
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
                   : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
@@ -698,7 +698,7 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={() => setShowMusicPanel((v) => !v)}
               title={activeTrack ? (isPaused ? 'Music Paused (Tap to open)' : 'Music Playing') : 'Open Music Player'}
-              className={`p-2 rounded-xl border transition-colors ${
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
                 showMusicPanel || activeTrack
                   ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
                   : 'border-current/15 opacity-75 hover:opacity-100'
@@ -712,7 +712,7 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={cycleSoundscape}
               title={`Focus Sound: ${soundType}`}
-              className={`p-2 rounded-xl border transition-colors ${
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
                 soundType !== 'off'
                   ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
                   : 'border-current/15 opacity-75 hover:opacity-100'
@@ -722,7 +722,7 @@ export const BookReaderPage: React.FC = () => {
             </button>
 
             {/* Font Size Controls */}
-            <div className="inline-flex items-center rounded-xl border border-current/15 overflow-hidden">
+            <div className="inline-flex shrink-0 items-center rounded-xl border border-current/15 overflow-hidden">
               <button
                 type="button"
                 onClick={() => setFontSize((s) => Math.max(13, s - 1))}
@@ -743,7 +743,7 @@ export const BookReaderPage: React.FC = () => {
             </div>
 
             {/* Paper Theme Switcher */}
-            <div className="inline-flex items-center rounded-xl border border-current/15 p-0.5 gap-0.5">
+            <div className="inline-flex shrink-0 items-center rounded-xl border border-current/15 p-0.5 gap-0.5">
               <button
                 type="button"
                 onClick={() => setTheme('light')}
@@ -781,7 +781,7 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={toggleTts}
               title={ttsSpeaking ? 'Stop Reading Aloud' : 'Listen to Article (TTS)'}
-              className={`p-2 rounded-xl border transition-colors ${
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
                 ttsSpeaking
                   ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
                   : 'border-current/15 opacity-75 hover:opacity-100'
@@ -805,7 +805,7 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={() => setBoardMode((v) => !v)}
               title="Whiteboard & Pen Highlighter Overlay"
-              className={`p-2 rounded-xl border transition-colors ${
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
                 boardMode
                   ? 'bg-amber-500 text-slate-950 border-amber-500'
                   : 'border-current/15 opacity-80 hover:opacity-100'
@@ -819,7 +819,7 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={() => setShowAnnotations((v) => !v)}
               title="Highlights & Bookmarks"
-              className={`relative p-2 rounded-xl border transition-colors ${
+              className={`relative shrink-0 p-2 rounded-xl border transition-colors ${
                 showAnnotations
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'border-current/15 opacity-80 hover:opacity-100'
@@ -838,7 +838,7 @@ export const BookReaderPage: React.FC = () => {
               type="button"
               onClick={() => setReadingRuler((v) => !v)}
               title="Toggle Reading Ruler Guide"
-              className={`p-2 rounded-xl border transition-colors ${
+              className={`shrink-0 p-2 rounded-xl border transition-colors ${
                 readingRuler
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'border-current/15 opacity-75 hover:opacity-100'
@@ -853,7 +853,7 @@ export const BookReaderPage: React.FC = () => {
                 type="button"
                 onClick={() => setShowQrModal(true)}
                 title="Open on Phone via QR Code"
-                className="p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
+                className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <QrCode className="w-3.5 h-3.5" />
               </button>
@@ -867,7 +867,7 @@ export const BookReaderPage: React.FC = () => {
                 setShowToc(false);
               }}
               title="Deep Focus Mode (hide bars)"
-              className="p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
+              className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
             >
               <Maximize2 className="w-3.5 h-3.5" />
             </button>
@@ -878,7 +878,7 @@ export const BookReaderPage: React.FC = () => {
                 type="button"
                 onClick={() => setShowToc((v) => !v)}
                 title="Table of Contents"
-                className={`p-2 rounded-xl border transition-colors ${
+                className={`shrink-0 p-2 rounded-xl border transition-colors ${
                   showToc ? 'bg-indigo-600 text-white border-indigo-600' : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
@@ -892,7 +892,7 @@ export const BookReaderPage: React.FC = () => {
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Open original source"
-                className="p-1.5 rounded-xl border border-current/15 opacity-75 hover:opacity-100"
+                className="shrink-0 p-1.5 rounded-xl border border-current/15 opacity-75 hover:opacity-100"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
