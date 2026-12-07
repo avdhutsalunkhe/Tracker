@@ -997,12 +997,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const newRevCount = (topic.revision_count || 0) + 1;
     const todayStr = format(new Date(), 'yyyy-MM-dd');
 
-    // Interval scheduling: Day 1, Day 3, Day 7, Day 21, Day 60, Day 90+
+    // Interval scheduling: Rev #1 -> Day 1 (next day), Rev #2 -> Day 2, Rev #3 -> Day 4, ...
     let nextDate: string;
     if (customNextDate) {
       nextDate = customNextDate;
     } else {
-      const intervalIndex = Math.min(newRevCount, SPACED_REPETITION_INTERVALS.length - 1);
+      const intervalIndex = Math.min(Math.max(0, newRevCount - 1), SPACED_REPETITION_INTERVALS.length - 1);
       const daysToAdd = SPACED_REPETITION_INTERVALS[intervalIndex];
       nextDate = format(addDays(new Date(), daysToAdd), 'yyyy-MM-dd');
     }
@@ -1019,6 +1019,28 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const prevTopics = [...data.topics];
     const prevRevisions = [...data.revisions];
+    const prevAllottedSlots = [...(data.allottedSlots || [])];
+
+    const updatedTopics = data.topics.map((t) =>
+      t.id === topicId
+        ? {
+            ...t,
+            revision_count: newRevCount,
+            next_revision_date: nextDate,
+            updated_at: new Date().toISOString(),
+          }
+        : t
+    );
+
+    const nextDaySlots = autoAllocateStudySlots({
+      userId: currentUserId,
+      dateStr: nextDate,
+      blocks: data.timetableBlocks || [],
+      existingSlots: data.allottedSlots || [],
+      topics: updatedTopics,
+      subjects: data.subjects,
+      flashcards: data.flashcards,
+    });
 
     setData((prev) => ({
       ...prev,
@@ -1033,18 +1055,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           : t
       ),
+      allottedSlots: [
+        ...(prev.allottedSlots || []).filter((s) => s.slot_date !== nextDate),
+        ...nextDaySlots,
+      ],
     }));
 
     sound.playCheckmark();
     showToast({
       type: 'success',
       title: `Revision #${newRevCount} Logged!`,
-      message: `Next revision scheduled for ${nextDate}`,
+      message: `Scheduled in ${nextDate} timetable`,
     });
 
     if (user?.id && isSupabaseConfigured && supabase) {
       try {
-        const [revRes, topRes] = await Promise.all([
+        const unlockedNextSlots = nextDaySlots.filter((s) => !s.is_locked);
+        const [revRes, topRes, delSlotRes] = await Promise.all([
           supabase.from('gate_revisions').insert({
             user_id: currentUserId,
             topic_id: topicId,
@@ -1057,12 +1084,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             next_revision_date: nextDate,
             updated_at: new Date().toISOString(),
           }).eq('id', topicId),
+          supabase
+            .from('allotted_slots')
+            .delete()
+            .eq('user_id', currentUserId)
+            .eq('slot_date', nextDate)
+            .eq('is_locked', false),
         ]);
         if (revRes.error) throw revRes.error;
         if (topRes.error) throw topRes.error;
+        if (delSlotRes.error) throw delSlotRes.error;
+        if (unlockedNextSlots.length > 0) {
+          const insRes = await supabase.from('allotted_slots').insert(unlockedNextSlots);
+          if (insRes.error) throw insRes.error;
+        }
       } catch (err: unknown) {
         const error = err as Error;
-        setData((prev) => ({ ...prev, topics: prevTopics, revisions: prevRevisions }));
+        setData((prev) => ({ ...prev, topics: prevTopics, revisions: prevRevisions, allottedSlots: prevAllottedSlots }));
         showToast({ type: 'error', title: 'Error logging revision', message: error.message });
       }
     }
@@ -1082,6 +1120,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const prevTopics = [...data.topics];
     const prevRevisions = [...data.revisions];
+    const prevAllottedSlots = [...(data.allottedSlots || [])];
+    const tomorrowStr = format(addDays(new Date(), 1), 'yyyy-MM-dd');
+    const currentUserId = user?.id || '';
+
+    const updatedTopics = data.topics.map((t) =>
+      t.id === topicId
+        ? {
+            ...t,
+            revision_count: newRevCount,
+            next_revision_date: prevNextDate,
+            updated_at: new Date().toISOString(),
+          }
+        : t
+    );
+
+    const tomorrowSlots = autoAllocateStudySlots({
+      userId: currentUserId,
+      dateStr: tomorrowStr,
+      blocks: data.timetableBlocks || [],
+      existingSlots: data.allottedSlots || [],
+      topics: updatedTopics,
+      subjects: data.subjects,
+      flashcards: data.flashcards,
+    });
 
     setData((prev) => ({
       ...prev,
@@ -1096,6 +1158,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           : t
       ),
+      allottedSlots: [
+        ...(prev.allottedSlots || []).filter((s) => s.slot_date !== tomorrowStr),
+        ...tomorrowSlots,
+      ],
     }));
 
     showToast({
@@ -1115,6 +1181,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               updated_at: new Date().toISOString(),
             })
             .eq('id', topicId),
+          supabase
+            .from('allotted_slots')
+            .delete()
+            .eq('user_id', user.id)
+            .eq('slot_date', tomorrowStr)
+            .eq('is_locked', false),
         ];
 
         if (latestRev) {
@@ -1135,9 +1207,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const results = await Promise.all(ops);
         const firstErr = results.find((r) => r.error)?.error;
         if (firstErr) throw firstErr;
+
+        const unlockedTomorrow = tomorrowSlots.filter((s) => !s.is_locked);
+        if (unlockedTomorrow.length > 0) {
+          const insRes = await supabase.from('allotted_slots').insert(unlockedTomorrow);
+          if (insRes.error) throw insRes.error;
+        }
       } catch (err: unknown) {
         const error = err as Error;
-        setData((prev) => ({ ...prev, topics: prevTopics, revisions: prevRevisions }));
+        setData((prev) => ({ ...prev, topics: prevTopics, revisions: prevRevisions, allottedSlots: prevAllottedSlots }));
         showToast({ type: 'error', title: 'Error unmarking revision', message: error.message });
       }
     }

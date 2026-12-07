@@ -43,6 +43,7 @@ import {
   AlignJustify,
   Trash2,
   CheckCircle2,
+  Download,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -125,6 +126,120 @@ export const BookReaderPage: React.FC = () => {
     [matchedTopic, revisions, todayStr]
   );
   const isTopicRevised = revisedDone || isRevisedToday;
+
+  const handleDownloadPdf = () => {
+    if (!articleRef.current || !markdown.trim()) {
+      showToast({
+        type: 'info',
+        title: 'Nothing to Export',
+        message: 'Open a note or book before downloading as PDF.',
+      });
+      return;
+    }
+
+    const docTitle = (state.title || 'Tracker_Notes').replace(/[\\/:*?"<>|]/g, '_');
+    const contentHtml = articleRef.current.innerHTML;
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const win = iframe.contentWindow;
+    if (!win) {
+      document.body.removeChild(iframe);
+      return;
+    }
+
+    win.document.open();
+    win.document.write(`<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${docTitle}</title>
+    <style>
+      @page { margin: 18mm 16mm; size: A4; }
+      * { box-sizing: border-box; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Georgia, serif;
+        color: #111827;
+        background: #ffffff;
+        line-height: 1.7;
+        font-size: 13px;
+        margin: 0;
+        padding: 0;
+      }
+      .pdf-header {
+        border-bottom: 2px solid #e5e7eb;
+        padding-bottom: 10px;
+        margin-bottom: 18px;
+      }
+      .pdf-title { font-size: 20px; font-weight: 800; margin: 0 0 4px; color: #0f172a; }
+      .pdf-sub { font-size: 11px; color: #64748b; margin: 0; }
+      h1, h2, h3, h4 { color: #0f172a; page-break-after: avoid; margin-top: 1.25em; margin-bottom: 0.4em; }
+      h1 { font-size: 18px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+      h2 { font-size: 15px; }
+      h3 { font-size: 13.5px; }
+      p, li { color: #1f2937; }
+      ul, ol { padding-left: 20px; }
+      strong { color: #030712; }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        background: #f1f5f9;
+        color: #0f172a;
+        padding: 1px 4px;
+        border-radius: 4px;
+        font-size: 0.9em;
+      }
+      pre {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 10px 12px;
+        overflow-x: auto;
+        white-space: pre-wrap;
+        page-break-inside: avoid;
+      }
+      pre code { background: transparent; padding: 0; }
+      blockquote {
+        border-left: 3px solid #6366f1;
+        background: #f8fafc;
+        margin: 10px 0;
+        padding: 6px 12px;
+        color: #334155;
+      }
+      table { width: 100%; border-collapse: collapse; margin: 12px 0; page-break-inside: avoid; }
+      th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; font-size: 12px; }
+      th { background: #f1f5f9; font-weight: 700; }
+      hr { border: 0; border-top: 1px solid #e2e8f0; margin: 16px 0; }
+      canvas, button { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <div class="pdf-header">
+      <div class="pdf-title">${state.title || 'Study Notes'}</div>
+      ${state.subtitle ? `<div class="pdf-sub">${state.subtitle}</div>` : ''}
+    </div>
+    <div>${contentHtml}</div>
+  </body>
+</html>`);
+    win.document.close();
+
+    setTimeout(() => {
+      try {
+        win.focus();
+        win.print();
+      } finally {
+        setTimeout(() => {
+          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        }, 1500);
+      }
+    }, 250);
+  };
 
   const handleMarkRevised = async () => {
     if (!matchedTopic) {
@@ -862,6 +977,16 @@ export const BookReaderPage: React.FC = () => {
               <AlignJustify className="w-3.5 h-3.5" />
             </button>
 
+            {/* Download Notes as PDF */}
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              title="Download / Save Notes as PDF"
+              className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+
             {/* QR Code PC -> Phone Handoff */}
             {(state.sourceUrl || state.storagePath) && (
               <button
@@ -1235,7 +1360,15 @@ export const BookReaderPage: React.FC = () => {
                 <p>No notes content to read yet.</p>
               </div>
             ) : (
-              <div className={theme === 'night' ? 'dark' : ''}>
+              <div
+                className={
+                  theme === 'night'
+                    ? 'dark'
+                    : theme === 'sepia'
+                    ? '[&_h1]:!text-[#2c1f12] [&_h2]:!text-[#332415] [&_h3]:!text-[#3a2a19] [&_h4]:!text-[#3a2a19] [&_p]:!text-[#3a2c1d] [&_li]:!text-[#3a2c1d] [&_strong]:!text-[#1f140a] [&_em]:!text-[#4a3723] [&_blockquote]:!text-[#4a3723] [&_blockquote]:!bg-[#efe3ca] [&_a]:!text-amber-800 [&_hr]:!border-[#d6c5a3] [&_th]:!text-[#2c1f12] [&_td]:!text-[#3a2c1d]'
+                    : '[&_h1]:!text-slate-900 [&_h2]:!text-slate-900 [&_h3]:!text-slate-800 [&_h4]:!text-slate-800 [&_p]:!text-slate-700 [&_li]:!text-slate-700 [&_strong]:!text-slate-950 [&_em]:!text-slate-700 [&_blockquote]:!text-slate-700 [&_blockquote]:!bg-slate-100 [&_a]:!text-indigo-700 [&_hr]:!border-slate-200 [&_th]:!text-slate-900 [&_td]:!text-slate-700'
+                }
+              >
                 <MarkdownRenderer text={markdown} className="!text-[length:inherit] space-y-1.5" />
               </div>
             )}
