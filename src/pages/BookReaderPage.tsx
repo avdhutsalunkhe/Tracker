@@ -26,9 +26,9 @@ import {
 } from '../lib/summarizer';
 import { saveLastReadingSession } from '../lib/bookLibrary';
 import {
-  pickBestEnglishVoice,
   humanizeTechnicalSpeech,
   splitIntoSpeechChunks,
+  speakChunksWithPauses,
 } from '../lib/podcastSpeech';
 import {
   PyqBankItem,
@@ -317,6 +317,8 @@ export const BookReaderPage: React.FC = () => {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryResult, setSummaryResult] = useState<SummaryResult | null>(null);
   const [summaryCopied, setSummaryCopied] = useState(false);
+  const [readingSummary, setReadingSummary] = useState(false);
+  const stopSummarySpeechRef = useRef<(() => void) | null>(null);
   const [showMistakesModal, setShowMistakesModal] = useState(false);
   const [mistakeTitle, setMistakeTitle] = useState('');
   const [mistakeCategory, setMistakeCategory] = useState<MistakeCategory>('Conceptual Gap');
@@ -692,11 +694,13 @@ export const BookReaderPage: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [matchedPyqs, markdown, loading, pageIndex, pageMode]);
 
+  const stopPodcastRef = useRef<(() => void) | null>(null);
+
   const speakPodcastSection = (idx: number, rate = podcastRate) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || audioSections.length === 0) return;
     const safeIdx = Math.min(Math.max(0, idx), audioSections.length - 1);
     const sec = audioSections[safeIdx];
-    window.speechSynthesis.cancel();
+    stopPodcastRef.current?.();
     setPodcastIdx(safeIdx);
     setPodcastOpen(true);
     setPodcastPlaying(true);
@@ -704,28 +708,18 @@ export const BookReaderPage: React.FC = () => {
     const spokenTitle = humanizeTechnicalSpeech(sec.title);
     const spokenBody = humanizeTechnicalSpeech(sec.text);
     const chunks = splitIntoSpeechChunks(`${spokenTitle}. ${spokenBody}`);
-    const voice = pickBestEnglishVoice();
 
-    let chunkIdx = 0;
-    const speakNextChunk = () => {
-      if (chunkIdx >= chunks.length) {
+    stopPodcastRef.current = speakChunksWithPauses(chunks, {
+      rate: Math.min(rate, 1.15),
+      pauseMs: 360,
+      onDone: () => {
         if (safeIdx + 1 < audioSections.length) {
           speakPodcastSection(safeIdx + 1, rate);
         } else {
           setPodcastPlaying(false);
         }
-        return;
-      }
-      const utter = new SpeechSynthesisUtterance(chunks[chunkIdx++]);
-      if (voice) utter.voice = voice;
-      utter.rate = rate;
-      utter.pitch = 1.02;
-      utter.onend = speakNextChunk;
-      utter.onerror = () => setPodcastPlaying(false);
-      window.speechSynthesis.speak(utter);
-    };
-
-    speakNextChunk();
+      },
+    });
 
     if ('mediaSession' in navigator) {
       try {
@@ -2355,17 +2349,28 @@ export const BookReaderPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-                    window.speechSynthesis.cancel();
-                    const clean = summaryResult.summary.replace(/[#*`>_]/g, ' ').replace(/\s+/g, ' ').trim();
-                    const utter = new SpeechSynthesisUtterance(clean);
-                    utter.rate = ttsRate;
-                    window.speechSynthesis.speak(utter);
+                    if (readingSummary) {
+                      stopSummarySpeechRef.current?.();
+                      setReadingSummary(false);
+                      return;
+                    }
+                    const spoken = humanizeTechnicalSpeech(summaryResult.summary);
+                    const chunks = splitIntoSpeechChunks(spoken);
+                    setReadingSummary(true);
+                    stopSummarySpeechRef.current = speakChunksWithPauses(chunks, {
+                      rate: 0.98,
+                      pauseMs: 340,
+                      onDone: () => setReadingSummary(false),
+                    });
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold"
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
+                    readingSummary
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
                 >
                   <Volume2 className="w-3.5 h-3.5" />
-                  <span>Read Summary</span>
+                  <span>{readingSummary ? 'Stop Reading' : 'Read Summary'}</span>
                 </button>
               </div>
             )}
