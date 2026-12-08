@@ -30,6 +30,7 @@ import {
   loadPyqBank,
   syncPyqBankFromCloud,
   matchPyqsToNotes,
+  getPyqMatchKeywords,
 } from '../lib/pyqBank';
 import { MistakeCategory } from '../types';
 import {
@@ -622,6 +623,69 @@ export const BookReaderPage: React.FC = () => {
     () => matchPyqsToNotes(pyqBank, state.title || matchedTopic?.topic_name, markdown, state.subtitle),
     [pyqBank, state.title, matchedTopic, markdown, state.subtitle]
   );
+
+  // Automatically highlight sections in the notes where matched PYQs were asked (zero clicks needed)
+  useEffect(() => {
+    const container = articleRef.current;
+    if (!container || loading || matchedPyqs.length === 0) return;
+
+    const timer = window.setTimeout(() => {
+      const nodes = Array.from(
+        container.querySelectorAll('div[data-md-heading], p, li')
+      ) as HTMLElement[];
+
+      // Clear previous auto-PYQ highlights
+      for (const el of nodes) {
+        el.classList.remove(
+          'bg-amber-500/10',
+          'border-l-2',
+          'border-amber-500',
+          'pl-2.5',
+          'py-0.5',
+          'rounded-r'
+        );
+        el.removeAttribute('data-pyq-hit');
+        const oldBadge = el.querySelector('[data-pyq-inline-badge]');
+        if (oldBadge) oldBadge.remove();
+      }
+
+      let highlightedCount = 0;
+      for (const pyq of matchedPyqs.slice(0, 8)) {
+        const keywords = getPyqMatchKeywords(pyq);
+        if (keywords.length === 0) continue;
+
+        const target = nodes.find((el) => {
+          if (el.getAttribute('data-pyq-hit')) return false;
+          const txt = (el.textContent || '').toLowerCase();
+          return keywords.some((kw) => txt.includes(kw));
+        });
+
+        if (target) {
+          highlightedCount++;
+          target.setAttribute('data-pyq-hit', pyq.id);
+          target.title = `Asked in GATE ${pyq.year}: ${pyq.topic}`;
+          target.classList.add(
+            'bg-amber-500/10',
+            'border-l-2',
+            'border-amber-500',
+            'pl-2.5',
+            'py-0.5',
+            'rounded-r'
+          );
+          if (highlightedCount <= 6) {
+            const badge = document.createElement('span');
+            badge.setAttribute('data-pyq-inline-badge', 'true');
+            badge.textContent = `GATE ${pyq.year} PYQ`;
+            badge.className =
+              'ml-2 inline-block align-middle px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300 text-[10px] font-extrabold not-italic';
+            target.appendChild(badge);
+          }
+        }
+      }
+    }, 120);
+
+    return () => window.clearTimeout(timer);
+  }, [matchedPyqs, markdown, loading, pageIndex, pageMode]);
 
   const speakPodcastSection = (idx: number, rate = podcastRate) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || audioSections.length === 0) return;
@@ -1953,6 +2017,84 @@ export const BookReaderPage: React.FC = () => {
                   </div>
                 )}
               </div>
+            )}
+
+            {/* Auto-Visible PYQs Asked on This Topic (Zero clicks required) */}
+            {!loading && matchedPyqs.length > 0 && (
+              <details
+                open
+                className="mt-10 rounded-2xl border border-amber-500/35 bg-amber-500/5 p-4 space-y-3 text-xs"
+              >
+                <summary className="cursor-pointer font-extrabold text-amber-700 dark:text-amber-300 flex items-center justify-between gap-2 select-none">
+                  <span className="inline-flex items-center gap-2">
+                    <Award className="w-4 h-4" />
+                    GATE PYQs Asked on This Topic ({matchedPyqs.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      const session = {
+                        testTitle: `PYQ Drill: ${state.title || matchedTopic?.topic_name || 'Topic'}`,
+                        totalMinutes: Math.max(5, matchedPyqs.length * 3),
+                        questions: matchedPyqs.map((p, idx) => ({
+                          id: p.id,
+                          number: idx + 1,
+                          type: (p.options.length > 0 ? 'MCQ' : 'NAT') as 'MCQ' | 'NAT',
+                          marks: (idx % 2 === 0 ? 1 : 2) as 1 | 2,
+                          subject: p.subject,
+                          prompt: `[GATE ${p.year}] ${p.question}`,
+                          options: p.options.slice(0, 4).map((o, oi) => ({
+                            key: ['A', 'B', 'C', 'D'][oi] || String(oi + 1),
+                            text: o.replace(/^\(?[A-D][.)]\s*/i, ''),
+                          })),
+                          correctAnswer: p.correctAnswer,
+                          explanation: p.explanation,
+                        })),
+                      };
+                      navigate('/cbt/exam', { state: { session } });
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
+                  >
+                    Practice in CBT
+                  </button>
+                </summary>
+
+                <div className="space-y-3 pt-2">
+                  {matchedPyqs.map((p, idx) => (
+                    <div
+                      key={p.id}
+                      className="p-3 rounded-xl border border-current/15 bg-black/5 dark:bg-white/5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                          GATE {p.year} {p.paper && p.paper !== 'BOTH' ? `(${p.paper})` : ''} · {p.topic}
+                        </span>
+                        <span className="text-[10px] opacity-60">Q{idx + 1}</span>
+                      </div>
+                      <p className="font-semibold leading-relaxed">{p.question}</p>
+                      {p.options.length > 0 && (
+                        <ul className="space-y-1 pl-1 text-[11px] opacity-85">
+                          {p.options.map((opt, oi) => (
+                            <li key={oi}>{opt}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <details className="pt-1">
+                        <summary className="cursor-pointer text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                          Answer &amp; Proper Explanation
+                        </summary>
+                        <div className="mt-1.5 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1 text-[11px]">
+                          <div className="font-bold text-emerald-700 dark:text-emerald-300">
+                            Answer: {p.correctAnswer}
+                          </div>
+                          <div className="leading-relaxed opacity-90">{p.explanation}</div>
+                        </div>
+                      </details>
+                    </div>
+                  ))}
+                </div>
+              </details>
             )}
           </article>
         </div>

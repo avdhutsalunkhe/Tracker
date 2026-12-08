@@ -13,10 +13,12 @@ import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
 import { extractPyqQuestionsFromPaper, analyzeAndTitleMarkdownNote, MdNoteAnalysis } from '../lib/summarizer';
 import {
   PyqBankItem,
+  PyqPaperDomain,
   loadPyqBank,
   savePyqItemsToBank,
   syncPyqBankFromCloud,
 } from '../lib/pyqBank';
+import { MD_SAMPLE_NOTES, MD_SAMPLE_DPP, MD_SAMPLE_PYQ } from '../lib/mdSamples';
 import {
   MdLibraryBook,
   loadBookLibrary,
@@ -143,6 +145,7 @@ export const MdReaderPage: React.FC = () => {
   const [libraryBooks, setLibraryBooks] = useState<MdLibraryBook[]>(() => loadBookLibrary());
   const [convertingPdf, setConvertingPdf] = useState<string | null>(null);
   const [pyqBank, setPyqBank] = useState<PyqBankItem[]>(() => loadPyqBank());
+  const [pyqDomain, setPyqDomain] = useState<PyqPaperDomain>('BOTH');
   const [analyzingPyq, setAnalyzingPyq] = useState<string | null>(null);
   const [noteAnalysis, setNoteAnalysis] = useState<MdNoteAnalysis | null>(null);
   const [globalLibQuery, setGlobalLibQuery] = useState('');
@@ -176,7 +179,8 @@ export const MdReaderPage: React.FC = () => {
       setAnalyzingPyq('AI analyzing PYQs...');
       const { items } = await extractPyqQuestionsFromPaper(
         text,
-        file.name.replace(/\.(pdf|md|txt)$/i, '')
+        file.name.replace(/\.(pdf|md|txt)$/i, ''),
+        pyqDomain === 'BOTH' ? undefined : pyqDomain
       );
       const updated = savePyqItemsToBank(items, user?.id);
       setPyqBank(updated);
@@ -780,16 +784,28 @@ export const MdReaderPage: React.FC = () => {
               className="hidden"
             />
 
-            <button
-              type="button"
-              disabled={Boolean(analyzingPyq)}
-              onClick={() => pyqInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-purple-200 dark:border-purple-800 bg-purple-50/70 dark:bg-purple-950/30 hover:bg-purple-100 dark:hover:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-xs font-bold transition-colors disabled:opacity-60"
-              title={`Upload GATE PYQ Paper for AI analysis (${pyqBank.length} PYQs banked)`}
-            >
-              {analyzingPyq ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
-              {analyzingPyq ? analyzingPyq : `Upload PYQ Paper (${pyqBank.length})`}
-            </button>
+            <div className="inline-flex items-center rounded-xl border border-purple-200 dark:border-purple-800 bg-purple-50/70 dark:bg-purple-950/30 overflow-hidden">
+              <select
+                value={pyqDomain}
+                onChange={(e) => setPyqDomain(e.target.value as PyqPaperDomain)}
+                title="Select Paper Domain for PYQ"
+                className="px-2 py-1.5 bg-transparent text-purple-700 dark:text-purple-300 text-xs font-bold outline-none border-r border-purple-200 dark:border-purple-800"
+              >
+                <option value="BOTH">Auto</option>
+                <option value="CS">CS</option>
+                <option value="DA">DA</option>
+              </select>
+              <button
+                type="button"
+                disabled={Boolean(analyzingPyq)}
+                onClick={() => pyqInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-purple-100 dark:hover:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-xs font-bold transition-colors disabled:opacity-60"
+                title={`Upload GATE PYQ Paper for AI analysis (${pyqBank.length} PYQs banked)`}
+              >
+                {analyzingPyq ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                {analyzingPyq ? analyzingPyq : `PYQ Paper (${pyqBank.length})`}
+              </button>
+            </div>
             <input
               ref={pyqInputRef}
               type="file"
@@ -1392,6 +1408,56 @@ export const MdReaderPage: React.FC = () => {
           </button>
         </div>
       )}
+
+      {/* Markdown Format Samples (Notes · DPP · PYQ) */}
+      <details className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+        <summary className="px-4 py-3 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer flex items-center gap-2 select-none">
+          <FileText className="w-3.5 h-3.5 text-indigo-500" />
+          Markdown (.md) Format Samples (Notes · DPP · PYQ Paper)
+        </summary>
+        <div className="px-4 pb-4 grid grid-cols-1 lg:grid-cols-3 gap-3">
+          {(
+            [
+              { label: 'Study Notes Sample', title: 'Sample Study Notes', text: MD_SAMPLE_NOTES },
+              { label: 'DPP / Practice Sample', title: 'Sample DPP', text: MD_SAMPLE_DPP },
+              { label: 'PYQ Paper Sample', title: 'Sample GATE PYQ', text: MD_SAMPLE_PYQ },
+            ] as const
+          ).map((sample) => (
+            <div key={sample.label} className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{sample.label}</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(sample.text);
+                      showToast({ type: 'success', title: 'Copied Sample', message: `${sample.label} copied!` });
+                    }}
+                    className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-[10px] font-semibold"
+                  >
+                    Copy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTitle(sample.title);
+                      lastHtmlSyncRef.current = '';
+                      setMarkdown(sample.text);
+                      setMode('edit');
+                    }}
+                    className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-semibold"
+                  >
+                    Load
+                  </button>
+                </div>
+              </div>
+              <pre className="text-[10px] font-mono whitespace-pre-wrap bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-2.5 max-h-48 overflow-y-auto text-slate-600 dark:text-slate-300">
+                {sample.text}
+              </pre>
+            </div>
+          ))}
+        </div>
+      </details>
 
       {/* My Markdown Book Library (PDF -> MD Converted Books) */}
       <div className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 shadow-sm space-y-3">

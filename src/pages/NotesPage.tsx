@@ -43,6 +43,8 @@ import {
   deleteStudyDocument,
   formatFileSize,
 } from '../lib/studyDocuments';
+import { MD_SAMPLE_NOTES, MD_SAMPLE_DPP, MD_SAMPLE_PYQ } from '../lib/mdSamples';
+import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
 import {
   FileText,
   Upload,
@@ -687,10 +689,18 @@ export const NotesPage: React.FC = () => {
     try {
       const subj = subjectMap.get(activeTopic.subject_id);
       const paper = subj ? getSubjectPaper(subj.id, subj.name) : 'DA';
-      for (const file of files) {
+      for (const rawFile of files) {
+        let fileToUpload = rawFile;
+        if (rawFile.name.toLowerCase().endsWith('.pdf')) {
+          const converted = await convertPdfToMarkdown(rawFile);
+          const mdName = rawFile.name.replace(/\.pdf$/i, '.md');
+          fileToUpload = new File([converted.markdown], mdName, {
+            type: 'text/markdown;charset=utf-8',
+          });
+        }
         const doc = await uploadStudyDocument({
           userId,
-          file,
+          file: fileToUpload,
           paper,
           subjectId: activeTopic.subject_id,
           topicId: activeTopic.id,
@@ -698,7 +708,7 @@ export const NotesPage: React.FC = () => {
         });
         setCloudDocs((prev) => [doc, ...prev]);
         if (['md', 'markdown', 'txt'].includes(doc.file_type.toLowerCase())) {
-          const text = await file.text();
+          const text = await fileToUpload.text();
           setMdCache((prev) => ({ ...prev, [doc.id]: text }));
         }
       }
@@ -930,6 +940,40 @@ export const NotesPage: React.FC = () => {
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          <details className="w-full pt-2 border-t border-indigo-200/60 dark:border-slate-800">
+            <summary className="cursor-pointer text-[11px] font-bold text-indigo-700 dark:text-indigo-300 select-none">
+              Markdown (.md) Format Samples (Notes · DPP · PYQ)
+            </summary>
+            <div className="mt-2 grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {(
+                [
+                  { label: 'Notes .md Sample', text: MD_SAMPLE_NOTES },
+                  { label: 'DPP .md Sample', text: MD_SAMPLE_DPP },
+                  { label: 'PYQ .md Sample', text: MD_SAMPLE_PYQ },
+                ] as const
+              ).map((s) => (
+                <div key={s.label} className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-bold">
+                    <span>{s.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(s.text);
+                        showToast({ type: 'success', title: 'Copied Sample', message: `${s.label} copied to clipboard.` });
+                      }}
+                      className="px-2 py-0.5 rounded bg-indigo-600 text-white"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                  <pre className="text-[10px] font-mono whitespace-pre-wrap bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-2 max-h-36 overflow-y-auto">
+                    {s.text}
+                  </pre>
+                </div>
+              ))}
+            </div>
+          </details>
         </div>
       )}
 
@@ -2362,6 +2406,40 @@ export const NotesPage: React.FC = () => {
               {syllabusModalTest.syllabus}
             </p>
           </div>
+
+          <details className="w-full pt-2 border-t border-indigo-200/60 dark:border-slate-800">
+            <summary className="cursor-pointer text-[11px] font-bold text-indigo-700 dark:text-indigo-300 select-none">
+              Markdown (.md) Format Samples (Notes · DPP · PYQ)
+            </summary>
+            <div className="mt-2 grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {(
+                [
+                  { label: 'Notes .md Sample', text: MD_SAMPLE_NOTES },
+                  { label: 'DPP .md Sample', text: MD_SAMPLE_DPP },
+                  { label: 'PYQ .md Sample', text: MD_SAMPLE_PYQ },
+                ] as const
+              ).map((s) => (
+                <div key={s.label} className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-bold">
+                    <span>{s.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(s.text);
+                        showToast({ type: 'success', title: 'Copied Sample', message: `${s.label} copied to clipboard.` });
+                      }}
+                      className="px-2 py-0.5 rounded bg-indigo-600 text-white"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                  <pre className="text-[10px] font-mono whitespace-pre-wrap bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-2 max-h-36 overflow-y-auto">
+                    {s.text}
+                  </pre>
+                </div>
+              ))}
+            </div>
+          </details>
         </div>
       )}
 

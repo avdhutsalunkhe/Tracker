@@ -408,8 +408,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
       continue;
     }
 
-    // Standard Markdown Image ![alt](url)
-    const mdImgMatch = line.trim().match(/^!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)$/);
+    // Standard Markdown Image ![alt](url or data:image/...)
+    const mdImgMatch = line.trim().match(/^!\[([^\]]*)\]\(((?:https?:\/\/|data:image\/)[^)\s]+)\)$/);
     if (mdImgMatch) {
       const alt = mdImgMatch[1].trim();
       const src = mdImgMatch[2].trim();

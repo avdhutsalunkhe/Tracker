@@ -1,8 +1,11 @@
 import { pullCloudState, pushCloudState } from './cloudSync';
 
+export type PyqPaperDomain = 'CS' | 'DA' | 'BOTH';
+
 export interface PyqBankItem {
   id: string;
   year: string;
+  paper?: PyqPaperDomain;
   subject: string;
   topic: string;
   question: string;
@@ -14,6 +17,21 @@ export interface PyqBankItem {
 }
 
 const PYQ_BANK_KEY = 'avdhut_pyq_bank_v1';
+
+export function inferPaperDomain(text: string): PyqPaperDomain {
+  const lower = text.toLowerCase();
+  const isDa =
+    /\b(da|data science|machine learning|linear algebra|probability|statistics|eigen|svd|gradient descent|neural|regression|pandas|numpy|ai)\b/.test(
+      lower
+    );
+  const isCs =
+    /\b(cs|operating system|computer networks|coa|digital logic|toc|compiler|dbms|sql|cpu|paging|tcp|ip|dfa|nfa)\b/.test(
+      lower
+    );
+  if (isDa && !isCs) return 'DA';
+  if (isCs && !isDa) return 'CS';
+  return 'BOTH';
+}
 
 export function loadPyqBank(): PyqBankItem[] {
   try {
@@ -82,25 +100,38 @@ export async function syncPyqBankFromCloud(userId?: string): Promise<PyqBankItem
   return merged;
 }
 
+export function getPyqMatchKeywords(item: PyqBankItem): string[] {
+  return `${item.topic || ''} ${item.subject || ''}`
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 4 && !['gate', 'notes', 'paper', 'subject', 'topic', 'python'].includes(w));
+}
+
 export function matchPyqsToNotes(
   bank: PyqBankItem[],
   title?: string,
   markdown?: string,
-  subjectName?: string
+  subjectName?: string,
+  paperDomain?: PyqPaperDomain
 ): PyqBankItem[] {
   if (bank.length === 0) return [];
-  const haystack = `${title || ''} ${subjectName || ''} ${(markdown || '').slice(0, 6000)}`.toLowerCase();
+  const inferred = paperDomain || inferPaperDomain(`${title || ''} ${subjectName || ''}`);
+  const haystack = `${title || ''} ${subjectName || ''} ${(markdown || '').slice(0, 7000)}`.toLowerCase();
   const titleWords = `${title || ''} ${subjectName || ''}`
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 3 && !['lecture', 'notes', 'chapter', 'part', 'unit', 'gate'].includes(w));
+    .filter((w) => w.length >= 3 && !['lecture', 'lectures', 'notes', 'chapter', 'part', 'unit', 'gate'].includes(w));
 
   const scored = bank
+    .filter((item) => {
+      if (inferred === 'BOTH' || !item.paper || item.paper === 'BOTH') return true;
+      return item.paper === inferred;
+    })
     .map((item) => {
       let score = 0;
       const topicLower = (item.topic || '').toLowerCase();
       const subjLower = (item.subject || '').toLowerCase();
-      if (topicLower && haystack.includes(topicLower)) score += 5;
+      if (topicLower && haystack.includes(topicLower)) score += 6;
       if (subjLower && haystack.includes(subjLower)) score += 3;
       for (const w of titleWords) {
         if (topicLower.includes(w) || subjLower.includes(w) || item.question.toLowerCase().includes(w)) {

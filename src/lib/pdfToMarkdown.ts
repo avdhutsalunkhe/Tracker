@@ -135,8 +135,67 @@ export async function convertPdfToMarkdown(
     }
 
     flushParagraph();
-    if (mdLines.length > 0) {
-      pageMarkdowns.push(mdLines.join('\n'));
+    const extracted = mdLines.join('\n').trim();
+    if (extracted.length >= 25) {
+      pageMarkdowns.push(extracted);
+    } else {
+      // Scanned / handwritten PDF page (no selectable text): render to canvas & OCR via Gemini or embed image
+      try {
+        const viewport = page.getViewport({ scale: 1.35 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          const base64Data = dataUrl.split(',')[1] || '';
+
+          let ocrMarkdown = '';
+          const geminiKey = (
+            (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) ||
+            localStorage.getItem('avdhut_gemini_key_v1') ||
+            ''
+          ).trim();
+
+          if (geminiKey && base64Data) {
+            try {
+              if (geminiKey.startsWith('AQ.')) {
+                const resp = await fetch(
+                  `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(geminiKey)}`,
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      model: 'gemini-3.5-flash-lite',
+                      input: [
+                        { type: 'text', text: 'Transcribe these handwritten/slide GATE class notes into clean, well-structured Markdown with headings, formulas ($...$), and code blocks.' },
+                        { type: 'image', data: base64Data, mime_type: 'image/jpeg' },
+                      ],
+                    }),
+                  }
+                );
+                if (resp.ok) {
+                  const json = await resp.json();
+                  const steps = Array.isArray(json?.steps) ? json.steps : [];
+                  const modelStep = [...steps].reverse().find((s: { type?: string }) => s?.type === 'model_output');
+                  ocrMarkdown = modelStep?.content?.[0]?.text?.trim() || '';
+                }
+              }
+            } catch {
+              // fall back to embedded page image
+            }
+          }
+
+          if (ocrMarkdown.length >= 20) {
+            pageMarkdowns.push(`### Page ${p}\n\n${ocrMarkdown}`);
+          } else {
+            pageMarkdowns.push(`### Page ${p}\n\n![Page ${p}](${dataUrl})`);
+          }
+        }
+      } catch {
+        // ignore page render failure
+      }
     }
   }
 

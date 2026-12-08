@@ -1,4 +1,4 @@
-import { PyqBankItem } from './pyqBank';
+import { PyqBankItem, PyqPaperDomain, inferPaperDomain } from './pyqBank';
 
 export type SummarySource = 'openrouter' | 'groq' | 'gemini' | 'local';
 
@@ -575,13 +575,16 @@ export async function verifyNotesAccuracy(
  */
 export async function extractPyqQuestionsFromPaper(
   paperText: string,
-  sourceTitle: string
+  sourceTitle: string,
+  paperDomain?: PyqPaperDomain
 ): Promise<{ items: PyqBankItem[]; source: SummarySource }> {
+  const detectedDomain: PyqPaperDomain =
+    paperDomain || inferPaperDomain(`${sourceTitle} ${paperText.slice(0, 1200)}`);
   const clipped = paperText.trim().slice(0, 11000);
   const res = await callFreeAi(
-    'You are a GATE CS/DA PYQ extractor. Return ONLY valid JSON (no markdown fences) matching: [{"year":"2023","subject":"Algorithms","topic":"Dynamic Programming","question":"...","options":["(A) ...","(B) ...","(C) ...","(D) ..."],"correctAnswer":"A","explanation":"Step-by-step solution..."}]. Extract up to 12 clear questions with accurate answers & explanations.',
-    `Extract GATE PYQs from "${sourceTitle}":\n\n${clipped}`,
-    1500
+    'You are a GATE CS/DA PYQ extractor. Return ONLY valid JSON (no markdown fences) matching: [{"year":"2023","paper":"CS or DA","subject":"Algorithms","topic":"Dynamic Programming","question":"...","options":["(A) ...","(B) ...","(C) ...","(D) ..."],"correctAnswer":"A","explanation":"Step-by-step solution..."}]. Extract up to 15 clear questions with accurate answers & explanations.',
+    `Extract GATE (${detectedDomain}) PYQs from "${sourceTitle}":\n\n${clipped}`,
+    1600
   );
 
   const now = new Date().toISOString();
@@ -597,6 +600,10 @@ export async function extractPyqQuestionsFromPaper(
           .map((q, idx) => ({
             id: `pyq-${Date.now()}-${idx}`,
             year: String(q.year || 'GATE PYQ'),
+            paper:
+              q.paper === 'CS' || q.paper === 'DA'
+                ? q.paper
+                : detectedDomain,
             subject: String(q.subject || 'GATE CS/DA'),
             topic: String(q.topic || sourceTitle),
             question: String(q.question).trim(),
@@ -623,12 +630,13 @@ export async function extractPyqQuestionsFromPaper(
     return {
       id: `pyq-${Date.now()}-${idx}`,
       year: yearMatch ? yearMatch[1] : 'GATE PYQ',
+      paper: detectedDomain,
       subject: sourceTitle,
       topic: sourceTitle,
       question: qLine,
       options: optLines,
       correctAnswer: 'A',
-      explanation: 'Extracted from uploaded paper. Click Re-analyze when online for full AI solution.',
+      explanation: 'Extracted from uploaded paper.',
       sourceTitle,
       createdAt: now,
     };
