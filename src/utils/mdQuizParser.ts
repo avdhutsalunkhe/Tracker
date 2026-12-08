@@ -115,6 +115,32 @@ export function parseMdQuestions(mdText: string): ParsedMdQuestion[] {
             options.push({ key, text });
             continue;
           }
+
+          // Also detect table-formatted options like: | **(A)** | `(1, 2, 3)` | `3, 1, 2` |
+          if (line.trim().startsWith('|') && line.includes('|', 1)) {
+            const cells = line
+              .trim()
+              .replace(/^\||\|$/g, '')
+              .split('|')
+              .map((c) => c.trim());
+            if (cells.length >= 2) {
+              const firstCellMatch = cells[0].match(
+                /^(?:\*\*|__)?\(?([A-Ea-e])\)?(?:\*\*|__)?\.?$/
+              );
+              if (firstCellMatch) {
+                const key = firstCellMatch[1].toUpperCase();
+                const restText = cells
+                  .slice(1)
+                  .map((c) => c.trim())
+                  .filter(Boolean)
+                  .join('  |  ');
+                if (!options.some((o) => o.key === key)) {
+                  options.push({ key, text: restText || `Option ${key}` });
+                }
+                // Keep the table row in promptLines so the full table still renders in the prompt
+              }
+            }
+          }
         }
       }
 

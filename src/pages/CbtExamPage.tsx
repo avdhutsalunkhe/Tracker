@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { CbtQuestion, CbtSession, QuestionStatus } from './CbtSetupPage';
 import { GateCalculatorModal } from '../components/common/GateCalculatorModal';
+import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import {
   ChevronLeft, ChevronRight, Flag, RotateCcw, LogOut,
   Clock, AlertTriangle, CheckSquare, Hash, ZoomIn, ZoomOut,
@@ -73,33 +74,40 @@ function formatTime(sec: number) {
   return h > 0 ? `${padTime(h)}:${padTime(m)}:${padTime(s)}` : `${padTime(m)}:${padTime(s)}`;
 }
 
-function renderPromptContent(text: string) {
-  if (!text.includes('```')) {
-    return <div className="text-[15px] leading-relaxed text-slate-100 font-medium whitespace-pre-wrap">{text}</div>;
-  }
-
-  const parts = text.split(/(```[\s\S]*?```)/g);
-  return (
-    <div className="text-[15px] leading-relaxed text-slate-100 font-medium space-y-2">
-      {parts.map((part, idx) => {
-        if (part.startsWith('```')) {
-          const firstLineBreak = part.indexOf('\n');
-          const lang = part.slice(3, firstLineBreak).trim() || 'c';
-          const code = part.slice(firstLineBreak + 1, part.lastIndexOf('```')).trim();
-          return (
-            <div key={idx} className="my-3 rounded-xl overflow-hidden border border-slate-700 bg-[#0b101b] shadow-inner select-text">
-              <div className="px-3.5 py-1.5 bg-slate-800/90 border-b border-slate-700 flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold text-indigo-300 uppercase tracking-wider">{lang}</span>
-                <span className="text-[9px] text-slate-400 font-mono">Program Code</span>
-              </div>
-              <pre className="p-3.5 text-sm font-mono text-emerald-300 overflow-x-auto leading-relaxed">
-                <code>{code}</code>
-              </pre>
-            </div>
-          );
+function getEffectiveOptions(q: CbtQuestion): { key: string; text: string }[] {
+  if (q.options && q.options.length > 0) return q.options;
+  if (q.type === 'NAT') return [];
+  // Runtime fallback: extract table-formatted options if saved before parser update
+  const extracted: { key: string; text: string }[] = [];
+  for (const line of (q.prompt || '').split('\n')) {
+    if (line.trim().startsWith('|') && line.includes('|', 1)) {
+      const cells = line
+        .trim()
+        .replace(/^\||\|$/g, '')
+        .split('|')
+        .map((c) => c.trim());
+      if (cells.length >= 2) {
+        const m = cells[0].match(/^(?:\*\*|__)?\(?([A-Ea-e])\)?(?:\*\*|__)?\.?$/);
+        if (m) {
+          const key = m[1].toUpperCase();
+          if (!extracted.some((o) => o.key === key)) {
+            extracted.push({
+              key,
+              text: cells.slice(1).filter(Boolean).join('  |  ') || `Option ${key}`,
+            });
+          }
         }
-        return <div key={idx} className="whitespace-pre-wrap">{part}</div>;
-      })}
+      }
+    }
+  }
+  if (extracted.length > 0) return extracted;
+  return ['A', 'B', 'C', 'D'].map((k) => ({ key: k, text: `Option ${k}` }));
+}
+
+function renderPromptContent(text: string) {
+  return (
+    <div className="dark text-[15px] leading-relaxed text-slate-100 select-text">
+      <MarkdownRenderer text={text} />
     </div>
   );
 }
@@ -471,11 +479,11 @@ export const CbtExamPage: React.FC = () => {
             </div>
 
           {/* Options / NAT Input */}
-          <div className="px-5 pb-4 flex-1">
+          <div className="px-1 sm:px-2 pb-4 flex-1">
             {/* MCQ */}
             {q.type === 'MCQ' && (
               <div className="space-y-2 mt-2">
-                {q.options.map(opt => {
+                {getEffectiveOptions(q).map(opt => {
                   const selected = getAnswer() === opt.key;
                   return (
                     <button
@@ -492,7 +500,9 @@ export const CbtExamPage: React.FC = () => {
                       }`}>
                         {opt.key}
                       </span>
-                      <span className="text-sm leading-relaxed">{opt.text}</span>
+                      <div className="dark text-sm leading-relaxed flex-1 min-w-0">
+                        <MarkdownRenderer text={opt.text} />
+                      </div>
                     </button>
                   );
                 })}
@@ -505,7 +515,7 @@ export const CbtExamPage: React.FC = () => {
                 <p className="text-[11px] text-amber-400 font-semibold mb-3">
                   ⚠ MSQ — Select ALL correct options. No negative marking.
                 </p>
-                {q.options.map(opt => {
+                {getEffectiveOptions(q).map(opt => {
                   const selected = msqSelected.includes(opt.key);
                   return (
                     <button
@@ -522,7 +532,9 @@ export const CbtExamPage: React.FC = () => {
                       }`}>
                         {selected ? '✓' : opt.key}
                       </span>
-                      <span className="text-sm leading-relaxed">{opt.key}. {opt.text}</span>
+                      <div className="dark text-sm leading-relaxed flex-1 min-w-0">
+                        <MarkdownRenderer text={`**${opt.key}.** ${opt.text}`} />
+                      </div>
                     </button>
                   );
                 })}
