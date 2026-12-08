@@ -5,6 +5,7 @@ import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { buildStudyDigestEmail, loadEmailPrefs, sendSmtpEmail } from '../lib/emailNotifications';
+import { humanizeTechnicalSpeech, pickBestEnglishVoice } from '../lib/podcastSpeech';
 
 export const RevisionsPage: React.FC = () => {
   const { topics, subjects, tasks, mistakes, flashcards } = useData();
@@ -73,9 +74,12 @@ export const RevisionsPage: React.FC = () => {
     if (items.length === 0) return;
     window.speechSynthesis.cancel();
     setPodcastOn(true);
+    const voice = pickBestEnglishVoice();
     items.forEach((text, idx) => {
-      const u = new SpeechSynthesisUtterance(text);
+      const u = new SpeechSynthesisUtterance(humanizeTechnicalSpeech(text));
+      if (voice) u.voice = voice;
       u.rate = 1.05;
+      u.pitch = 1.02;
       if (idx === items.length - 1) {
         u.onend = () => setPodcastOn(false);
       }

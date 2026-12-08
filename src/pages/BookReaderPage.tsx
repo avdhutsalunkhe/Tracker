@@ -26,6 +26,11 @@ import {
 } from '../lib/summarizer';
 import { saveLastReadingSession } from '../lib/bookLibrary';
 import {
+  pickBestEnglishVoice,
+  humanizeTechnicalSpeech,
+  splitIntoSpeechChunks,
+} from '../lib/podcastSpeech';
+import {
   PyqBankItem,
   loadPyqBank,
   syncPyqBankFromCloud,
@@ -696,17 +701,31 @@ export const BookReaderPage: React.FC = () => {
     setPodcastOpen(true);
     setPodcastPlaying(true);
 
-    const utter = new SpeechSynthesisUtterance(`${sec.title}. ${sec.text}`);
-    utter.rate = rate;
-    utter.onend = () => {
-      if (safeIdx + 1 < audioSections.length) {
-        speakPodcastSection(safeIdx + 1, rate);
-      } else {
-        setPodcastPlaying(false);
+    const spokenTitle = humanizeTechnicalSpeech(sec.title);
+    const spokenBody = humanizeTechnicalSpeech(sec.text);
+    const chunks = splitIntoSpeechChunks(`${spokenTitle}. ${spokenBody}`);
+    const voice = pickBestEnglishVoice();
+
+    let chunkIdx = 0;
+    const speakNextChunk = () => {
+      if (chunkIdx >= chunks.length) {
+        if (safeIdx + 1 < audioSections.length) {
+          speakPodcastSection(safeIdx + 1, rate);
+        } else {
+          setPodcastPlaying(false);
+        }
+        return;
       }
+      const utter = new SpeechSynthesisUtterance(chunks[chunkIdx++]);
+      if (voice) utter.voice = voice;
+      utter.rate = rate;
+      utter.pitch = 1.02;
+      utter.onend = speakNextChunk;
+      utter.onerror = () => setPodcastPlaying(false);
+      window.speechSynthesis.speak(utter);
     };
-    utter.onerror = () => setPodcastPlaying(false);
-    window.speechSynthesis.speak(utter);
+
+    speakNextChunk();
 
     if ('mediaSession' in navigator) {
       try {
