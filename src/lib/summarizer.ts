@@ -479,16 +479,22 @@ export async function generateMindMapFromNotes(
 export async function generateMistakeTrapQuiz(
   mistakes: Array<{ title: string; category: string; fix_note?: string | null }>
 ): Promise<QuizResult> {
-  const sample = mistakes.slice(0, 8);
+  const sample = mistakes.slice(0, 10);
   const promptText = sample
     .map((m, i) => `${i + 1}. [${m.category}] ${m.title}${m.fix_note ? ` (Fix: ${m.fix_note})` : ''}`)
     .join('\n');
 
-  const res = await callFreeAi(
-    'You are a GATE CS/DA coach. Return ONLY valid JSON (no markdown fences) matching: [{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"...","tag":"Mistake Trap","marks":2}]. Generate up to 5 tricky GATE MCQs directly testing these past mistakes so the student never repeats them.',
-    `Student's recent mistakes:\n${promptText}`,
-    1200
-  );
+  const sysPrompt =
+    'You are a strict GATE CS/DA coach. Return ONLY valid JSON (no markdown fences) matching: [{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"Step-by-step GATE explanation...","tag":"Mistake Trap","marks":2}]. Generate exactly 5 tricky GATE MCQs directly testing these past mistakes and their edge cases so the student never repeats them.';
+  const usrPrompt = `Student's recent mistakes:\n${promptText}`;
+
+  let res: { text: string; source: SummarySource } | null = null;
+  const gem = await callGeminiOnly(sysPrompt, usrPrompt, 1400);
+  if (gem) {
+    res = { text: gem, source: 'gemini' };
+  } else {
+    res = await callFreeAi(sysPrompt, usrPrompt, 1400);
+  }
 
   if (res) {
     try {

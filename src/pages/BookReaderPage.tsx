@@ -2378,26 +2378,64 @@ export const BookReaderPage: React.FC = () => {
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {scopedMistakes.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setShowMistakesModal(false);
-                      setShowQuizModal(true);
-                      setQuizLoading(true);
-                      setQuizAnswers({});
-                      try {
+                  <>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setShowMistakesModal(false);
+                        setShowQuizModal(true);
+                        setQuizLoading(true);
+                        setQuizAnswers({});
+                        try {
+                          const res = await generateMistakeTrapQuiz(scopedMistakes);
+                          setQuizQuestions(res.questions);
+                        } finally {
+                          setQuizLoading(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold"
+                      title="Generate 5-question AI quiz targeting your mistakes"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      AI Quiz (5 Qs)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setShowMistakesModal(false);
+                        showToast({
+                          type: 'info',
+                          title: 'Building AI Mistake Test...',
+                          message: 'Creating a GATE CBT test from your mistakes.',
+                        });
                         const res = await generateMistakeTrapQuiz(scopedMistakes);
-                        setQuizQuestions(res.questions);
-                      } finally {
-                        setQuizLoading(false);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold"
-                    title="Turn your logged mistakes into a 5-question GATE trap drill"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    Quiz Mistakes
-                  </button>
+                        const session = {
+                          testTitle: `AI Mistake Trap Test (${res.questions.length} Qs)`,
+                          totalMinutes: Math.max(5, res.questions.length * 3),
+                          questions: res.questions.map((q, idx) => ({
+                            id: `mistake-cbt-${Date.now()}-${idx}`,
+                            number: idx + 1,
+                            type: 'MCQ' as const,
+                            marks: (q.marks || 2) as 1 | 2,
+                            subject: state.title || 'Mistake Trap Drill',
+                            prompt: q.question,
+                            options: q.options.map((opt, oi) => ({
+                              key: ['A', 'B', 'C', 'D'][oi] || String(oi + 1),
+                              text: opt.replace(/^\(?[A-D][.)]\s*/i, ''),
+                            })),
+                            correctAnswer: ['A', 'B', 'C', 'D'][q.correctIndex] || 'A',
+                            explanation: q.explanation,
+                          })),
+                        };
+                        navigate('/cbt/exam', { state: { session } });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold"
+                      title="Launch full GATE CBT exam from your mistakes"
+                    >
+                      <Play className="w-3 h-3" />
+                      CBT Test
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
