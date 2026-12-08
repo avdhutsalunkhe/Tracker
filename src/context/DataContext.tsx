@@ -1723,6 +1723,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       mistakes: data.mistakes,
       flashcards: data.flashcards,
       defaultEmail: user.email,
+      userId: user.id,
     }).catch(() => {});
   }, [loading, user?.email, data.topics, data.subjects, data.tasks, data.mistakes, data.flashcards]);
 

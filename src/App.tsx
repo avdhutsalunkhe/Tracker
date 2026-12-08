@@ -133,6 +133,7 @@ const AppContent: React.FC = () => {
       const sentTitles = await checkAndSendTimedTaskEmails({
         tasks: tasksRef.current,
         defaultEmail: user.email || '',
+        userId: user.id,
       });
       for (const title of sentTitles) {
         showToast({

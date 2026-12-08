@@ -2,6 +2,7 @@ import { format } from 'date-fns';
 import { GateTopic, MistakeLog, Flashcard, DailyTask, GateSubject, AllottedSlot } from '../types';
 import { getRevisionStage } from './constants';
 import { apiUrl } from './apiBase';
+import { supabase, isSupabaseConfigured } from './supabase';
 
 const EMAIL_PREFS_KEY = 'avdhut_smtp_email_prefs_v1';
 const LAST_AUTO_EMAIL_KEY = 'avdhut_last_auto_email_date_v1';
@@ -11,6 +12,83 @@ const LAST_AUTO_EMAIL_KEY = 'avdhut_last_auto_email_date_v1';
 let isSendingDailyDigest = false;
 let isCheckingTaskEmails = false;
 const inFlightTaskKeys = new Set<string>();
+
+/**
+ * Acquires a cross-device atomic pre-send lock in Supabase `sent_email_logs`.
+ * Returns `true` if this caller owns the lock and should send the email,
+ * or `false` if another tab/device already claimed/sent any of `dedupKeys`.
+ */
+async function acquireSupabaseEmailLock(params: {
+  userId?: string;
+  dedupKeys: string[];
+  emailType: 'task_reminder' | 'daily_digest';
+  taskId?: string;
+  sentDate: string;
+}): Promise<boolean> {
+  const { userId, dedupKeys, emailType, taskId, sentDate } = params;
+  if (!userId || !isSupabaseConfigured || !supabase || dedupKeys.length === 0) {
+    return true; // Fallback to localStorage lock when offline / no Supabase user
+  }
+
+  try {
+    // 1. Fast check if any dedupKey already exists (covers ID vs signature match)
+    const { data: existing, error: selectErr } = await supabase
+      .from('sent_email_logs')
+      .select('dedup_key')
+      .eq('user_id', userId)
+      .in('dedup_key', dedupKeys)
+      .limit(1);
+
+    if (selectErr) {
+      // Table might not exist yet before migration runs — fall back to localStorage
+      return true;
+    }
+    if (existing && existing.length > 0) {
+      return false;
+    }
+
+    // 2. Atomic insert of primary dedupKey (UNIQUE(user_id, dedup_key) prevents races)
+    const rows = dedupKeys.map((k) => ({
+      user_id: userId,
+      dedup_key: k,
+      email_type: emailType,
+      task_id: taskId || null,
+      sent_date: sentDate,
+    }));
+
+    const { error: insertErr } = await supabase.from('sent_email_logs').insert(rows[0]);
+    if (insertErr) {
+      if (insertErr.code === '23505') {
+        return false; // Another device/tab won the race
+      }
+      return true;
+    }
+
+    // Record secondary dedup keys (best-effort)
+    if (rows.length > 1) {
+      await supabase.from('sent_email_logs').upsert(rows.slice(1), {
+        onConflict: 'user_id,dedup_key',
+        ignoreDuplicates: true,
+      });
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+async function releaseSupabaseEmailLock(userId: string | undefined, dedupKeys: string[]): Promise<void> {
+  if (!userId || !isSupabaseConfigured || !supabase || dedupKeys.length === 0) return;
+  try {
+    await supabase
+      .from('sent_email_logs')
+      .delete()
+      .eq('user_id', userId)
+      .in('dedup_key', dedupKeys);
+  } catch {
+    // ignore
+  }
+}
 
 export interface EmailNotificationPrefs {
   enabled: boolean;
@@ -209,6 +287,7 @@ export async function maybeSendAutoDailyEmail(params: {
   mistakes: MistakeLog[];
   flashcards: Flashcard[];
   defaultEmail?: string;
+  userId?: string;
 }): Promise<void> {
   if (isSendingDailyDigest) return;
   const prefs = loadEmailPrefs(params.defaultEmail || '');
@@ -224,8 +303,24 @@ export async function maybeSendAutoDailyEmail(params: {
   const digest = buildStudyDigestEmail({ ...params, prefs });
   if (!digest.hasContent) return;
 
+  const digestKey = `digest:${todayStr}`;
   isSendingDailyDigest = true;
   try {
+    const acquired = await acquireSupabaseEmailLock({
+      userId: params.userId,
+      dedupKeys: [digestKey],
+      emailType: 'daily_digest',
+      sentDate: todayStr,
+    });
+    if (!acquired) {
+      try {
+        localStorage.setItem(LAST_AUTO_EMAIL_KEY, todayStr);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     // Mark before sending so overlapping tabs/effects cannot send a duplicate
     try {
       localStorage.setItem(LAST_AUTO_EMAIL_KEY, todayStr);
@@ -242,6 +337,7 @@ export async function maybeSendAutoDailyEmail(params: {
     });
 
     if (!res.ok) {
+      await releaseSupabaseEmailLock(params.userId, [digestKey]);
       try {
         localStorage.removeItem(LAST_AUTO_EMAIL_KEY);
       } catch {
@@ -299,6 +395,7 @@ const SENT_TASK_REMINDERS_KEY = 'avdhut_sent_task_emails_v1';
 export async function checkAndSendTimedTaskEmails(params: {
   tasks: DailyTask[];
   defaultEmail?: string;
+  userId?: string;
 }): Promise<string[]> {
   if (isCheckingTaskEmails) return [];
 
@@ -353,7 +450,7 @@ export async function checkAndSendTimedTaskEmails(params: {
       }
 
       if (nowHHMM >= taskTime) {
-        // Lock & persist BEFORE awaiting network request so no concurrent run/tab sends twice
+        // Lock locally & in Supabase BEFORE awaiting network request so no device/tab sends twice
         inFlightTaskKeys.add(idKey);
         inFlightTaskKeys.add(sigKey);
         sentMap[idKey] = `pending:${Date.now()}`;
@@ -361,6 +458,25 @@ export async function checkAndSendTimedTaskEmails(params: {
         saveSentMap(sentMap);
 
         try {
+          const acquired = await acquireSupabaseEmailLock({
+            userId: params.userId,
+            dedupKeys: [sigKey, idKey],
+            emailType: 'task_reminder',
+            taskId: task.id,
+            sentDate: todayStr,
+          });
+
+          if (!acquired) {
+            const stamp = new Date().toISOString();
+            const latestMap = loadSentMap();
+            latestMap[idKey] = stamp;
+            latestMap[sigKey] = stamp;
+            sentMap[idKey] = stamp;
+            sentMap[sigKey] = stamp;
+            saveSentMap(latestMap);
+            continue;
+          }
+
           const res = await sendSmtpEmail({
             to: prefs.recipientEmail.trim(),
             subject: `Task Reminder (${taskTime}): ${cleanTitle}`,
@@ -383,6 +499,7 @@ export async function checkAndSendTimedTaskEmails(params: {
             triggered.push(cleanTitle);
           } else {
             // Rollback pending marker only if SMTP send actually failed
+            await releaseSupabaseEmailLock(params.userId, [sigKey, idKey]);
             delete latestMap[idKey];
             delete latestMap[sigKey];
             delete sentMap[idKey];
