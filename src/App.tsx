@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
@@ -123,12 +123,15 @@ const AppContent: React.FC = () => {
     };
   }, [navigate]);
 
-  // 30-second background check for timed [HH:mm] tasks -> automatic SMTP email
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
+
+  // 30-second background check for timed [HH:mm] tasks -> automatic SMTP email (single mail per task)
   useEffect(() => {
     if (!user) return;
     const runCheck = async () => {
       const sentTitles = await checkAndSendTimedTaskEmails({
-        tasks,
+        tasks: tasksRef.current,
         defaultEmail: user.email || '',
       });
       for (const title of sentTitles) {
@@ -142,7 +145,7 @@ const AppContent: React.FC = () => {
     runCheck();
     const id = window.setInterval(runCheck, 30_000);
     return () => window.clearInterval(id);
-  }, [user, tasks, showToast]);
+  }, [user, showToast]);
 
   // Global keyboard-first shortcuts (S: start/pause timer, T: Today, M: Tests & Mistakes)
   useEffect(() => {

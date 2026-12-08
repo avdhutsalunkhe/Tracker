@@ -6,6 +6,12 @@ import { apiUrl } from './apiBase';
 const EMAIL_PREFS_KEY = 'avdhut_smtp_email_prefs_v1';
 const LAST_AUTO_EMAIL_KEY = 'avdhut_last_auto_email_date_v1';
 
+// Module-level locks prevent concurrent/duplicate sends from React StrictMode,
+// rapid state updates, or overlapping 30s intervals.
+let isSendingDailyDigest = false;
+let isCheckingTaskEmails = false;
+const inFlightTaskKeys = new Set<string>();
+
 export interface EmailNotificationPrefs {
   enabled: boolean;
   recipientEmail: string;
@@ -204,6 +210,7 @@ export async function maybeSendAutoDailyEmail(params: {
   flashcards: Flashcard[];
   defaultEmail?: string;
 }): Promise<void> {
+  if (isSendingDailyDigest) return;
   const prefs = loadEmailPrefs(params.defaultEmail || '');
   if (!prefs.enabled || !prefs.recipientEmail.trim()) return;
 
@@ -217,20 +224,32 @@ export async function maybeSendAutoDailyEmail(params: {
   const digest = buildStudyDigestEmail({ ...params, prefs });
   if (!digest.hasContent) return;
 
-  const res = await sendSmtpEmail({
-    to: prefs.recipientEmail.trim(),
-    subject: digest.subject,
-    html: digest.html,
-    text: digest.text,
-    prefs,
-  });
-
-  if (res.ok) {
+  isSendingDailyDigest = true;
+  try {
+    // Mark before sending so overlapping tabs/effects cannot send a duplicate
     try {
       localStorage.setItem(LAST_AUTO_EMAIL_KEY, todayStr);
     } catch {
       // ignore
     }
+
+    const res = await sendSmtpEmail({
+      to: prefs.recipientEmail.trim(),
+      subject: digest.subject,
+      html: digest.html,
+      text: digest.text,
+      prefs,
+    });
+
+    if (!res.ok) {
+      try {
+        localStorage.removeItem(LAST_AUTO_EMAIL_KEY);
+      } catch {
+        // ignore
+      }
+    }
+  } finally {
+    isSendingDailyDigest = false;
   }
 }
 
@@ -275,62 +294,110 @@ const SENT_TASK_REMINDERS_KEY = 'avdhut_sent_task_emails_v1';
 
 /**
  * Checks today's uncompleted tasks with a `[HH:mm]` time prefix and sends
- * an automatic SMTP email when that time arrives.
+ * a SINGLE automatic SMTP email per task when that time arrives.
  */
 export async function checkAndSendTimedTaskEmails(params: {
   tasks: DailyTask[];
   defaultEmail?: string;
 }): Promise<string[]> {
+  if (isCheckingTaskEmails) return [];
+
   const prefs = loadEmailPrefs(params.defaultEmail || '');
   if (!prefs.enabled || !prefs.recipientEmail.trim()) return [];
 
-  const now = new Date();
-  const todayStr = format(now, 'yyyy-MM-dd');
-  const nowHHMM = format(now, 'HH:mm');
-
-  let sentMap: Record<string, string> = {};
+  isCheckingTaskEmails = true;
   try {
-    const raw = localStorage.getItem(SENT_TASK_REMINDERS_KEY);
-    if (raw) sentMap = JSON.parse(raw);
-  } catch {
-    sentMap = {};
-  }
+    const now = new Date();
+    const todayStr = format(now, 'yyyy-MM-dd');
+    const nowHHMM = format(now, 'HH:mm');
 
-  const triggered: string[] = [];
-  const todayPending = params.tasks.filter((t) => t.task_date === todayStr && !t.completed);
+    const loadSentMap = (): Record<string, string> => {
+      try {
+        const raw = localStorage.getItem(SENT_TASK_REMINDERS_KEY);
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return {};
+      }
+    };
 
-  for (const task of todayPending) {
-    const m = task.title.match(/^\[(\d{2}:\d{2})\]\s*(.+)$/);
-    if (!m) continue;
-    const taskTime = m[1];
-    const cleanTitle = m[2];
-    const sentKey = `${todayStr}:${task.id}`;
-    if (sentMap[sentKey]) continue;
+    const saveSentMap = (map: Record<string, string>) => {
+      try {
+        localStorage.setItem(SENT_TASK_REMINDERS_KEY, JSON.stringify(map));
+      } catch {
+        // ignore
+      }
+    };
 
-    if (nowHHMM >= taskTime) {
-      const res = await sendSmtpEmail({
-        to: prefs.recipientEmail.trim(),
-        subject: `Task Reminder (${taskTime}): ${cleanTitle}`,
-        html: `<div style="font-family:Inter,Arial,sans-serif;line-height:1.6;">
-          <h3>Task Reminder — ${taskTime}</h3>
-          <p><strong>${cleanTitle}</strong> (${task.priority} priority)</p>
-        </div>`,
-        text: `Task Reminder (${taskTime}): ${cleanTitle} (${task.priority} priority)`,
-        prefs,
-      });
-      if (res.ok) {
-        sentMap[sentKey] = new Date().toISOString();
-        triggered.push(cleanTitle);
+    const sentMap = loadSentMap();
+    const triggered: string[] = [];
+    const todayPending = params.tasks.filter((t) => t.task_date === todayStr && !t.completed);
+
+    for (const task of todayPending) {
+      const m = task.title.match(/^\[(\d{2}:\d{2})\]\s*(.+)$/);
+      if (!m) continue;
+      const taskTime = m[1];
+      const cleanTitle = m[2].trim();
+
+      // Deduplicate by BOTH task.id and normalized (date + time + title) signature
+      // so optimistic local ID -> Supabase UUID swap never sends a second email.
+      const idKey = `${todayStr}:${task.id}`;
+      const sigKey = `${todayStr}:${taskTime}:${cleanTitle.toLowerCase()}`;
+
+      if (
+        sentMap[idKey] ||
+        sentMap[sigKey] ||
+        inFlightTaskKeys.has(idKey) ||
+        inFlightTaskKeys.has(sigKey)
+      ) {
+        continue;
+      }
+
+      if (nowHHMM >= taskTime) {
+        // Lock & persist BEFORE awaiting network request so no concurrent run/tab sends twice
+        inFlightTaskKeys.add(idKey);
+        inFlightTaskKeys.add(sigKey);
+        sentMap[idKey] = `pending:${Date.now()}`;
+        sentMap[sigKey] = `pending:${Date.now()}`;
+        saveSentMap(sentMap);
+
+        try {
+          const res = await sendSmtpEmail({
+            to: prefs.recipientEmail.trim(),
+            subject: `Task Reminder (${taskTime}): ${cleanTitle}`,
+            html: `<div style="font-family:Inter,Arial,sans-serif;line-height:1.6;">
+              <h3>Task Reminder — ${taskTime}</h3>
+              <p><strong>${cleanTitle}</strong> (${task.priority} priority)</p>
+            </div>`,
+            text: `Task Reminder (${taskTime}): ${cleanTitle} (${task.priority} priority)`,
+            prefs,
+          });
+
+          const latestMap = loadSentMap();
+          if (res.ok) {
+            const stamp = new Date().toISOString();
+            latestMap[idKey] = stamp;
+            latestMap[sigKey] = stamp;
+            sentMap[idKey] = stamp;
+            sentMap[sigKey] = stamp;
+            saveSentMap(latestMap);
+            triggered.push(cleanTitle);
+          } else {
+            // Rollback pending marker only if SMTP send actually failed
+            delete latestMap[idKey];
+            delete latestMap[sigKey];
+            delete sentMap[idKey];
+            delete sentMap[sigKey];
+            saveSentMap(latestMap);
+          }
+        } finally {
+          inFlightTaskKeys.delete(idKey);
+          inFlightTaskKeys.delete(sigKey);
+        }
       }
     }
-  }
 
-  if (triggered.length > 0) {
-    try {
-      localStorage.setItem(SENT_TASK_REMINDERS_KEY, JSON.stringify(sentMap));
-    } catch {
-      // ignore
-    }
+    return triggered;
+  } finally {
+    isCheckingTaskEmails = false;
   }
-  return triggered;
 }
