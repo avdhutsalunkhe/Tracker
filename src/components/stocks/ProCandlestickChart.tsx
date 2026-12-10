@@ -99,6 +99,8 @@ export const ProCandlestickChart: React.FC<ProCandlestickChartProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const mainSeriesRef = useRef<ISeriesApi<any> | null>(null);
+  const lastSymbolTfRef = useRef<string>('');
+  const savedRangeRef = useRef<{ from: number; to: number } | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hoverBar, setHoverBar] = useState<Candle | null>(null);
@@ -194,9 +196,35 @@ export const ProCandlestickChart: React.FC<ProCandlestickChartProps> = ({
       indexed: PriceScaleMode.IndexedTo100,
     };
 
+    const curKey = `${symbol}|${isIntraday}`;
+    const isSameSymbolTf = lastSymbolTfRef.current === curKey;
+    if (isSameSymbolTf && chartRef.current) {
+      try {
+        const curRange = chartRef.current.timeScale().getVisibleLogicalRange();
+        if (curRange) savedRangeRef.current = { from: curRange.from, to: curRange.to };
+      } catch {
+        // ignore
+      }
+    } else {
+      savedRangeRef.current = null;
+      lastSymbolTfRef.current = curKey;
+    }
+
     const chart = createChart(container, {
       width: container.clientWidth,
       height: document.fullscreenElement ? window.innerHeight - 100 : height,
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: true,
+      },
+      handleScale: {
+        mouseWheel: true,
+        pinch: true,
+        axisPressedMouseMove: { time: true, price: true },
+        axisDoubleClickReset: { time: true, price: true },
+      },
       layout: {
         background: { type: ColorType.Solid, color: isDark ? '#0f172a' : '#ffffff' },
         textColor: isDark ? '#94a3b8' : '#475569',
@@ -408,7 +436,15 @@ export const ProCandlestickChart: React.FC<ProCandlestickChartProps> = ({
       }
     }
 
-    chart.timeScale().fitContent();
+    if (savedRangeRef.current) {
+      try {
+        chart.timeScale().setVisibleLogicalRange(savedRangeRef.current);
+      } catch {
+        chart.timeScale().fitContent();
+      }
+    } else {
+      chart.timeScale().fitContent();
+    }
 
     const barMap = new Map<number, Candle>();
     transformed.forEach((b) => barMap.set(b.ts, b));
@@ -915,6 +951,57 @@ export const ProCandlestickChart: React.FC<ProCandlestickChartProps> = ({
         style={{ height: isFullscreen ? 'calc(100vh - 100px)' : `${height}px` }}
       >
         <div ref={containerRef} className="w-full h-full" />
+
+        {/* Dedicated Zoom In / Zoom Out / Fit Controls */}
+        <div className="absolute bottom-8 right-16 z-20 inline-flex items-center gap-1 rounded-xl bg-slate-900/80 text-white border border-slate-700/80 backdrop-blur-xs p-1 text-[11px] font-bold shadow-md">
+          <button
+            type="button"
+            onClick={() => {
+              const ts = chartRef.current?.timeScale();
+              const r = ts?.getVisibleLogicalRange();
+              if (!ts || !r) return;
+              const span = r.to - r.from;
+              const delta = Math.max(2, span * 0.2);
+              const next = { from: r.from + delta, to: r.to };
+              if (next.to - next.from >= 5) {
+                savedRangeRef.current = next;
+                ts.setVisibleLogicalRange(next);
+              }
+            }}
+            title="Zoom In"
+            className="w-6 h-6 rounded-lg hover:bg-slate-700 flex items-center justify-center"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const ts = chartRef.current?.timeScale();
+              const r = ts?.getVisibleLogicalRange();
+              if (!ts || !r) return;
+              const span = r.to - r.from;
+              const delta = Math.max(2, span * 0.25);
+              const next = { from: r.from - delta, to: r.to + delta * 0.2 };
+              savedRangeRef.current = next;
+              ts.setVisibleLogicalRange(next);
+            }}
+            title="Zoom Out"
+            className="w-6 h-6 rounded-lg hover:bg-slate-700 flex items-center justify-center"
+          >
+            −
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              savedRangeRef.current = null;
+              chartRef.current?.timeScale().fitContent();
+            }}
+            title="Reset Zoom (Fit All)"
+            className="px-1.5 h-6 rounded-lg hover:bg-slate-700 text-[10px]"
+          >
+            Fit
+          </button>
+        </div>
 
         {!hideAllDrawings && (
           <svg

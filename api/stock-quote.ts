@@ -1,5 +1,61 @@
+import { MongoClient } from 'mongodb';
+
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+let cachedQuoteMongoPromise: Promise<MongoClient> | null = null;
+
+function sanitizeMongoUri(raw: string): string {
+  const m = raw.match(/^(mongodb(?:\+srv)?:\/\/)([^:]+):(.+)@([^@/]+.*)$/i);
+  if (!m) return raw;
+  const [, proto, user, pass, rest] = m;
+  const safePass = pass.includes('%40') ? pass : encodeURIComponent(pass);
+  return `${proto}${encodeURIComponent(decodeURIComponent(user))}:${safePass}@${rest}`;
+}
+
+async function persistQuoteSnapshotToMongo(payload: {
+  symbol: string;
+  shortName: string;
+  exchangeName: string;
+  interval: string;
+  range: string;
+  regularMarketPrice: number;
+  previousClose: number;
+  dayHigh: number;
+  dayLow: number;
+  candles: unknown[];
+}) {
+  const rawUri = (process.env.MONGODB_URI || '').trim();
+  if (!rawUri) return;
+  try {
+    if (!cachedQuoteMongoPromise) {
+      const client = new MongoClient(sanitizeMongoUri(rawUri), {
+        serverSelectionTimeoutMS: 5000,
+        connectTimeoutMS: 5000,
+        autoSelectFamily: false,
+      });
+      cachedQuoteMongoPromise = client.connect().catch((err) => {
+        cachedQuoteMongoPromise = null;
+        throw err;
+      });
+    }
+    const client = await cachedQuoteMongoPromise;
+    const db = client.db((process.env.MONGODB_DB || 'tracker_trading').trim() || 'tracker_trading');
+    await db.collection('stock_market_snapshots').updateOne(
+      { symbol: payload.symbol, interval: payload.interval, range: payload.range },
+      {
+        $set: {
+          ...payload,
+          candles: payload.candles.slice(-300),
+          updatedAt: new Date().toISOString(),
+        },
+      },
+      { upsert: true }
+    );
+  } catch {
+    // non-fatal background snapshot
+  }
+}
 
 async function fetchYahooChart(symbol: string, interval: string, range: string) {
   const hosts = ['query2.finance.yahoo.com', 'query1.finance.yahoo.com'];
@@ -172,7 +228,7 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    res.status(200).json({
+    const responsePayload = {
       symbol: meta.symbol || rawSymbol,
       shortName: meta.shortName || meta.longName || rawSymbol,
       currency: meta.currency || 'INR',
@@ -182,7 +238,23 @@ export default async function handler(req: any, res: any) {
       dayHigh: meta.regularMarketDayHigh ?? Math.max(...candles.map((c) => c.high), 0),
       dayLow: meta.regularMarketDayLow ?? Math.min(...candles.map((c) => c.low), 0),
       candles,
+    };
+
+    // Persist API market data snapshot directly into MongoDB (non-blocking)
+    void persistQuoteSnapshotToMongo({
+      symbol: responsePayload.symbol,
+      shortName: responsePayload.shortName,
+      exchangeName: responsePayload.exchangeName,
+      interval: safeInterval,
+      range: safeRange,
+      regularMarketPrice: responsePayload.regularMarketPrice,
+      previousClose: responsePayload.previousClose,
+      dayHigh: responsePayload.dayHigh,
+      dayLow: responsePayload.dayLow,
+      candles,
     });
+
+    res.status(200).json(responsePayload);
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'Failed to load stock quote.' });
   }
