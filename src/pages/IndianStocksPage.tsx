@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -13,6 +13,7 @@ import {
 import { CandlestickChart } from '../components/stocks/CandlestickChart';
 import { apiUrl } from '../lib/apiBase';
 import { generateHighVolumeText, getGeminiApiKey } from '../lib/geminiClient';
+import { connectLiveStockAdvisor, LiveStockAdvisorController } from '../lib/geminiLive';
 import { useToast } from '../context/ToastContext';
 import {
   TrendingUp,
@@ -159,7 +160,16 @@ export const IndianStocksPage: React.FC = () => {
   const [quoteError, setQuoteError] = useState('');
   const [quote, setQuote] = useState<StockQuoteResponse | null>(null);
   const [isLive, setIsLive] = useState(true);
+  const [liveIntervalMs, setLiveIntervalMs] = useState<300 | 1000 | 3000>(300);
   const [lastUpdated, setLastUpdated] = useState<string>('');
+  const [lastLatencyMs, setLastLatencyMs] = useState<number>(0);
+  const inFlightFetchRef = useRef(false);
+
+  // Persistent Unlimited Gemini 3.8 Live WebSocket Stock Advisor
+  const [liveAiStatus, setLiveAiStatus] = useState<'idle' | 'connecting' | 'connected' | 'closed' | 'error'>('idle');
+  const [liveAiVerdict, setLiveAiVerdict] = useState('');
+  const liveAiCtrlRef = useRef<LiveStockAdvisorController | null>(null);
+  const lastAiTickSentAtRef = useRef<number>(0);
 
   const [analyzing, setAnalyzing] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState<AiStockAnalysis | null>(null);
@@ -174,6 +184,9 @@ export const IndianStocksPage: React.FC = () => {
 
   const fetchStock = useCallback(
     async (targetSymbol: string, interval: string, range: string, silent = false) => {
+      if (silent && inFlightFetchRef.current) return;
+      inFlightFetchRef.current = true;
+      const t0 = performance.now();
       if (!silent) {
         setLoadingQuote(true);
         setQuoteError('');
@@ -192,6 +205,7 @@ export const IndianStocksPage: React.FC = () => {
           throw new Error(data?.error || `HTTP ${resp.status} — Could not fetch ${targetSymbol}`);
         }
         setQuote(data as StockQuoteResponse);
+        setLastLatencyMs(Math.round(performance.now() - t0));
         setLastUpdated(
           new Date().toLocaleTimeString('en-IN', {
             hour: '2-digit',
@@ -205,6 +219,7 @@ export const IndianStocksPage: React.FC = () => {
           setQuoteError((err as Error).message || 'Failed to fetch Indian market data.');
         }
       } finally {
+        inFlightFetchRef.current = false;
         if (!silent) setLoadingQuote(false);
       }
     },
@@ -215,14 +230,14 @@ export const IndianStocksPage: React.FC = () => {
     fetchStock(symbol, activeTf.interval, activeTf.range, false);
   }, [symbol, activeTf.interval, activeTf.range, fetchStock]);
 
-  // Real-time 3-second live polling when LIVE mode is enabled
+  // Real-time polling (default 0.3s / 300ms with in-flight guard)
   useEffect(() => {
     if (!isLive) return;
     const id = window.setInterval(() => {
       fetchStock(symbol, activeTf.interval, activeTf.range, true);
-    }, 3000);
+    }, liveIntervalMs);
     return () => window.clearInterval(id);
-  }, [isLive, symbol, activeTf.interval, activeTf.range, fetchStock]);
+  }, [isLive, liveIntervalMs, symbol, activeTf.interval, activeTf.range, fetchStock]);
 
   const loadMongoJournal = useCallback(async () => {
     setLoadingJournal(true);
@@ -431,6 +446,70 @@ export const IndianStocksPage: React.FC = () => {
 
   const activeAnalysis = aiAnalysis || instantSignal;
 
+  const tradeAction: 'BUY' | 'SELL' | 'HOLD' = useMemo(() => {
+    if (liveAiVerdict) {
+      const upper = liveAiVerdict.trim().toUpperCase();
+      if (upper.startsWith('BUY')) return 'BUY';
+      if (upper.startsWith('SELL')) return 'SELL';
+      if (upper.startsWith('HOLD')) return 'HOLD';
+    }
+    if (!activeAnalysis) return 'HOLD';
+    if (activeAnalysis.bias === 'Bullish') return 'BUY';
+    if (activeAnalysis.bias === 'Bearish') return 'SELL';
+    return 'HOLD';
+  }, [liveAiVerdict, activeAnalysis]);
+
+  const toggleLiveAiStream = async () => {
+    if (liveAiStatus === 'connected' || liveAiStatus === 'connecting') {
+      liveAiCtrlRef.current?.disconnect();
+      liveAiCtrlRef.current = null;
+      setLiveAiStatus('closed');
+      return;
+    }
+    if (!getGeminiApiKey()) {
+      showToast({
+        type: 'error',
+        title: 'Gemini API Key Required',
+        message: 'Add your Gemini key in Settings for Live Unlimited AI Stream.',
+      });
+      return;
+    }
+    setLiveAiVerdict('');
+    let buffer = '';
+    try {
+      const ctrl = await connectLiveStockAdvisor({
+        symbol,
+        style: analysisStyle,
+        onStatus: (s, detail) => {
+          setLiveAiStatus(s);
+          if (s === 'error' && detail) {
+            showToast({ type: 'error', title: 'Live AI Error', message: detail });
+          }
+        },
+        onVerdictChunk: (chunk, done) => {
+          buffer += chunk;
+          setLiveAiVerdict(buffer.trim());
+          if (done) buffer = '';
+        },
+      });
+      liveAiCtrlRef.current = ctrl;
+    } catch (err) {
+      setLiveAiStatus('error');
+      showToast({ type: 'error', title: 'Live AI Connect Failed', message: (err as Error).message });
+    }
+  };
+
+  // Push live tick to already-open Gemini 3.8 Live WebSocket when connected
+  useEffect(() => {
+    if (liveAiStatus !== 'connected' || !liveAiCtrlRef.current || !latestMetrics || !quote) return;
+    const now = Date.now();
+    if (now - lastAiTickSentAtRef.current < 1500) return;
+    lastAiTickSentAtRef.current = now;
+    liveAiCtrlRef.current.sendTick(
+      `${quote.symbol} ₹${latestMetrics.price.toFixed(2)} (${latestMetrics.changePct.toFixed(2)}%) | VWAP ₹${latestMetrics.vwap.toFixed(2)} | EMA9 ${latestMetrics.ema9 ?? '--'} | EMA20 ${latestMetrics.ema20 ?? '--'} | RSI ${latestMetrics.rsi ?? '--'}`
+    );
+  }, [liveAiStatus, latestMetrics, quote]);
+
   const runAiAnalysis = async () => {
     if (!quote || chartData.length === 0 || !latestMetrics) return;
     if (!getGeminiApiKey()) {
@@ -533,19 +612,31 @@ Return ONLY valid JSON matching:
           >
             Load
           </button>
-          <button
-            type="button"
-            onClick={() => setIsLive((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
-              isLive
-                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-                : 'bg-white dark:bg-darkCard border-lightBorder dark:border-darkBorder text-slate-500'
-            }`}
-            title="Toggle 3-second live real-time updates"
-          >
-            <Radio className={`w-3.5 h-3.5 ${isLive ? 'animate-pulse' : ''}`} />
-            {isLive ? 'LIVE 3s' : 'PAUSED'}
-          </button>
+          <div className="inline-flex items-center rounded-xl border border-lightBorder dark:border-darkBorder bg-white dark:bg-darkCard overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setIsLive((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold transition-colors ${
+                isLive
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-500'
+              }`}
+              title="Toggle live real-time updates"
+            >
+              <Radio className={`w-3.5 h-3.5 ${isLive ? 'animate-pulse' : ''}`} />
+              {isLive ? `LIVE ${liveIntervalMs === 300 ? '0.3s' : `${liveIntervalMs / 1000}s`}` : 'PAUSED'}
+            </button>
+            <select
+              value={liveIntervalMs}
+              onChange={(e) => setLiveIntervalMs(Number(e.target.value) as 300 | 1000 | 3000)}
+              className="bg-transparent border-l border-lightBorder dark:border-darkBorder px-2 py-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 focus:outline-none"
+              title="Refresh speed"
+            >
+              <option value={300}>0.3s</option>
+              <option value={1000}>1s</option>
+              <option value={3000}>3s</option>
+            </select>
+          </div>
           <button
             type="button"
             onClick={() => fetchStock(symbol, activeTf.interval, activeTf.range, false)}
@@ -811,24 +902,57 @@ Return ONLY valid JSON matching:
               </h2>
               {lastUpdated && (
                 <div className="text-[10px] text-slate-400">
-                  {aiAnalysis ? 'Gemini AI' : 'Instant Live Engine'} · Updated {lastUpdated}
+                  {liveAiStatus === 'connected' ? 'Gemini 3.8 Live (Unlimited)' : aiAnalysis ? 'Gemini AI' : 'Instant <1ms Engine'} · {lastUpdated} ({lastLatencyMs}ms)
                 </div>
               )}
             </div>
-            {activeAnalysis && (
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                  activeAnalysis.bias === 'Bullish'
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                    : activeAnalysis.bias === 'Bearish'
-                    ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleLiveAiStream}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                  liveAiStatus === 'connected'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                    : 'border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-300'
                 }`}
+                title="Connect Gemini 3.8 Live Unlimited WebSocket"
               >
-                {activeAnalysis.bias} ({activeAnalysis.confidence})
-              </span>
-            )}
+                {liveAiStatus === 'connecting'
+                  ? 'Connecting...'
+                  : liveAiStatus === 'connected'
+                  ? 'Live AI ON'
+                  : 'Live AI (Unlimited)'}
+              </button>
+            </div>
           </div>
+
+          {/* Prominent Real-Time BUY / SELL / HOLD Banner */}
+          {activeAnalysis && (
+            <div
+              className={`rounded-xl p-3 border flex items-center justify-between gap-2 ${
+                tradeAction === 'BUY'
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                  : tradeAction === 'SELL'
+                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300'
+                  : 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              <div>
+                <div className="text-[10px] font-bold uppercase opacity-80">Real-Time Action</div>
+                <div className="text-xl font-black tracking-wide">{tradeAction}</div>
+              </div>
+              <div className="text-right">
+                <div className="text-xs font-bold">
+                  {activeAnalysis.bias} ({activeAnalysis.confidence})
+                </div>
+                {liveAiVerdict && (
+                  <div className="text-[10px] opacity-90 max-w-[180px] truncate">
+                    {liveAiVerdict}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {!activeAnalysis ? (
             <div className="py-10 text-center space-y-3">

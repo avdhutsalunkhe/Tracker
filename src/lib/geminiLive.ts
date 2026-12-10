@@ -379,3 +379,69 @@ export async function connectLyriaMusic(params: {
     },
   };
 }
+
+// ─── 4. Persistent Live Stock Advisor (gemini-3.8-live, Unlimited RPM/RPD) ───
+export interface LiveStockAdvisorController {
+  sendTick: (tickSummary: string) => void;
+  disconnect: () => void;
+}
+
+export async function connectLiveStockAdvisor(params: {
+  symbol: string;
+  style: string;
+  onStatus: (status: 'connecting' | 'connected' | 'closed' | 'error', detail?: string) => void;
+  onVerdictChunk: (text: string, isTurnComplete: boolean) => void;
+}): Promise<LiveStockAdvisorController> {
+  params.onStatus('connecting');
+  const ai = createGeminiClient();
+
+  const session = await ai.live.connect({
+    model: 'gemini-3.8-live',
+    config: {
+      responseModalities: [Modality.TEXT],
+      systemInstruction: {
+        parts: [
+          {
+            text: `You are an ultra-fast Indian NSE/BSE ${params.style} signal engine for ${params.symbol}.
+For each market tick, reply in ONE crisp line starting with:
+BUY | <reason in <=12 words>
+or
+SELL | <reason in <=12 words>
+or
+HOLD | <reason in <=12 words>`,
+          },
+        ],
+      },
+    },
+    callbacks: {
+      onopen: () => params.onStatus('connected'),
+      onmessage: (msg: LiveServerMessage) => {
+        const sc = msg.serverContent;
+        if (!sc) return;
+        const parts = sc.modelTurn?.parts || [];
+        let chunk = '';
+        for (const p of parts) {
+          if (p.text) chunk += p.text;
+        }
+        if (chunk || sc.turnComplete) {
+          params.onVerdictChunk(chunk, Boolean(sc.turnComplete));
+        }
+      },
+      onerror: (e: ErrorEvent) => params.onStatus('error', e.message || 'Live Stock Advisor error'),
+      onclose: (e: CloseEvent) => params.onStatus('closed', e.reason || undefined),
+    },
+  });
+
+  return {
+    sendTick: (tickSummary: string) => {
+      session.sendRealtimeInput({ text: tickSummary });
+    },
+    disconnect: () => {
+      try {
+        session.close();
+      } catch {
+        // ignore
+      }
+    },
+  };
+}
