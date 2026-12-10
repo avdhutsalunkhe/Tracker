@@ -708,6 +708,14 @@ Return ONLY valid JSON:
       if (Array.isArray(st.orders)) setOrders(st.orders);
       if (typeof st.showFavoritesBar === 'boolean') setShowFavoritesBar(st.showFavoritesBar);
       if (st.analysisStyle) setAnalysisStyle(st.analysisStyle);
+      if (st.dataSource === 'live' || st.dataSource === 'mongodb') setDataSource(st.dataSource);
+      if (st.rightTab) setRightTab(st.rightTab);
+      if (st.magnetMode) setMagnetMode(st.magnetMode);
+      if (typeof st.stayInDrawingMode === 'boolean') setStayInDrawingMode(st.stayInDrawingMode);
+      if (typeof st.lockAllDrawings === 'boolean') setLockAllDrawings(st.lockAllDrawings);
+      if (typeof st.hideAllDrawings === 'boolean') setHideAllDrawings(st.hideAllDrawings);
+      if (typeof st.isLive === 'boolean') setIsLive(st.isLive);
+      if (st.liveIntervalMs) setLiveIntervalMs(st.liveIntervalMs);
     };
 
     try {
@@ -752,6 +760,14 @@ Return ONLY valid JSON:
             orders,
             showFavoritesBar,
             analysisStyle,
+            dataSource,
+            rightTab,
+            magnetMode,
+            stayInDrawingMode,
+            lockAllDrawings,
+            hideAllDrawings,
+            isLive,
+            liveIntervalMs,
           };
           fetch(apiUrl('/api/stock-journal?mode=ui'), {
             method: 'PUT',
@@ -796,6 +812,14 @@ Return ONLY valid JSON:
       orders,
       showFavoritesBar,
       analysisStyle,
+      dataSource,
+      rightTab,
+      magnetMode,
+      stayInDrawingMode,
+      lockAllDrawings,
+      hideAllDrawings,
+      isLive,
+      liveIntervalMs,
     };
     try {
       localStorage.setItem(UI_STATE_CACHE_KEY, JSON.stringify(state));
@@ -820,7 +844,7 @@ Return ONLY valid JSON:
           setMongoUiStatus('error');
           setMongoNotice((err as Error).message || 'MongoDB UI sync failed.');
         });
-    }, 1200);
+    }, 450);
     return () => window.clearTimeout(timer);
   }, [
     symbol,
@@ -838,6 +862,15 @@ Return ONLY valid JSON:
     alerts,
     orders,
     showFavoritesBar,
+    analysisStyle,
+    dataSource,
+    rightTab,
+    magnetMode,
+    stayInDrawingMode,
+    lockAllDrawings,
+    hideAllDrawings,
+    isLive,
+    liveIntervalMs,
   ]);
 
   const handleSaveToMongo = async () => {
