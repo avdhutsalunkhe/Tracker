@@ -26,6 +26,8 @@ import {
   Target,
   AlertCircle,
   Radio,
+  Database,
+  Trash2,
 } from 'lucide-react';
 
 interface Candle {
@@ -61,6 +63,21 @@ interface AiStockAnalysis {
   resistances: string[];
   reasoning: string;
   caution: string;
+}
+
+interface SavedTradingRecord extends AiStockAnalysis {
+  id: string;
+  symbol: string;
+  shortName: string;
+  tradeDate: string;
+  analysisStyle: string;
+  timeframe: string;
+  price: number;
+  dayHigh: number;
+  dayLow: number;
+  vwap: number;
+  rsi: number | null;
+  createdAt: string;
 }
 
 const POPULAR_INDIAN_TICKERS = [
@@ -136,7 +153,7 @@ export const IndianStocksPage: React.FC = () => {
   const [symbol, setSymbol] = useState('RELIANCE.NS');
   const [searchInput, setSearchInput] = useState('');
   const [tfId, setTfId] = useState('5m');
-  const [analysisStyle, setAnalysisStyle] = useState<'Intraday' | 'Swing'>('Intraday');
+  const [analysisStyle, setAnalysisStyle] = useState<'Intraday' | 'Swing' | 'Full Day'>('Intraday');
 
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [quoteError, setQuoteError] = useState('');
@@ -146,6 +163,12 @@ export const IndianStocksPage: React.FC = () => {
 
   const [analyzing, setAnalyzing] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState<AiStockAnalysis | null>(null);
+
+  // MongoDB Atlas Trading Journal (stores trading data only via .env MONGODB_URI)
+  const [journalItems, setJournalItems] = useState<SavedTradingRecord[]>([]);
+  const [loadingJournal, setLoadingJournal] = useState(false);
+  const [savingMongo, setSavingMongo] = useState(false);
+  const [mongoNotice, setMongoNotice] = useState('');
 
   const activeTf = useMemo(() => TIMEFRAMES.find((t) => t.id === tfId) || TIMEFRAMES[1], [tfId]);
 
@@ -200,6 +223,82 @@ export const IndianStocksPage: React.FC = () => {
     }, 3000);
     return () => window.clearInterval(id);
   }, [isLive, symbol, activeTf.interval, activeTf.range, fetchStock]);
+
+  const loadMongoJournal = useCallback(async () => {
+    setLoadingJournal(true);
+    setMongoNotice('');
+    try {
+      const resp = await fetch(apiUrl('/api/stock-journal?limit=25'));
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setMongoNotice(data?.error || 'MongoDB Atlas not configured yet.');
+        return;
+      }
+      setJournalItems(Array.isArray(data?.items) ? data.items : []);
+    } catch {
+      setMongoNotice('Could not reach /api/stock-journal.');
+    } finally {
+      setLoadingJournal(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadMongoJournal();
+  }, [loadMongoJournal]);
+
+  const handleSaveToMongo = async () => {
+    if (!quote || !latestMetrics || !activeAnalysis) return;
+    setSavingMongo(true);
+    setMongoNotice('');
+    try {
+      const resp = await fetch(apiUrl('/api/stock-journal'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: quote.symbol,
+          shortName: quote.shortName,
+          tradeDate: new Date().toISOString().split('T')[0],
+          analysisStyle,
+          timeframe: activeTf.label,
+          price: latestMetrics.price,
+          dayHigh: quote.dayHigh,
+          dayLow: quote.dayLow,
+          vwap: latestMetrics.vwap,
+          rsi: latestMetrics.rsi,
+          ...activeAnalysis,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data?.error || `HTTP ${resp.status}`);
+      }
+      showToast({
+        type: 'success',
+        title: 'Saved to MongoDB Atlas',
+        message: `${quote.symbol} (${analysisStyle}) stored in trading_analyses.`,
+      });
+      await loadMongoJournal();
+    } catch (err) {
+      const msg = (err as Error).message || 'MongoDB save failed.';
+      setMongoNotice(msg);
+      showToast({ type: 'error', title: 'MongoDB Save Failed', message: msg });
+    } finally {
+      setSavingMongo(false);
+    }
+  };
+
+  const handleDeleteMongoRecord = async (id: string) => {
+    try {
+      const resp = await fetch(apiUrl(`/api/stock-journal?id=${encodeURIComponent(id)}`), {
+        method: 'DELETE',
+      });
+      if (resp.ok) {
+        setJournalItems((prev) => prev.filter((item) => item.id !== id));
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -595,7 +694,7 @@ Return ONLY valid JSON matching:
 
         <div className="flex items-center gap-2">
           <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs font-bold">
-            {(['Intraday', 'Swing'] as const).map((m) => (
+            {(['Intraday', 'Swing', 'Full Day'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -793,6 +892,20 @@ Return ONLY valid JSON matching:
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{activeAnalysis.caution}</span>
               </div>
+
+              <button
+                type="button"
+                onClick={handleSaveToMongo}
+                disabled={savingMongo}
+                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-xs"
+              >
+                {savingMongo ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Database className="w-3.5 h-3.5" />
+                )}
+                {savingMongo ? 'Saving to MongoDB Atlas...' : 'Save Trading Analysis to MongoDB'}
+              </button>
             </div>
           )}
 
@@ -800,6 +913,89 @@ Return ONLY valid JSON matching:
             Disclaimer: Educational &amp; technical research tool only. Not SEBI-registered financial advice.
           </p>
         </div>
+      </div>
+
+      {/* MongoDB Atlas Trading Journal (Trading Data Only) */}
+      <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Database className="w-4 h-4 text-emerald-500" />
+              MongoDB Atlas Trading History ({journalItems.length})
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Stores only trading &amp; full-day market analyses via server `.env` (`MONGODB_URI`).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadMongoJournal}
+            disabled={loadingJournal}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingJournal ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+
+        {mongoNotice && (
+          <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+            {mongoNotice}
+          </div>
+        )}
+
+        {journalItems.length === 0 ? (
+          <p className="text-xs text-slate-400 py-4 text-center">
+            No trading analyses saved in MongoDB Atlas yet. Click &ldquo;Save Trading Analysis to MongoDB&rdquo; above.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {journalItems.map((item) => (
+              <div
+                key={item.id}
+                className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2 text-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-extrabold text-slate-900 dark:text-slate-100">
+                      {item.symbol} · ₹{item.price.toFixed(2)}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {item.tradeDate} · {item.analysisStyle} · {item.timeframe}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        item.bias === 'Bullish'
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : item.bias === 'Bearish'
+                          ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {item.bias}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMongoRecord(item.id)}
+                      className="p-1 text-slate-400 hover:text-rose-500"
+                      title="Delete record"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                  Entry: {item.entryZone} | SL: {item.stopLoss} | T1: {item.target1}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                  {item.reasoning}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

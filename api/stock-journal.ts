@@ -1,0 +1,130 @@
+import { MongoClient, ObjectId } from 'mongodb';
+
+let cachedClientPromise: Promise<MongoClient> | null = null;
+
+function getMongoClient(): Promise<MongoClient> {
+  const uri = (process.env.MONGODB_URI || '').trim();
+  if (!uri) {
+    throw new Error('MONGODB_URI is not set in .env / Vercel Environment Variables.');
+  }
+  if (!cachedClientPromise) {
+    const client = new MongoClient(uri);
+    cachedClientPromise = client.connect().catch((err) => {
+      cachedClientPromise = null;
+      throw err;
+    });
+  }
+  return cachedClientPromise;
+}
+
+export default async function handler(req: any, res: any) {
+  const uri = (process.env.MONGODB_URI || '').trim();
+  if (!uri) {
+    res.status(503).json({
+      error: 'MONGODB_URI is not configured in .env. Add MONGODB_URI to store trading analyses in MongoDB Atlas.',
+    });
+    return;
+  }
+
+  try {
+    const client = await getMongoClient();
+    const dbName = (process.env.MONGODB_DB || 'tracker_trading').trim();
+    const col = client.db(dbName).collection('trading_analyses');
+
+    if (req.method === 'GET') {
+      const symbol = req.query?.symbol ? String(req.query.symbol).trim().toUpperCase() : '';
+      const limit = Math.min(100, Math.max(1, Number(req.query?.limit || 30)));
+      const filter = symbol ? { symbol } : {};
+
+      const docs = await col
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .toArray();
+
+      res.status(200).json({
+        items: docs.map((d) => ({
+          id: String(d._id),
+          symbol: d.symbol,
+          shortName: d.shortName,
+          tradeDate: d.tradeDate,
+          analysisStyle: d.analysisStyle,
+          timeframe: d.timeframe,
+          price: d.price,
+          dayHigh: d.dayHigh,
+          dayLow: d.dayLow,
+          vwap: d.vwap,
+          rsi: d.rsi,
+          bias: d.bias,
+          confidence: d.confidence,
+          entryZone: d.entryZone,
+          stopLoss: d.stopLoss,
+          target1: d.target1,
+          target2: d.target2,
+          riskReward: d.riskReward,
+          supports: d.supports || [],
+          resistances: d.resistances || [],
+          reasoning: d.reasoning,
+          caution: d.caution,
+          createdAt: d.createdAt,
+        })),
+      });
+      return;
+    }
+
+    if (req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+      if (!body.symbol || !body.bias) {
+        res.status(400).json({ error: 'symbol and bias are required.' });
+        return;
+      }
+
+      const doc = {
+        symbol: String(body.symbol).trim().toUpperCase(),
+        shortName: String(body.shortName || body.symbol),
+        tradeDate: String(body.tradeDate || new Date().toISOString().split('T')[0]),
+        analysisStyle: String(body.analysisStyle || 'Full Day'),
+        timeframe: String(body.timeframe || '5m'),
+        price: Number(body.price || 0),
+        dayHigh: Number(body.dayHigh || 0),
+        dayLow: Number(body.dayLow || 0),
+        vwap: Number(body.vwap || 0),
+        rsi: body.rsi != null ? Number(body.rsi) : null,
+        bias: String(body.bias),
+        confidence: String(body.confidence || 'Medium'),
+        entryZone: String(body.entryZone || ''),
+        stopLoss: String(body.stopLoss || ''),
+        target1: String(body.target1 || ''),
+        target2: String(body.target2 || ''),
+        riskReward: String(body.riskReward || ''),
+        supports: Array.isArray(body.supports) ? body.supports : [],
+        resistances: Array.isArray(body.resistances) ? body.resistances : [],
+        reasoning: String(body.reasoning || ''),
+        caution: String(body.caution || ''),
+        createdAt: new Date().toISOString(),
+      };
+
+      const result = await col.insertOne(doc);
+      res.status(201).json({
+        id: String(result.insertedId),
+        ...doc,
+      });
+      return;
+    }
+
+    if (req.method === 'DELETE') {
+      const id = String(req.query?.id || '').trim();
+      if (!id || !ObjectId.isValid(id)) {
+        res.status(400).json({ error: 'Valid record id is required.' });
+        return;
+      }
+      await col.deleteOne({ _id: new ObjectId(id) });
+      res.status(200).json({ ok: true });
+      return;
+    }
+
+    res.status(405).json({ error: 'Method not allowed' });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'MongoDB trading journal error.' });
+  }
+}

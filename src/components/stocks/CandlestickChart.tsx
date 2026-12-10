@@ -10,7 +10,7 @@ import {
   IChartApi,
 } from 'lightweight-charts';
 import { useTheme } from '../../context/ThemeContext';
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 
 export interface OhlcChartBar {
   ts: number; // unix seconds
@@ -36,8 +36,43 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   isIntraday,
 }) => {
   const { theme } = useTheme();
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const toggleFullscreen = async () => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    try {
+      if (!document.fullscreenElement) {
+        await el.requestFullscreen();
+        setIsFullscreen(true);
+      } else {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch {
+      chartRef.current?.timeScale().fitContent();
+    }
+  };
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+      setTimeout(() => {
+        if (containerRef.current && chartRef.current) {
+          chartRef.current.applyOptions({
+            width: containerRef.current.clientWidth,
+            height: document.fullscreenElement ? window.innerHeight - 90 : 400,
+          });
+          chartRef.current.timeScale().fitContent();
+        }
+      }, 60);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   const [showEma9, setShowEma9] = useState(true);
   const [showEma20, setShowEma20] = useState(true);
@@ -214,7 +249,10 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   const candlePct = activeBar && activeBar.open > 0 ? (candleDelta / activeBar.open) * 100 : 0;
 
   return (
-    <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4 shadow-xs space-y-3">
+    <div
+      ref={wrapperRef}
+      className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4 shadow-xs space-y-3"
+    >
       {/* Top OHLCV Legend & Indicator Toggles */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
@@ -290,11 +328,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => chartRef.current?.timeScale().fitContent()}
+            onClick={toggleFullscreen}
             className="p-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
-            title="Reset zoom / Fit chart"
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Chart'}
           >
-            <Maximize2 className="w-3 h-3" />
+            {isFullscreen ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
           </button>
         </div>
       </div>
