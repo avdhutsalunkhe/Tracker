@@ -175,8 +175,17 @@
         <label>Supabase Anon Key</label>
         <input id="sbAnon" type="password" placeholder="sb_publishable_..." />
 
-        <label>Supabase User ID (UUID from Tracker Settings)</label>
-        <input id="userId" type="text" placeholder="Your Supabase user_id UUID" />
+        <label>Sign In (Auto-fills User ID &amp; Auth Token)</label>
+        <div class="grid2" style="margin-top:2px;">
+          <input id="sbEmail" type="email" placeholder="Tracker Email" />
+          <input id="sbPass" type="password" placeholder="Password" />
+        </div>
+        <button id="loginBtn" class="mini-btn" style="width:100%;margin-top:6px;padding:6px;background:#0ea5e9;color:#fff;border:0;" type="button">
+          Sign In to Supabase
+        </button>
+
+        <label>Supabase User ID (UUID)</label>
+        <input id="userId" type="text" placeholder="Auto-filled on Sign In or paste from Settings" />
 
         <button id="saveKeysBtn" class="primary" style="width:100%;margin-top:10px;" type="button">
           Save Keys &amp; Return

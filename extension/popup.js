@@ -1,5 +1,9 @@
 const ids = ['topic', 'subject', 'geminiKey', 'groqKey', 'sbUrl', 'sbAnon', 'userId'];
 const els = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
+const sbEmailEl = document.getElementById('sbEmail');
+const sbPassEl = document.getElementById('sbPass');
+const loginBtn = document.getElementById('loginBtn');
+let sbAccessToken = '';
 const startBtn = document.getElementById('startBtn');
 const stopBtn = document.getElementById('stopBtn');
 const saveBtn = document.getElementById('saveBtn');
@@ -43,6 +47,35 @@ saveKeysBtn.addEventListener('click', async () => {
   setStatus('API & Supabase keys saved.');
 });
 
+loginBtn.addEventListener('click', async () => {
+  const sbUrl = els.sbUrl.value.trim().replace(/\/$/, '');
+  const sbAnon = els.sbAnon.value.trim();
+  const email = sbEmailEl.value.trim();
+  const password = sbPassEl.value;
+  if (!sbUrl || !sbAnon || !email || !password) {
+    setStatus('Enter Supabase URL, Anon Key, Email & Password.', true);
+    return;
+  }
+  setStatus('Signing in to Supabase...');
+  try {
+    const resp = await fetch(`${sbUrl}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { apikey: sbAnon, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const json = await resp.json();
+    if (!resp.ok || !json?.user?.id || !json?.access_token) {
+      throw new Error(json?.error_description || json?.msg || `HTTP ${resp.status}`);
+    }
+    els.userId.value = json.user.id;
+    sbAccessToken = json.access_token;
+    await chrome.storage.local.set({ userId: json.user.id, sbAccessToken });
+    setStatus(`Signed in as ${email}! User ID & token saved.`);
+  } catch (err) {
+    setStatus(`Sign-in failed: ${err.message}`, true);
+  }
+});
+
 copyBtn.addEventListener('click', async () => {
   if (!transcriptBox.value.trim()) return;
   await navigator.clipboard.writeText(transcriptBox.value.trim());
@@ -60,7 +93,8 @@ transcriptBox.addEventListener('input', updateWordCount);
 
 // Load saved settings & live transcript; pre-fill from local config.local.js (.env) if empty
 const localEnv = window.__EXT_CONFIG__ || {};
-chrome.storage.local.get([...ids, 'isRecording', 'liveTranscript', 'lastPwTopic'], async (data) => {
+chrome.storage.local.get([...ids, 'sbAccessToken', 'isRecording', 'liveTranscript', 'lastPwTopic'], async (data) => {
+  if (data.sbAccessToken) sbAccessToken = data.sbAccessToken;
   for (const id of ids) {
     if (data[id]) {
       els[id].value = data[id];
@@ -173,10 +207,11 @@ saveBtn.addEventListener('click', async () => {
   }
 
   setStatus('Saving transcript to Supabase...');
+  const authBearer = sbAccessToken || sbAnon;
   try {
     const getResp = await fetch(
       `${sbUrl}/rest/v1/user_cloud_state?user_id=eq.${encodeURIComponent(userId)}&state_key=eq.lecture_transcripts&select=payload`,
-      { headers: { apikey: sbAnon, Authorization: `Bearer ${sbAnon}` } }
+      { headers: { apikey: sbAnon, Authorization: `Bearer ${authBearer}` } }
     );
     const existingRows = getResp.ok ? await getResp.json() : [];
     const prevList = Array.isArray(existingRows?.[0]?.payload) ? existingRows[0].payload : [];
@@ -195,7 +230,7 @@ saveBtn.addEventListener('click', async () => {
       method: 'POST',
       headers: {
         apikey: sbAnon,
-        Authorization: `Bearer ${sbAnon}`,
+        Authorization: `Bearer ${authBearer}`,
         'Content-Type': 'application/json',
         Prefer: 'resolution=merge-duplicates',
       },

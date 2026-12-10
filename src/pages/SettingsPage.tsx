@@ -1033,6 +1033,27 @@ export const SettingsPage: React.FC = () => {
               {user?.email || 'Not signed in'}
             </span>
           </div>
+
+          {user?.id && (
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-700/70">
+              <span className="font-semibold text-slate-700 dark:text-slate-300 shrink-0">User ID (UUID):</span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+                  {user.id}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(user.id);
+                    showToast({ type: 'success', title: 'User ID Copied', message: 'Paste into the Chrome extension ⚙ Keys.' });
+                  }}
+                  className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold shrink-0"
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Supabase Storage Remaining Meter */}
