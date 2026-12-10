@@ -19,6 +19,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { pullCloudState, pushCloudState } from '../../lib/cloudSync';
 import { loadLastReadingSession } from '../../lib/bookLibrary';
+import { useWakeLock } from '../../hooks/useWakeLock';
 
 export interface MorningAlarmPrefs {
   enabled: boolean;
@@ -76,6 +77,7 @@ export const ConsistencyCoachCard: React.FC = () => {
   const [alarmRinging, setAlarmRinging] = useState(false);
   const [lastTriggeredDate, setLastTriggeredDate] = useState('');
   const [savingAlarm, setSavingAlarm] = useState(false);
+  useWakeLock(alarmRinging);
 
   // Sync morning alarm prefs from Supabase
   useEffect(() => {
@@ -102,6 +104,17 @@ export const ConsistencyCoachCard: React.FC = () => {
       if (hhmm === alarm.wakeTime && lastTriggeredDate !== todayKey) {
         setLastTriggeredDate(todayKey);
         setAlarmRinging(true);
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          navigator.serviceWorker?.ready
+            .then((reg) =>
+              reg.showNotification('Morning GATE Alarm!', {
+                body: `Time to wake up (${alarm.wakeTime}) and start your 2h study block!`,
+                requireInteraction: true,
+                tag: 'morning-alarm',
+              })
+            )
+            .catch(() => {});
+        }
       }
     }, 15000);
     return () => window.clearInterval(id);
@@ -322,11 +335,56 @@ export const ConsistencyCoachCard: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setAlarmRinging(true)}
+              onClick={() => {
+                if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+                  void Notification.requestPermission();
+                }
+                setAlarmRinging(true);
+              }}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold"
             >
               <Play className="w-3 h-3" />
               Test Alarm
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const [hh, mm] = alarm.wakeTime.split(':');
+                const nowD = new Date();
+                const dt = `${nowD.getFullYear()}${String(nowD.getMonth() + 1).padStart(2, '0')}${String(nowD.getDate()).padStart(2, '0')}T${hh || '06'}${mm || '00'}00`;
+                const ics = [
+                  'BEGIN:VCALENDAR',
+                  'VERSION:2.0',
+                  'BEGIN:VEVENT',
+                  `DTSTART:${dt}`,
+                  'RRULE:FREQ=DAILY',
+                  'SUMMARY:GATE Morning Study Alarm',
+                  `DESCRIPTION:Open Tracker Alarm: ${alarm.youtubeUrl || 'https://avdhutsalunkhegatetracker.vercel.app'}`,
+                  'BEGIN:VALARM',
+                  'TRIGGER:-PT0M',
+                  'ACTION:DISPLAY',
+                  'DESCRIPTION:Wake Up for GATE 2h Morning Block!',
+                  'END:VALARM',
+                  'END:VEVENT',
+                  'END:VCALENDAR',
+                ].join('\r\n');
+                const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `gate_morning_alarm_${alarm.wakeTime.replace(':', '')}.ics`;
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast({
+                  type: 'success',
+                  title: 'Daily Alarm Exported (.ics)',
+                  message: 'Import into Phone Calendar so your phone rings even when all apps are closed.',
+                });
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold"
+              title="Rings even when PWA/browser is closed"
+            >
+              Phone Alarm (.ics)
             </button>
             <label className="inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer">
               <input
@@ -423,7 +481,7 @@ export const ConsistencyCoachCard: React.FC = () => {
               <div className="aspect-video w-full rounded-xl overflow-hidden bg-black">
                 <iframe
                   title="Morning Wake-Up Alarm"
-                  src={`https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0`}
+                  src={`https://www.youtube.com/embed/${ytId}?autoplay=1&loop=1&playlist=${ytId}&rel=0`}
                   allow="autoplay; encrypted-media"
                   allowFullScreen
                   className="w-full h-full border-0"
