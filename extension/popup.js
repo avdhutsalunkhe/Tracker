@@ -58,10 +58,16 @@ clearBtn.addEventListener('click', async () => {
 
 transcriptBox.addEventListener('input', updateWordCount);
 
-// Load saved settings & live transcript; auto-start if opened on https://www.pw.live/
+// Load saved settings & live transcript; pre-fill from local config.local.js (.env) if empty
+const localEnv = window.__EXT_CONFIG__ || {};
 chrome.storage.local.get([...ids, 'isRecording', 'liveTranscript', 'lastPwTopic'], async (data) => {
   for (const id of ids) {
-    if (data[id]) els[id].value = data[id];
+    if (data[id]) {
+      els[id].value = data[id];
+    } else if (localEnv[id]) {
+      els[id].value = localEnv[id];
+      chrome.storage.local.set({ [id]: localEnv[id] });
+    }
   }
   if (data.liveTranscript) {
     transcriptBox.value = data.liveTranscript;

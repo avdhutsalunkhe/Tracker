@@ -15,6 +15,7 @@ dist-ssr
 # Environment variables
 .env
 .env*.local
+extension/config.local.js
 
 # Editor directories and files
 .vscode/*
