@@ -17,7 +17,11 @@ function getMongoClient(): Promise<MongoClient> {
   }
   const uri = sanitizeMongoUri(rawUri);
   if (!cachedClientPromise) {
-    const client = new MongoClient(uri);
+    const client = new MongoClient(uri, {
+      serverSelectionTimeoutMS: 8000,
+      connectTimeoutMS: 8000,
+      autoSelectFamily: false,
+    });
     cachedClientPromise = client.connect().catch((err) => {
       cachedClientPromise = null;
       throw err;
@@ -166,6 +170,14 @@ export default async function handler(req: any, res: any) {
 
     res.status(405).json({ error: 'Method not allowed' });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || 'MongoDB trading journal error.' });
+    const msg = String(err?.message || 'MongoDB trading journal error.');
+    if (/alert number 80|tlsv1 alert internal error|ServerSelectionError/i.test(msg)) {
+      res.status(503).json({
+        error:
+          'MongoDB Atlas blocked the Vercel IP (SSL alert 80). Go to MongoDB Atlas -> Network Access -> Add IP Address -> Allow Access From Anywhere (0.0.0.0/0).',
+      });
+      return;
+    }
+    res.status(500).json({ error: msg });
   }
 }
