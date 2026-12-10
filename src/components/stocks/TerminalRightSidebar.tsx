@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { ChartDrawing } from './DrawingToolbar';
 import { Candle } from '../../lib/stockIndicators';
+import { StrategyEvaluation } from '../../lib/intradayStrategyEngine';
 
 export interface PriceAlert {
   id: string;
@@ -71,6 +72,7 @@ interface TerminalRightSidebarProps {
   onCloseOrder: (id: string) => void;
   // AI Signal & MongoDB
   tradeAction: 'BUY' | 'SELL' | 'HOLD';
+  strategyEngine?: { best: StrategyEvaluation; ranked: StrategyEvaluation[] } | null;
   analysisSummary: {
     bias: string;
     confidence: string;
@@ -83,6 +85,8 @@ interface TerminalRightSidebarProps {
     resistances: string[];
     reasoning: string;
     caution: string;
+    strategyName?: string;
+    subStrategy?: string;
   } | null;
   liveAiStatus: string;
   liveAiVerdict: string;
@@ -115,6 +119,7 @@ export const TerminalRightSidebar: React.FC<TerminalRightSidebarProps> = ({
   onPlaceOrder,
   onCloseOrder,
   tradeAction,
+  strategyEngine,
   analysisSummary,
   liveAiStatus,
   liveAiVerdict,
@@ -264,9 +269,60 @@ export const TerminalRightSidebar: React.FC<TerminalRightSidebarProps> = ({
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {analysisSummary.reasoning}
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed space-y-1">
+                  {(analysisSummary.strategyName || strategyEngine?.best) && (
+                    <div className="flex items-center justify-between gap-1 pb-1 border-b border-slate-200/70 dark:border-slate-800">
+                      <span className="font-extrabold text-indigo-600 dark:text-indigo-400">
+                        {analysisSummary.strategyName || strategyEngine?.best.strategyName}
+                      </span>
+                      {strategyEngine?.best && (
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-500">
+                          {strategyEngine.best.fitScore}% Fit
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {(analysisSummary.subStrategy || strategyEngine?.best.subStrategy) && (
+                    <div className="font-bold text-slate-800 dark:text-slate-200">
+                      Sub-Strategy: {analysisSummary.subStrategy || strategyEngine?.best.subStrategy}
+                    </div>
+                  )}
+                  <div>{analysisSummary.reasoning}</div>
+                  {strategyEngine?.best && (
+                    <div className="text-[10px] text-slate-400 pt-0.5">
+                      Rule: {strategyEngine.best.executionRule} · {strategyEngine.best.winRateProfile}
+                    </div>
+                  )}
                 </div>
+
+                {strategyEngine && strategyEngine.ranked.length > 0 && (
+                  <details className="rounded-xl border border-slate-200 dark:border-slate-800 p-2">
+                    <summary className="text-[10px] font-bold uppercase text-slate-500 cursor-pointer select-none">
+                      All 6 Strategies Live Scoreboard
+                    </summary>
+                    <div className="mt-2 space-y-1">
+                      {strategyEngine.ranked.map((s) => (
+                        <div key={s.id} className="flex items-center justify-between text-[10px]">
+                          <span className="truncate font-semibold">{s.strategyName}</span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`font-bold ${
+                                s.action === 'BUY'
+                                  ? 'text-emerald-500'
+                                  : s.action === 'SELL'
+                                  ? 'text-rose-500'
+                                  : 'text-amber-500'
+                              }`}
+                            >
+                              {s.action}
+                            </span>
+                            <span className="font-mono text-slate-400">{s.fitScore}%</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
 
                 <div className="p-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 text-[11px] text-amber-800 dark:text-amber-300 flex items-start gap-1.5">
                   <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />

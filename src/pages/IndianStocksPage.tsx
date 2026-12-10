@@ -38,6 +38,10 @@ import {
   calcRsi,
   calcMacd,
 } from '../lib/stockIndicators';
+import {
+  evaluateIntradayStrategies,
+  StrategyEngineOutput,
+} from '../lib/intradayStrategyEngine';
 import { apiUrl } from '../lib/apiBase';
 import { generateHighVolumeText, getGeminiApiKey } from '../lib/geminiClient';
 import { connectLiveStockAdvisor, LiveStockAdvisorController } from '../lib/geminiLive';
@@ -77,6 +81,8 @@ interface StockQuoteResponse {
 }
 
 interface AiStockAnalysis {
+  strategyName?: string;
+  subStrategy?: string;
   bias: 'Bullish' | 'Bearish' | 'Sideways';
   confidence: string;
   entryZone: string;
@@ -439,60 +445,36 @@ export const IndianStocksPage: React.FC = () => {
     );
   }, [latestMetrics, symbol, alerts.length, showToast]);
 
-  // Instant <1ms real-time technical signal
+  // Instant <1ms 6-Strategy & 18-Sub-Strategy Auto-Selector
+  const strategyEngine = useMemo<StrategyEngineOutput | null>(() => {
+    if (!quote || visibleCandles.length < 5) return null;
+    return evaluateIntradayStrategies({
+      candles: visibleCandles,
+      previousClose: quote.previousClose,
+      dayHigh: quote.dayHigh,
+      dayLow: quote.dayLow,
+    });
+  }, [quote, visibleCandles]);
+
   const instantSignal = useMemo<AiStockAnalysis | null>(() => {
-    if (!quote || !latestMetrics || chartData.length === 0) return null;
-    const { price, vwap, ema9, ema20, rsi } = latestMetrics;
-    const high = quote.dayHigh || price;
-    const low = quote.dayLow || price;
-    const pivot = (high + low + price) / 3;
-    const r1 = 2 * pivot - low;
-    const r2 = pivot + (high - low);
-    const s1 = 2 * pivot - high;
-    const s2 = pivot - (high - low);
-
-    let score = 0;
-    if (price > vwap) score += 1;
-    else if (price < vwap) score -= 1;
-    if (ema9 != null && ema20 != null) {
-      if (ema9 > ema20) score += 1;
-      else if (ema9 < ema20) score -= 1;
-    }
-    if (rsi != null) {
-      if (rsi >= 55 && rsi < 72) score += 1;
-      else if (rsi <= 45 && rsi > 28) score -= 1;
-    }
-
-    const bias: 'Bullish' | 'Bearish' | 'Sideways' =
-      score >= 2 ? 'Bullish' : score <= -2 ? 'Bearish' : 'Sideways';
-    const atrProxy = Math.max((high - low) * 0.25, price * 0.004);
-    const sl = bias === 'Bearish' ? price + atrProxy : price - atrProxy;
-    const t1 = bias === 'Bearish' ? price - atrProxy * 1.5 : price + atrProxy * 1.5;
-    const t2 = bias === 'Bearish' ? price - atrProxy * 2.5 : price + atrProxy * 2.5;
-
+    if (!strategyEngine) return null;
+    const b = strategyEngine.best;
     return {
-      bias,
-      confidence: Math.abs(score) >= 3 ? 'High' : Math.abs(score) === 2 ? 'Medium' : 'Low',
-      entryZone: `₹${(price - atrProxy * 0.15).toFixed(2)} - ₹${(price + atrProxy * 0.15).toFixed(2)}`,
-      stopLoss: `₹${sl.toFixed(2)}`,
-      target1: `₹${t1.toFixed(2)}`,
-      target2: `₹${t2.toFixed(2)}`,
-      riskReward: '1:2.0',
-      supports: [`₹${s1.toFixed(2)}`, `₹${s2.toFixed(2)}`],
-      resistances: [`₹${r1.toFixed(2)}`, `₹${r2.toFixed(2)}`],
-      reasoning: `VWAP ₹${vwap.toFixed(2)} (${
-        price >= vwap ? 'above VWAP' : 'below VWAP'
-      }), EMA9/20 ${
-        ema9 != null && ema20 != null ? (ema9 >= ema20 ? 'bullish' : 'bearish') : 'neutral'
-      }, RSI(14) ${rsi ?? '--'}.`,
-      caution:
-        bias === 'Bullish'
-          ? `Invalidates below ₹${sl.toFixed(2)} / VWAP.`
-          : bias === 'Bearish'
-          ? `Invalidates above ₹${sl.toFixed(2)} / VWAP.`
-          : 'Wait for R1 breakout or S1 breakdown.',
+      strategyName: b.strategyName,
+      subStrategy: b.subStrategy,
+      bias: b.bias,
+      confidence: b.confidence,
+      entryZone: b.entryZone,
+      stopLoss: b.stopLoss,
+      target1: b.target1,
+      target2: b.target2,
+      riskReward: b.riskReward,
+      supports: b.supports,
+      resistances: b.resistances,
+      reasoning: b.setupDetected,
+      caution: b.caution,
     };
-  }, [quote, latestMetrics, chartData.length]);
+  }, [strategyEngine]);
 
   const activeAnalysis = aiAnalysis || instantSignal;
 
@@ -566,15 +548,24 @@ export const IndianStocksPage: React.FC = () => {
     setAnalyzing(true);
     try {
       const recent = chartData.slice(-20);
-      const prompt = `Analyze Indian NSE/BSE stock (${analysisStyle}):
+      const prompt = `Automatically select the BEST intraday strategy & sub-strategy for this NSE/BSE stock (${analysisStyle}):
+Available 6 Strategies:
+1. Momentum Trading (Gap and Go | Bull/Bear Flag Continuation | VWAP Trend Ride)
+2. Breakout Trading (Horizontal S/R Breakout | Chart Pattern Breakouts | Break and Retest)
+3. Scalping (Order Flow Scalp | Bid-Ask Spread Scalp | Micro-Pullback Scalp)
+4. Reversal Trading (Parabolic Exhaustion | RSI Divergence Reversal | VWAP Fade)
+5. Opening Range Breakout (15m/30m Classic ORB | ORB with VWAP Alignment | Failed ORB)
+6. Moving Average Crossover (9/21 EMA Crossover | Triple EMA Ribbon 8/13/21 | 200 EMA Trend Filter)
+
 Symbol: ${quote.symbol} (${quote.shortName}), Timeframe: ${activeTf.label}
 Price: ₹${latestMetrics.price.toFixed(2)} (${latestMetrics.changePct.toFixed(2)}%)
 Day High/Low: ₹${quote.dayHigh.toFixed(2)} / ₹${quote.dayLow.toFixed(2)}
 VWAP: ₹${latestMetrics.vwap}, EMA9: ₹${latestMetrics.ema9 ?? 'N/A'}, EMA20: ₹${latestMetrics.ema20 ?? 'N/A'}, RSI14: ${latestMetrics.rsi ?? 'N/A'}
+Top Quant Candidate: ${strategyEngine?.best.strategyName || 'Momentum'} -> ${strategyEngine?.best.subStrategy || ''} (${strategyEngine?.best.fitScore || 0}% fit)
 Recent bars: ${recent.slice(-10).map((c) => `${c.time}: ${c.close}`).join(', ')}
 
 Return ONLY valid JSON:
-{"bias":"Bullish"|"Bearish"|"Sideways","confidence":"High"|"Medium"|"Low","entryZone":"₹...","stopLoss":"₹...","target1":"₹...","target2":"₹...","riskReward":"1:2.0","supports":["₹..."],"resistances":["₹..."],"reasoning":"...","caution":"..."}`;
+{"strategyName":"...","subStrategy":"...","bias":"Bullish"|"Bearish"|"Sideways","confidence":"High"|"Medium"|"Low","entryZone":"₹...","stopLoss":"₹...","target1":"₹...","target2":"₹...","riskReward":"1:2.0","supports":["₹..."],"resistances":["₹..."],"reasoning":"Why this exact strategy & sub-strategy fits best right now","caution":"Risk trigger & invalidation"}`;
 
       const { text, model } = await generateHighVolumeText(
         'Indian NSE/BSE technical analyst. Return ONLY valid JSON.',
@@ -1320,6 +1311,7 @@ Return ONLY valid JSON:
             }
             onCloseOrder={(id) => setOrders((p) => p.filter((o) => o.id !== id))}
             tradeAction={tradeAction}
+            strategyEngine={strategyEngine}
             analysisSummary={activeAnalysis}
             liveAiStatus={liveAiStatus}
             liveAiVerdict={liveAiVerdict}
