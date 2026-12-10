@@ -22,6 +22,7 @@ import {
   Code2,
   Bookmark,
   FileEdit,
+  TrendingUp,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
@@ -67,6 +68,7 @@ export const MoreDrawer: React.FC<MoreDrawerProps> = ({ isOpen, onClose, onOpenA
         { to: '/ai', label: 'AI & DSA', icon: Sparkles, tone: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300' },
         { to: '/compiler', label: 'Compiler', icon: Code2, tone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
         { to: '/news', label: 'AI News', icon: Newspaper, tone: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300' },
+        { to: '/stocks', label: 'Stocks AI', icon: TrendingUp, tone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
       ],
     },
     {

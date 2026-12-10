@@ -49,6 +49,7 @@ import { NewsPage } from './pages/NewsPage';
 import { AiHubPage } from './pages/AiHubPage';
 import { MovieTheaterPage } from './pages/MovieTheaterPage';
 import { MdReaderPage } from './pages/MdReaderPage';
+import { IndianStocksPage } from './pages/IndianStocksPage';
 
 const ShareTargetRedirect: React.FC = () => {
   const { search } = useLocation();
@@ -308,6 +309,7 @@ const AppContent: React.FC = () => {
             <Route path="/movie" element={<MovieTheaterPage />} />
             <Route path="/md-reader" element={<MdReaderPage />} />
             <Route path="/md" element={<MdReaderPage />} />
+            <Route path="/stocks" element={<IndianStocksPage />} />
             <Route path="/share-target" element={<ShareTargetRedirect />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
