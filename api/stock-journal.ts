@@ -2,11 +2,20 @@ import { MongoClient, ObjectId } from 'mongodb';
 
 let cachedClientPromise: Promise<MongoClient> | null = null;
 
+function sanitizeMongoUri(raw: string): string {
+  const m = raw.match(/^(mongodb(?:\+srv)?:\/\/)([^:]+):(.+)@([^@/]+.*)$/i);
+  if (!m) return raw;
+  const [, proto, user, pass, rest] = m;
+  const safePass = pass.includes('%40') ? pass : encodeURIComponent(pass);
+  return `${proto}${encodeURIComponent(decodeURIComponent(user))}:${safePass}@${rest}`;
+}
+
 function getMongoClient(): Promise<MongoClient> {
-  const uri = (process.env.MONGODB_URI || '').trim();
-  if (!uri) {
+  const rawUri = (process.env.MONGODB_URI || '').trim();
+  if (!rawUri) {
     throw new Error('MONGODB_URI is not set in .env / Vercel Environment Variables.');
   }
+  const uri = sanitizeMongoUri(rawUri);
   if (!cachedClientPromise) {
     const client = new MongoClient(uri);
     cachedClientPromise = client.connect().catch((err) => {
