@@ -27,7 +27,6 @@ export interface MorningAlarmPrefs {
   youtubeUrl: string;
 }
 
-const DEFAULT_ALARM_URL = 'https://youtu.be/tZKHQD6oC2s';
 const ALARM_STORAGE_KEY = 'avdhut_morning_alarm_prefs_v1';
 
 function extractYoutubeId(url: string): string | null {
@@ -60,7 +59,7 @@ export const ConsistencyCoachCard: React.FC = () => {
           enabled: Boolean(p.enabled ?? true),
           wakeTime: p.wakeTime || '06:00',
           sleepTime: p.sleepTime || '23:00',
-          youtubeUrl: p.youtubeUrl || DEFAULT_ALARM_URL,
+          youtubeUrl: p.youtubeUrl || '',
         };
       }
     } catch {
@@ -70,7 +69,7 @@ export const ConsistencyCoachCard: React.FC = () => {
       enabled: true,
       wakeTime: '06:00',
       sleepTime: '23:00',
-      youtubeUrl: DEFAULT_ALARM_URL,
+      youtubeUrl: '',
     };
   });
 
@@ -138,7 +137,7 @@ export const ConsistencyCoachCard: React.FC = () => {
   );
   const isSunday = new Date().getDay() === 0;
   const sleepHours = calcSleepHours(alarm.sleepTime, alarm.wakeTime);
-  const ytId = extractYoutubeId(alarm.youtubeUrl) || 'tZKHQD6oC2s';
+  const ytId = extractYoutubeId(alarm.youtubeUrl);
 
   return (
     <div className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 sm:p-5 shadow-2xs space-y-4">
@@ -420,15 +419,21 @@ export const ConsistencyCoachCard: React.FC = () => {
                 <Square className="w-3 h-3" /> Stop
               </button>
             </div>
-            <div className="aspect-video w-full rounded-xl overflow-hidden bg-black">
-              <iframe
-                title="Morning Wake-Up Alarm"
-                src={`https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0`}
-                allow="autoplay; encrypted-media"
-                allowFullScreen
-                className="w-full h-full border-0"
-              />
-            </div>
+            {ytId ? (
+              <div className="aspect-video w-full rounded-xl overflow-hidden bg-black">
+                <iframe
+                  title="Morning Wake-Up Alarm"
+                  src={`https://www.youtube.com/embed/${ytId}?autoplay=1&rel=0`}
+                  allow="autoplay; encrypted-media"
+                  allowFullScreen
+                  className="w-full h-full border-0"
+                />
+              </div>
+            ) : (
+              <div className="p-4 rounded-xl bg-slate-800 text-xs text-slate-300 text-center">
+                No YouTube alarm URL saved in Supabase yet. Paste your alarm link and click <strong>Save</strong>.
+              </div>
+            )}
             <button
               type="button"
               onClick={() => {
