@@ -4,51 +4,185 @@
     <meta charset="utf-8" />
     <title>Tracker Lecture Transcriber</title>
     <style>
-      body { font-family: system-ui, sans-serif; width: 340px; margin: 0; padding: 12px; background: #0f172a; color: #f8fafc; }
-      h2 { margin: 0 0 8px; font-size: 14px; color: #818cf8; }
-      label { display: block; font-size: 11px; color: #94a3b8; margin: 6px 0 2px; }
-      input, textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 12px; }
-      .row { display: flex; gap: 6px; margin-top: 10px; }
-      button { flex: 1; padding: 8px; border: 0; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
-      #startBtn { background: #4f46e5; color: #fff; }
-      #stopBtn { background: #dc2626; color: #fff; display: none; }
-      #saveBtn { background: #059669; color: #fff; margin-top: 8px; width: 100%; }
-      #status { font-size: 11px; color: #34d399; margin-top: 6px; min-height: 15px; }
-      #transcriptBox { height: 110px; margin-top: 6px; resize: vertical; }
+      * { box-sizing: border-box; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        width: 370px;
+        margin: 0;
+        padding: 14px;
+        background: #0b1120;
+        color: #f1f5f9;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+      }
+      .brand { display: flex; align-items: center; gap: 8px; }
+      .logo {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #6366f1, #10b981);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 13px;
+      }
+      .title { font-size: 13px; font-weight: 800; line-height: 1.2; }
+      .sub { font-size: 10px; color: #94a3b8; }
+      .icon-btn {
+        background: #1e293b;
+        border: 1px solid #334155;
+        color: #cbd5e1;
+        border-radius: 8px;
+        padding: 5px 8px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .icon-btn:hover { background: #334155; color: #fff; }
+      .badge-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #111827;
+        border: 1px solid #1e293b;
+        border-radius: 10px;
+        padding: 7px 10px;
+        margin-bottom: 10px;
+        font-size: 11px;
+      }
+      .pill {
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 800;
+        background: rgba(99, 102, 241, 0.2);
+        color: #a5b4fc;
+      }
+      .pill.live { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+      .pill.rec { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+      label { display: block; font-size: 10px; font-weight: 700; color: #94a3b8; margin: 7px 0 3px; text-transform: uppercase; letter-spacing: 0.04em; }
+      input, textarea {
+        width: 100%;
+        padding: 7px 10px;
+        border-radius: 9px;
+        border: 1px solid #334155;
+        background: #0f172a;
+        color: #f8fafc;
+        font-size: 12px;
+        outline: none;
+      }
+      input:focus, textarea:focus { border-color: #6366f1; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+      button.primary {
+        flex: 1; padding: 9px 10px; border: 0; border-radius: 10px;
+        background: #4f46e5; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+      }
+      button.primary:hover { background: #4338ca; }
+      button.danger {
+        flex: 1; padding: 9px 10px; border: 0; border-radius: 10px;
+        background: #dc2626; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; display: none;
+      }
+      button.success {
+        width: 100%; margin-top: 8px; padding: 9px 10px; border: 0; border-radius: 10px;
+        background: #059669; color: #fff; font-size: 12px; font-weight: 700; cursor: pointer;
+      }
+      button.success:hover { background: #047857; }
+      #transcriptBox { height: 130px; margin-top: 4px; resize: vertical; line-height: 1.45; }
+      #status { font-size: 11px; color: #34d399; margin-top: 7px; min-height: 16px; }
+      .panel { display: none; }
+      .panel.active { display: block; }
+      .card {
+        background: #111827;
+        border: 1px solid #1e293b;
+        border-radius: 12px;
+        padding: 10px;
+        margin-top: 8px;
+      }
+      .meta-bar { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 10px; color: #94a3b8; }
+      .mini-btn {
+        background: #1e293b; border: 1px solid #334155; color: #cbd5e1;
+        border-radius: 6px; padding: 2px 7px; font-size: 10px; font-weight: 600; cursor: pointer;
+      }
     </style>
   </head>
   <body>
-    <h2>Tracker Lecture Transcriber (Gemini 3.5)</h2>
-
-    <label>Topic / Chapter Name</label>
-    <input id="topic" type="text" placeholder="e.g. Stack & Queue / Python Functions" />
-
-    <label>Subject</label>
-    <input id="subject" type="text" placeholder="e.g. Data Structures" />
-
-    <label>Gemini API Key (VITE_GEMINI_API_KEY)</label>
-    <input id="geminiKey" type="password" placeholder="AQ.... or AIza..." />
-
-    <label>Groq Key (Optional Whisper Backup)</label>
-    <input id="groqKey" type="password" placeholder="gsk_..." />
-
-    <label>Supabase URL</label>
-    <input id="sbUrl" type="text" placeholder="https://xxxx.supabase.co" />
-
-    <label>Supabase Anon Key</label>
-    <input id="sbAnon" type="password" placeholder="sb_publishable_..." />
-
-    <label>Supabase User ID (UUID from Settings)</label>
-    <input id="userId" type="text" placeholder="Your Supabase user_id UUID" />
-
-    <div class="row">
-      <button id="startBtn">Start Tab Capture</button>
-      <button id="stopBtn">Stop Capture</button>
+    <div class="header">
+      <div class="brand">
+        <div class="logo">G</div>
+        <div>
+          <div class="title">Tracker Lecture Sync</div>
+          <div class="sub">Gemini 3.5 Transcribe Live · Headphones OK</div>
+        </div>
+      </div>
+      <button id="toggleSettingsBtn" class="icon-btn" type="button">⚙ Keys</button>
     </div>
 
-    <div id="status"></div>
-    <textarea id="transcriptBox" placeholder="Live transcript will appear here..."></textarea>
-    <button id="saveBtn">Save Transcript to Supabase DB</button>
+    <div class="badge-row">
+      <span id="siteBadge" class="pill">Ready</span>
+      <span id="wordCount" style="color:#94a3b8;font-size:10px;">0 words</span>
+    </div>
+
+    <!-- Main Recorder Panel -->
+    <div id="mainPanel" class="panel active">
+      <div class="grid2">
+        <div>
+          <label>Topic / Chapter</label>
+          <input id="topic" type="text" placeholder="e.g. Stack & Queue" />
+        </div>
+        <div>
+          <label>Subject</label>
+          <input id="subject" type="text" placeholder="e.g. Data Structures" />
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="startBtn" class="primary" type="button">▶ Start Capture</button>
+        <button id="stopBtn" class="danger" type="button">■ Stop Capture</button>
+      </div>
+
+      <div id="status"></div>
+
+      <div class="meta-bar">
+        <span>LIVE LECTURE TRANSCRIPT</span>
+        <div style="display:flex;gap:4px;">
+          <button id="copyBtn" class="mini-btn" type="button">Copy</button>
+          <button id="clearBtn" class="mini-btn" type="button">Clear</button>
+        </div>
+      </div>
+      <textarea id="transcriptBox" placeholder="Live spoken lecture notes will appear here every 25s..."></textarea>
+
+      <button id="saveBtn" class="success" type="button">Save Transcript to Supabase DB</button>
+    </div>
+
+    <!-- Setup / API Keys Panel -->
+    <div id="settingsPanel" class="panel">
+      <div class="card">
+        <label>Gemini API Key (VITE_GEMINI_API_KEY)</label>
+        <input id="geminiKey" type="password" placeholder="AQ.... or AIza..." />
+
+        <label>Groq Key (Optional Whisper Backup)</label>
+        <input id="groqKey" type="password" placeholder="gsk_..." />
+
+        <label>Supabase URL</label>
+        <input id="sbUrl" type="text" placeholder="https://xxxx.supabase.co" />
+
+        <label>Supabase Anon Key</label>
+        <input id="sbAnon" type="password" placeholder="sb_publishable_..." />
+
+        <label>Supabase User ID (UUID from Tracker Settings)</label>
+        <input id="userId" type="text" placeholder="Your Supabase user_id UUID" />
+
+        <button id="saveKeysBtn" class="primary" style="width:100%;margin-top:10px;" type="button">
+          Save Keys &amp; Return
+        </button>
+      </div>
+    </div>
 
     <script src="popup.js"></script>
   </body>

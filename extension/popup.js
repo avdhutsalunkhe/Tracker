@@ -3,6 +3,14 @@ const els = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]
 const startBtn = document.getElementById('startBtn');
 const stopBtn = document.getElementById('stopBtn');
 const saveBtn = document.getElementById('saveBtn');
+const copyBtn = document.getElementById('copyBtn');
+const clearBtn = document.getElementById('clearBtn');
+const toggleSettingsBtn = document.getElementById('toggleSettingsBtn');
+const saveKeysBtn = document.getElementById('saveKeysBtn');
+const mainPanel = document.getElementById('mainPanel');
+const settingsPanel = document.getElementById('settingsPanel');
+const siteBadge = document.getElementById('siteBadge');
+const wordCountEl = document.getElementById('wordCount');
 const statusEl = document.getElementById('status');
 const transcriptBox = document.getElementById('transcriptBox');
 
@@ -11,21 +19,69 @@ function setStatus(msg, isErr = false) {
   statusEl.textContent = msg;
 }
 
+function updateWordCount() {
+  const txt = transcriptBox.value.trim();
+  const words = txt ? txt.split(/\s+/).length : 0;
+  wordCountEl.textContent = `${words} words`;
+}
+
+function showPanel(which) {
+  const isSettings = which === 'settings';
+  mainPanel.classList.toggle('active', !isSettings);
+  settingsPanel.classList.toggle('active', isSettings);
+  toggleSettingsBtn.textContent = isSettings ? '← Back' : '⚙ Keys';
+}
+
+toggleSettingsBtn.addEventListener('click', () => {
+  showPanel(settingsPanel.classList.contains('active') ? 'main' : 'settings');
+});
+
+saveKeysBtn.addEventListener('click', async () => {
+  const cfg = Object.fromEntries(ids.map((id) => [id, els[id].value.trim()]));
+  await chrome.storage.local.set(cfg);
+  showPanel('main');
+  setStatus('API & Supabase keys saved.');
+});
+
+copyBtn.addEventListener('click', async () => {
+  if (!transcriptBox.value.trim()) return;
+  await navigator.clipboard.writeText(transcriptBox.value.trim());
+  setStatus('Transcript copied to clipboard.');
+});
+
+clearBtn.addEventListener('click', async () => {
+  transcriptBox.value = '';
+  updateWordCount();
+  await chrome.storage.local.set({ liveTranscript: '' });
+  setStatus('Cleared transcript box.');
+});
+
+transcriptBox.addEventListener('input', updateWordCount);
+
 // Load saved settings & live transcript; auto-start if opened on https://www.pw.live/
 chrome.storage.local.get([...ids, 'isRecording', 'liveTranscript', 'lastPwTopic'], async (data) => {
   for (const id of ids) {
     if (data[id]) els[id].value = data[id];
   }
-  if (data.liveTranscript) transcriptBox.value = data.liveTranscript;
+  if (data.liveTranscript) {
+    transcriptBox.value = data.liveTranscript;
+    updateWordCount();
+  }
+
   if (data.isRecording) {
     startBtn.style.display = 'none';
     stopBtn.style.display = 'block';
-    setStatus('Recording tab audio (headphones supported)...');
+    siteBadge.textContent = 'RECORDING';
+    siteBadge.className = 'pill rec';
+    setStatus('Capturing tab audio (headphones pass-through active)...');
     return;
   }
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.url && /^https:\/\/([a-z0-9-]+\.)?pw\.live\//i.test(tab.url)) {
+  const onPw = Boolean(tab?.url && /^https:\/\/([a-z0-9-]+\.)?pw\.live\//i.test(tab.url));
+  if (onPw) {
+    siteBadge.textContent = 'PW.LIVE DETECTED';
+    siteBadge.className = 'pill live';
     if (!els.topic.value.trim()) {
       els.topic.value = (data.lastPwTopic || tab.title || 'PW Lecture').trim();
     }
@@ -33,22 +89,24 @@ chrome.storage.local.get([...ids, 'isRecording', 'liveTranscript', 'lastPwTopic'
       setStatus('pw.live detected — auto-starting Gemini 3.5 Transcribe Live...');
       startBtn.click();
     } else {
-      setStatus('pw.live detected! Enter your Gemini key above and click Start.');
+      showPanel('settings');
+      setStatus('pw.live detected! Save your Gemini & Supabase keys first.', true);
     }
+  } else if (!els.geminiKey.value.trim() && !els.groqKey.value.trim()) {
+    showPanel('settings');
   }
 });
 
-// Save inputs on change
 for (const id of ids) {
   els[id].addEventListener('change', () => {
     chrome.storage.local.set({ [id]: els[id].value.trim() });
   });
 }
 
-// Poll live transcript updates while popup is open
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.liveTranscript) {
     transcriptBox.value = changes.liveTranscript.newValue || '';
+    updateWordCount();
   }
 });
 
@@ -73,7 +131,9 @@ startBtn.addEventListener('click', async () => {
       }
       startBtn.style.display = 'none';
       stopBtn.style.display = 'block';
-      setStatus('Capturing & transcribing with Gemini...');
+      siteBadge.textContent = 'RECORDING';
+      siteBadge.className = 'pill rec';
+      setStatus('Recording & transcribing with Gemini 3.5...');
     }
   );
 });
@@ -82,8 +142,13 @@ stopBtn.addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'POPUP_STOP' }, (res) => {
     startBtn.style.display = 'block';
     stopBtn.style.display = 'none';
-    if (res?.transcript) transcriptBox.value = res.transcript;
-    setStatus('Capture stopped. Click Save to store in Supabase.');
+    siteBadge.textContent = 'STOPPED';
+    siteBadge.className = 'pill';
+    if (res?.transcript) {
+      transcriptBox.value = res.transcript;
+      updateWordCount();
+    }
+    setStatus('Stopped. Click Save to store in Supabase DB.');
   });
 });
 
@@ -94,13 +159,12 @@ saveBtn.addEventListener('click', async () => {
   const transcript = transcriptBox.value.trim();
 
   if (!sbUrl || !sbAnon || !userId || !transcript) {
-    setStatus('Fill Supabase URL, Anon Key, User ID & transcript.', true);
+    setStatus('Fill Supabase keys in ⚙ Keys & record a transcript first.', true);
     return;
   }
 
-  setStatus('Saving to Supabase...');
+  setStatus('Saving transcript to Supabase...');
   try {
-    // 1. Fetch existing lecture_transcripts from user_cloud_state
     const getResp = await fetch(
       `${sbUrl}/rest/v1/user_cloud_state?user_id=eq.${encodeURIComponent(userId)}&state_key=eq.lecture_transcripts&select=payload`,
       { headers: { apikey: sbAnon, Authorization: `Bearer ${sbAnon}` } }
@@ -118,7 +182,6 @@ saveBtn.addEventListener('click', async () => {
 
     const nextList = [newItem, ...prevList].slice(0, 60);
 
-    // 2. Upsert into user_cloud_state
     const putResp = await fetch(`${sbUrl}/rest/v1/user_cloud_state`, {
       method: 'POST',
       headers: {
