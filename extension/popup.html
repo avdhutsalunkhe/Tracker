@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Tracker Lecture Transcriber</title>
+    <style>
+      body { font-family: system-ui, sans-serif; width: 340px; margin: 0; padding: 12px; background: #0f172a; color: #f8fafc; }
+      h2 { margin: 0 0 8px; font-size: 14px; color: #818cf8; }
+      label { display: block; font-size: 11px; color: #94a3b8; margin: 6px 0 2px; }
+      input, textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #f8fafc; font-size: 12px; }
+      .row { display: flex; gap: 6px; margin-top: 10px; }
+      button { flex: 1; padding: 8px; border: 0; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
+      #startBtn { background: #4f46e5; color: #fff; }
+      #stopBtn { background: #dc2626; color: #fff; display: none; }
+      #saveBtn { background: #059669; color: #fff; margin-top: 8px; width: 100%; }
+      #status { font-size: 11px; color: #34d399; margin-top: 6px; min-height: 15px; }
+      #transcriptBox { height: 110px; margin-top: 6px; resize: vertical; }
+    </style>
+  </head>
+  <body>
+    <h2>Tracker Lecture Transcriber (Gemini 3.5)</h2>
+
+    <label>Topic / Chapter Name</label>
+    <input id="topic" type="text" placeholder="e.g. Stack & Queue / Python Functions" />
+
+    <label>Subject</label>
+    <input id="subject" type="text" placeholder="e.g. Data Structures" />
+
+    <label>Gemini API Key (VITE_GEMINI_API_KEY)</label>
+    <input id="geminiKey" type="password" placeholder="AQ.... or AIza..." />
+
+    <label>Groq Key (Optional Whisper Backup)</label>
+    <input id="groqKey" type="password" placeholder="gsk_..." />
+
+    <label>Supabase URL</label>
+    <input id="sbUrl" type="text" placeholder="https://xxxx.supabase.co" />
+
+    <label>Supabase Anon Key</label>
+    <input id="sbAnon" type="password" placeholder="sb_publishable_..." />
+
+    <label>Supabase User ID (UUID from Settings)</label>
+    <input id="userId" type="text" placeholder="Your Supabase user_id UUID" />
+
+    <div class="row">
+      <button id="startBtn">Start Tab Capture</button>
+      <button id="stopBtn">Stop Capture</button>
+    </div>
+
+    <div id="status"></div>
+    <textarea id="transcriptBox" placeholder="Live transcript will appear here..."></textarea>
+    <button id="saveBtn">Save Transcript to Supabase DB</button>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

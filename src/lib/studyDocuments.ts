@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from './supabase';
 import { saveMediaBlob, getMediaBlob } from './localCache';
-import { analyzeAndTitleMarkdownNote } from './summarizer';
+import { analyzeAndTitleMarkdownNote, mergeTranscriptMissingPointsIntoNotes } from './summarizer';
+import { fetchMatchingLectureTranscripts } from './lectureTranscripts';
 
 export type StudyDocCategory =
   | 'Notes'
@@ -90,18 +91,30 @@ export async function uploadStudyDocument(params: {
   const storagePath = `${effectiveUserId}/${folder}/${Date.now()}-${safeName}`;
   const docId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `doc-${Date.now()}`;
 
-  // Read and save text in local media blob + AI proper title for .md/.txt notes
+  // Read and save text in local media blob + AI proper title + auto-merge missed lecture points
+  let fileToUpload: File = file;
   if (['md', 'markdown', 'txt'].includes(ext)) {
     try {
-      const fileText = await file.text();
-      await saveMediaBlob(`doc_${docId}`, fileText);
-      try {
-        localStorage.setItem(`doc_content_${docId}`, fileText);
-      } catch {}
+      let fileText = await file.text();
       const analyzed = await analyzeAndTitleMarkdownNote(fileText, cleanTitle);
       if (analyzed.properTitle) {
         cleanTitle = analyzed.properTitle;
       }
+      if (userId) {
+        const transcripts = await fetchMatchingLectureTranscripts(userId, cleanTitle, fileText);
+        if (transcripts.length > 0) {
+          const combinedTranscript = transcripts.map((t) => t.transcript).join('\n\n');
+          const merged = await mergeTranscriptMissingPointsIntoNotes(fileText, combinedTranscript, cleanTitle);
+          if (merged.addedCount > 0) {
+            fileText = merged.updatedMarkdown;
+            fileToUpload = new File([fileText], file.name, { type: file.type || 'text/markdown' });
+          }
+        }
+      }
+      await saveMediaBlob(`doc_${docId}`, fileText);
+      try {
+        localStorage.setItem(`doc_content_${docId}`, fileText);
+      } catch {}
     } catch {}
   }
 
@@ -126,10 +139,10 @@ export async function uploadStudyDocument(params: {
     try {
       const { error: uploadError } = await supabase.storage
         .from(BUCKET)
-        .upload(storagePath, file, {
+        .upload(storagePath, fileToUpload, {
           cacheControl: '3600',
           upsert: false,
-          contentType: file.type || undefined,
+          contentType: fileToUpload.type || undefined,
         });
 
       if (!uploadError) {

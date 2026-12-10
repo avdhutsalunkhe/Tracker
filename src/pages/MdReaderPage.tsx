@@ -10,7 +10,8 @@ import { AuthModal } from '../components/auth/AuthModal';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { markdownToHtml, htmlToMarkdown } from '../utils/mdHtmlConverter';
 import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
-import { extractPyqQuestionsFromPaper, analyzeAndTitleMarkdownNote, MdNoteAnalysis } from '../lib/summarizer';
+import { extractPyqQuestionsFromPaper, analyzeAndTitleMarkdownNote, MdNoteAnalysis, mergeTranscriptMissingPointsIntoNotes } from '../lib/summarizer';
+import { fetchMatchingLectureTranscripts } from '../lib/lectureTranscripts';
 import {
   PyqBankItem,
   PyqPaperDomain,
@@ -507,9 +508,30 @@ export const MdReaderPage: React.FC = () => {
       title: 'File Opened',
       message: 'AI is generating a proper title & analyzing your notes...',
     });
-    analyzeAndTitleMarkdownNote(text, rawName).then((analysis) => {
+    analyzeAndTitleMarkdownNote(text, rawName).then(async (analysis) => {
       setTitle(analysis.properTitle);
       setNoteAnalysis(analysis);
+      if (user?.id) {
+        try {
+          const transcripts = await fetchMatchingLectureTranscripts(user.id, analysis.properTitle, text);
+          if (transcripts.length > 0) {
+            const combined = transcripts.map((t) => t.transcript).join('\n\n');
+            const merged = await mergeTranscriptMissingPointsIntoNotes(text, combined, analysis.properTitle);
+            if (merged.addedCount > 0) {
+              lastHtmlSyncRef.current = '';
+              setMarkdown(merged.updatedMarkdown);
+              showToast({
+                type: 'success',
+                title: `Merged ${merged.addedCount} Missed Lecture Points`,
+                message: 'Added missing points from your recorded lecture audio transcript!',
+              });
+              return;
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
       showToast({
         type: 'success',
         title: `Analyzed: ${analysis.properTitle}`,

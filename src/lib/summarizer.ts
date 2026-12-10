@@ -836,3 +836,40 @@ export async function analyzeAndTitleMarkdownNote(
     source: 'local',
   };
 }
+
+/**
+ * Compares uploaded .md notes against a saved lecture audio transcript and
+ * extracts only the missing points, formulas, or examples to append to the notes.
+ */
+export async function mergeTranscriptMissingPointsIntoNotes(
+  notesMarkdown: string,
+  transcriptText: string,
+  title: string
+): Promise<{ updatedMarkdown: string; addedCount: number }> {
+  const sysPrompt =
+    'You are a GATE CS/DA teaching assistant. Compare the student\'s uploaded Markdown notes against the teacher\'s spoken lecture transcript. Find ONLY important concepts, formulas, edge cases, or examples from the transcript that are MISSING in the notes. Output concise Markdown bullet points (max 8 bullets). If nothing important is missing, reply with "NONE".';
+  const usrPrompt = `Topic: "${title}"\n\nExisting Notes:\n${notesMarkdown.slice(
+    0,
+    5500
+  )}\n\nLecture Transcript:\n${transcriptText.slice(0, 5500)}`;
+
+  let missedText = '';
+  const aiRes = await callFreeAi(sysPrompt, usrPrompt, 700);
+  if (aiRes?.text) {
+    missedText = aiRes.text.trim();
+  }
+
+  if (!missedText || /^none\.?$/i.test(missedText)) {
+    return { updatedMarkdown: notesMarkdown, addedCount: 0 };
+  }
+
+  const bullets = missedText
+    .split(/\r?\n/)
+    .filter((l) => /^[-*+•]\s+/.test(l.trim())).length;
+
+  const section = `\n\n---\n\n## Missed Lecture Points (Auto-Added from Audio)\n${missedText}\n`;
+  return {
+    updatedMarkdown: `${notesMarkdown.trim()}${section}`,
+    addedCount: Math.max(1, bullets),
+  };
+}
