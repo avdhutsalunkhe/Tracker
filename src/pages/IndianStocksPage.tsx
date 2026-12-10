@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -10,35 +11,58 @@ import {
   Tooltip,
   ReferenceLine,
 } from 'recharts';
-import { CandlestickChart } from '../components/stocks/CandlestickChart';
+import {
+  ProCandlestickChart,
+  PriceScaleType,
+  CompareOverlayData,
+} from '../components/stocks/ProCandlestickChart';
+import {
+  DrawingToolbar,
+  DrawingToolId,
+  ChartDrawing,
+  MagnetMode,
+} from '../components/stocks/DrawingToolbar';
+import {
+  TerminalRightSidebar,
+  RightWidgetTab,
+  PriceAlert,
+  PaperOrder,
+} from '../components/stocks/TerminalRightSidebar';
+import {
+  Candle,
+  ChartStyleType,
+  IndicatorConfig,
+  DEFAULT_INDICATORS,
+  calcEma,
+  calcVwap,
+  calcRsi,
+  calcMacd,
+} from '../lib/stockIndicators';
 import { apiUrl } from '../lib/apiBase';
 import { generateHighVolumeText, getGeminiApiKey } from '../lib/geminiClient';
 import { connectLiveStockAdvisor, LiveStockAdvisorController } from '../lib/geminiLive';
 import { useToast } from '../context/ToastContext';
 import {
   TrendingUp,
-  TrendingDown,
   Search,
   RefreshCw,
   Sparkles,
   Loader2,
   Activity,
-  ShieldAlert,
-  Target,
   AlertCircle,
   Radio,
   Database,
   Trash2,
+  Sliders,
+  LayoutGrid,
+  Play,
+  Pause,
+  SkipForward,
+  Rewind,
+  Share2,
+  Plus,
+  X,
 } from 'lucide-react';
-
-interface Candle {
-  ts: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-}
 
 interface StockQuoteResponse {
   symbol: string;
@@ -82,105 +106,155 @@ interface SavedTradingRecord extends AiStockAnalysis {
 }
 
 const POPULAR_INDIAN_TICKERS = [
-  { symbol: '^NSEI', label: 'NIFTY 50' },
-  { symbol: '^NSEBANK', label: 'BANK NIFTY' },
-  { symbol: 'RELIANCE.NS', label: 'RELIANCE' },
-  { symbol: 'TCS.NS', label: 'TCS' },
-  { symbol: 'HDFCBANK.NS', label: 'HDFC BANK' },
-  { symbol: 'INFY.NS', label: 'INFOSYS' },
-  { symbol: 'ICICIBANK.NS', label: 'ICICI BANK' },
-  { symbol: 'SBIN.NS', label: 'SBI' },
-  { symbol: 'BHARTIARTL.NS', label: 'AIRTEL' },
-  { symbol: 'MARUTI.NS', label: 'MARUTI' },
-  { symbol: 'ITC.NS', label: 'ITC' },
-  { symbol: 'BAJFINANCE.NS', label: 'BAJAJ FIN' },
+  { symbol: '^NSEI', label: 'NIFTY 50', tagColor: '#6366f1' },
+  { symbol: '^NSEBANK', label: 'BANK NIFTY', tagColor: '#0ea5e9' },
+  { symbol: 'RELIANCE.NS', label: 'RELIANCE', tagColor: '#10b981' },
+  { symbol: 'TCS.NS', label: 'TCS', tagColor: '#8b5cf6' },
+  { symbol: 'HDFCBANK.NS', label: 'HDFC BANK', tagColor: '#f59e0b' },
+  { symbol: 'INFY.NS', label: 'INFOSYS', tagColor: '#06b6d4' },
+  { symbol: 'ICICIBANK.NS', label: 'ICICI BANK', tagColor: '#ec4899' },
+  { symbol: 'SBIN.NS', label: 'SBI', tagColor: '#3b82f6' },
+  { symbol: 'BHARTIARTL.NS', label: 'AIRTEL', tagColor: '#ef4444' },
+  { symbol: 'MARUTI.NS', label: 'MARUTI', tagColor: '#14b8a6' },
+  { symbol: 'ITC.NS', label: 'ITC', tagColor: '#84cc16' },
 ];
 
 const TIMEFRAMES = [
-  { id: '1m', label: '1m (Intraday)', interval: '1m', range: '1d', mode: 'Intraday' as const },
-  { id: '5m', label: '5m (Intraday)', interval: '5m', range: '1d', mode: 'Intraday' as const },
-  { id: '15m', label: '15m (5D)', interval: '15m', range: '5d', mode: 'Intraday' as const },
-  { id: '1h', label: '1h (1M)', interval: '60m', range: '1mo', mode: 'Swing' as const },
-  { id: '1d', label: '1D (6M Swing)', interval: '1d', range: '6mo', mode: 'Swing' as const },
+  { id: '1m', label: '1m', interval: '1m', range: '1d', mode: 'Intraday' as const },
+  { id: '5m', label: '5m', interval: '5m', range: '1d', mode: 'Intraday' as const },
+  { id: '15m', label: '15m', interval: '15m', range: '5d', mode: 'Intraday' as const },
+  { id: '30m', label: '30m', interval: '30m', range: '5d', mode: 'Intraday' as const },
+  { id: '1h', label: '1h', interval: '60m', range: '1mo', mode: 'Swing' as const },
+  { id: '1d', label: '1D', interval: '1d', range: '6mo', mode: 'Swing' as const },
+  { id: '1wk', label: '1W', interval: '1wk', range: '1y', mode: 'Full Day' as const },
 ];
 
-function computeEma(values: number[], period: number): Array<number | null> {
-  if (values.length === 0) return [];
-  const k = 2 / (period + 1);
-  const out: Array<number | null> = [];
-  let ema = values[0];
-  for (let i = 0; i < values.length; i++) {
-    ema = i === 0 ? values[0] : values[i] * k + ema * (1 - k);
-    out.push(Number(ema.toFixed(2)));
-  }
-  return out;
-}
+const CHART_STYLES: Array<{ id: ChartStyleType; label: string }> = [
+  { id: 'candles', label: 'Candles' },
+  { id: 'hollow', label: 'Hollow Candles' },
+  { id: 'bars', label: 'Bars (OHLC)' },
+  { id: 'line', label: 'Line' },
+  { id: 'area', label: 'Area' },
+  { id: 'baseline', label: 'Baseline' },
+  { id: 'heikin_ashi', label: 'Heikin Ashi' },
+  { id: 'renko', label: 'Renko' },
+  { id: 'line_break', label: 'Line Break' },
+  { id: 'kagi', label: 'Kagi' },
+  { id: 'pnf', label: 'Point & Figure' },
+];
 
-function computeRsi(values: number[], period = 14): Array<number | null> {
-  if (values.length < period + 1) return values.map(() => null);
-  const out: Array<number | null> = new Array(values.length).fill(null);
-  let gainSum = 0;
-  let lossSum = 0;
-  for (let i = 1; i <= period; i++) {
-    const diff = values[i] - values[i - 1];
-    if (diff >= 0) gainSum += diff;
-    else lossSum += Math.abs(diff);
-  }
-  let avgGain = gainSum / period;
-  let avgLoss = lossSum / period;
-  out[period] = avgLoss === 0 ? 100 : Number((100 - 100 / (1 + avgGain / avgLoss)).toFixed(2));
-
-  for (let i = period + 1; i < values.length; i++) {
-    const diff = values[i] - values[i - 1];
-    const gain = diff > 0 ? diff : 0;
-    const loss = diff < 0 ? Math.abs(diff) : 0;
-    avgGain = (avgGain * (period - 1) + gain) / period;
-    avgLoss = (avgLoss * (period - 1) + loss) / period;
-    out[i] = avgLoss === 0 ? 100 : Number((100 - 100 / (1 + avgGain / avgLoss)).toFixed(2));
-  }
-  return out;
-}
-
-function formatInr(n: number): string {
-  return new Intl.NumberFormat('en-IN', {
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-  }).format(n);
-}
+const TEMPLATES_KEY = 'avdhut_stock_indicator_templates_v1';
+const FAVORITES_KEY = 'avdhut_stock_fav_tools_v1';
 
 export const IndianStocksPage: React.FC = () => {
   const { showToast } = useToast();
+  const [searchParams] = useSearchParams();
 
-  const [symbol, setSymbol] = useState('RELIANCE.NS');
+  const [symbol, setSymbol] = useState(() => searchParams.get('symbol') || 'RELIANCE.NS');
   const [searchInput, setSearchInput] = useState('');
-  const [tfId, setTfId] = useState('5m');
+  const [tfId, setTfId] = useState(() => searchParams.get('tf') || '5m');
   const [analysisStyle, setAnalysisStyle] = useState<'Intraday' | 'Swing' | 'Full Day'>('Intraday');
 
+  // Chart Style, Indicators, Scales, Timezone, Multi-Chart Layout
+  const [chartStyle, setChartStyle] = useState<ChartStyleType>('candles');
+  const [indicators, setIndicators] = useState<IndicatorConfig>(DEFAULT_INDICATORS);
+  const [showIndMenu, setShowIndMenu] = useState(false);
+  const [priceScaleMode, setPriceScaleMode] = useState<PriceScaleType>('normal');
+  const [invertScale, setInvertScale] = useState(false);
+  const [timezone, setTimezone] = useState<'Asia/Kolkata' | 'UTC' | 'America/New_York'>('Asia/Kolkata');
+  const [layoutCount, setLayoutCount] = useState<1 | 2 | 4 | 8>(1);
+  const [multiSymbols, setMultiSymbols] = useState<string[]>([
+    'RELIANCE.NS',
+    '^NSEI',
+    '^NSEBANK',
+    'TCS.NS',
+    'HDFCBANK.NS',
+    'INFY.NS',
+    'ICICIBANK.NS',
+    'SBIN.NS',
+  ]);
+  const [multiQuotes, setMultiQuotes] = useState<Record<string, StockQuoteResponse>>({});
+
+  // Compare Overlays
+  const [compareInput, setCompareInput] = useState('');
+  const [showCompareBox, setShowCompareBox] = useState(false);
+  const [compareOverlays, setCompareOverlays] = useState<CompareOverlayData[]>([]);
+
+  // Indicator Templates
+  const [templates, setTemplates] = useState<Array<{ name: string; config: IndicatorConfig }>>(() => {
+    try {
+      const raw = localStorage.getItem(TEMPLATES_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Bar Replay
+  const [replayActive, setReplayActive] = useState(false);
+  const [replayIndex, setReplayIndex] = useState(0);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+
+  // Left Drawing Toolbar State
+  const [activeTool, setActiveTool] = useState<DrawingToolId>('cursor');
+  const [magnetMode, setMagnetMode] = useState<MagnetMode>('off');
+  const [stayInDrawingMode, setStayInDrawingMode] = useState(false);
+  const [lockAllDrawings, setLockAllDrawings] = useState(false);
+  const [hideAllDrawings, setHideAllDrawings] = useState(false);
+  const [drawings, setDrawings] = useState<ChartDrawing[]>([]);
+  const [favoriteTools, setFavoriteTools] = useState<DrawingToolId[]>(() => {
+    try {
+      const raw = localStorage.getItem(FAVORITES_KEY);
+      return raw ? JSON.parse(raw) : ['trendline', 'fib_retracement', 'long_pos', 'measure'];
+    } catch {
+      return ['trendline', 'fib_retracement', 'long_pos', 'measure'];
+    }
+  });
+  const [showFavoritesBar, setShowFavoritesBar] = useState(true);
+
+  // Right Sidebar Widgets
+  const [rightTab, setRightTab] = useState<RightWidgetTab>('ai');
+  const [crosshairBar, setCrosshairBar] = useState<Candle | null>(null);
+  const [alerts, setAlerts] = useState<PriceAlert[]>([]);
+  const [orders, setOrders] = useState<PaperOrder[]>([]);
+
+  // Live Feed & Latency
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [quoteError, setQuoteError] = useState('');
   const [quote, setQuote] = useState<StockQuoteResponse | null>(null);
   const [isLive, setIsLive] = useState(true);
   const [liveIntervalMs, setLiveIntervalMs] = useState<300 | 1000 | 3000>(300);
-  const [lastUpdated, setLastUpdated] = useState<string>('');
-  const [lastLatencyMs, setLastLatencyMs] = useState<number>(0);
+  const [lastUpdated, setLastUpdated] = useState('');
+  const [lastLatencyMs, setLastLatencyMs] = useState(0);
   const inFlightFetchRef = useRef(false);
 
-  // Persistent Unlimited Gemini 3.8 Live WebSocket Stock Advisor
+  // AI & Live Gemini 3.8
+  const [analyzing, setAnalyzing] = useState(false);
+  const [aiAnalysis, setAiAnalysis] = useState<AiStockAnalysis | null>(null);
   const [liveAiStatus, setLiveAiStatus] = useState<'idle' | 'connecting' | 'connected' | 'closed' | 'error'>('idle');
   const [liveAiVerdict, setLiveAiVerdict] = useState('');
   const liveAiCtrlRef = useRef<LiveStockAdvisorController | null>(null);
-  const lastAiTickSentAtRef = useRef<number>(0);
+  const lastAiTickSentAtRef = useRef(0);
 
-  const [analyzing, setAnalyzing] = useState(false);
-  const [aiAnalysis, setAiAnalysis] = useState<AiStockAnalysis | null>(null);
-
-  // MongoDB Atlas Trading Journal (stores trading data only via .env MONGODB_URI)
+  // MongoDB Atlas Trading Journal
   const [journalItems, setJournalItems] = useState<SavedTradingRecord[]>([]);
   const [loadingJournal, setLoadingJournal] = useState(false);
   const [savingMongo, setSavingMongo] = useState(false);
   const [mongoNotice, setMongoNotice] = useState('');
 
   const activeTf = useMemo(() => TIMEFRAMES.find((t) => t.id === tfId) || TIMEFRAMES[1], [tfId]);
+
+  // Alt+I shortcut for Invert Scale
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === 'i') {
+        e.preventDefault();
+        setInvertScale((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const fetchStock = useCallback(
     async (targetSymbol: string, interval: string, range: string, silent = false) => {
@@ -205,6 +279,7 @@ export const IndianStocksPage: React.FC = () => {
           throw new Error(data?.error || `HTTP ${resp.status} — Could not fetch ${targetSymbol}`);
         }
         setQuote(data as StockQuoteResponse);
+        setMultiQuotes((prev) => ({ ...prev, [targetSymbol]: data as StockQuoteResponse }));
         setLastLatencyMs(Math.round(performance.now() - t0));
         setLastUpdated(
           new Date().toLocaleTimeString('en-IN', {
@@ -230,145 +305,98 @@ export const IndianStocksPage: React.FC = () => {
     fetchStock(symbol, activeTf.interval, activeTf.range, false);
   }, [symbol, activeTf.interval, activeTf.range, fetchStock]);
 
-  // Real-time polling (default 0.3s / 300ms with in-flight guard)
+  // Fetch extra panes when Multi-Chart Layout > 1
   useEffect(() => {
-    if (!isLive) return;
+    if (layoutCount === 1) return;
+    const needed = multiSymbols.slice(0, layoutCount);
+    needed.forEach((sym) => {
+      if (!multiQuotes[sym]) {
+        fetch(
+          apiUrl(
+            `/api/stock-quote?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(
+              activeTf.interval
+            )}&range=${encodeURIComponent(activeTf.range)}`
+          )
+        )
+          .then((r) => r.json())
+          .then((d) => {
+            if (d?.candles) setMultiQuotes((prev) => ({ ...prev, [sym]: d }));
+          })
+          .catch(() => {});
+      }
+    });
+  }, [layoutCount, multiSymbols, activeTf.interval, activeTf.range, multiQuotes]);
+
+  // Real-time polling (0.3s / 1s / 3s)
+  useEffect(() => {
+    if (!isLive || replayActive) return;
     const id = window.setInterval(() => {
       fetchStock(symbol, activeTf.interval, activeTf.range, true);
     }, liveIntervalMs);
     return () => window.clearInterval(id);
-  }, [isLive, liveIntervalMs, symbol, activeTf.interval, activeTf.range, fetchStock]);
+  }, [isLive, replayActive, liveIntervalMs, symbol, activeTf.interval, activeTf.range, fetchStock]);
 
-  const loadMongoJournal = useCallback(async () => {
-    setLoadingJournal(true);
-    setMongoNotice('');
-    try {
-      const resp = await fetch(apiUrl('/api/stock-journal?limit=25'));
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        setMongoNotice(data?.error || 'MongoDB Atlas not configured yet.');
-        return;
-      }
-      setJournalItems(Array.isArray(data?.items) ? data.items : []);
-    } catch {
-      setMongoNotice('Could not reach /api/stock-journal.');
-    } finally {
-      setLoadingJournal(false);
-    }
-  }, []);
-
+  // Bar Replay playback timer
+  const totalCandles = quote?.candles?.length || 0;
   useEffect(() => {
-    loadMongoJournal();
-  }, [loadMongoJournal]);
-
-  const handleSaveToMongo = async () => {
-    if (!quote || !latestMetrics || !activeAnalysis) return;
-    setSavingMongo(true);
-    setMongoNotice('');
-    try {
-      const resp = await fetch(apiUrl('/api/stock-journal'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          symbol: quote.symbol,
-          shortName: quote.shortName,
-          tradeDate: new Date().toISOString().split('T')[0],
-          analysisStyle,
-          timeframe: activeTf.label,
-          price: latestMetrics.price,
-          dayHigh: quote.dayHigh,
-          dayLow: quote.dayLow,
-          vwap: latestMetrics.vwap,
-          rsi: latestMetrics.rsi,
-          ...activeAnalysis,
-        }),
+    if (!replayActive || !replayPlaying || totalCandles === 0) return;
+    const id = window.setInterval(() => {
+      setReplayIndex((idx) => {
+        if (idx >= totalCandles) {
+          setReplayPlaying(false);
+          return totalCandles;
+        }
+        return idx + 1;
       });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        throw new Error(data?.error || `HTTP ${resp.status}`);
-      }
-      showToast({
-        type: 'success',
-        title: 'Saved to MongoDB Atlas',
-        message: `${quote.symbol} (${analysisStyle}) stored in trading_analyses.`,
-      });
-      await loadMongoJournal();
-    } catch (err) {
-      const msg = (err as Error).message || 'MongoDB save failed.';
-      setMongoNotice(msg);
-      showToast({ type: 'error', title: 'MongoDB Save Failed', message: msg });
-    } finally {
-      setSavingMongo(false);
-    }
-  };
+    }, 450);
+    return () => window.clearInterval(id);
+  }, [replayActive, replayPlaying, totalCandles]);
 
-  const handleDeleteMongoRecord = async (id: string) => {
-    try {
-      const resp = await fetch(apiUrl(`/api/stock-journal?id=${encodeURIComponent(id)}`), {
-        method: 'DELETE',
-      });
-      if (resp.ok) {
-        setJournalItems((prev) => prev.filter((item) => item.id !== id));
-      }
-    } catch {
-      // ignore
-    }
-  };
+  const visibleCandles = useMemo(() => {
+    const raw = quote?.candles || [];
+    if (!replayActive || replayIndex <= 0) return raw;
+    return raw.slice(0, Math.min(raw.length, replayIndex));
+  }, [quote, replayActive, replayIndex]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const raw = searchInput.trim().toUpperCase();
-    if (!raw) return;
-    const normalized =
-      raw.startsWith('^') || raw.endsWith('.NS') || raw.endsWith('.BO') ? raw : `${raw}.NS`;
-    setSymbol(normalized);
-  };
-
-  // Enrich candles with EMA 9, EMA 20, VWAP, RSI(14)
+  // Enrich visible candles for subcharts & instant signals
   const chartData = useMemo(() => {
-    const candles = quote?.candles || [];
-    if (candles.length === 0) return [];
-    const closes = candles.map((c) => c.close);
-    const ema9 = computeEma(closes, 9);
-    const ema20 = computeEma(closes, 20);
-    const rsi14 = computeRsi(closes, 14);
+    if (visibleCandles.length === 0) return [];
+    const closes = visibleCandles.map((c) => c.close);
+    const ema9 = calcEma(closes, 9);
+    const ema20 = calcEma(closes, 20);
+    const rsi14 = calcRsi(closes, 14);
+    const vwapArr = calcVwap(visibleCandles);
+    const macd = calcMacd(closes);
 
-    let cumPV = 0;
-    let cumVol = 0;
-
-    return candles.map((c, idx) => {
-      const typical = (c.high + c.low + c.close) / 3;
-      const vol = c.volume || 0;
-      cumPV += typical * vol;
-      cumVol += vol;
-      const vwap = cumVol > 0 ? Number((cumPV / cumVol).toFixed(2)) : c.close;
-
+    return visibleCandles.map((c, idx) => {
       const d = new Date(c.ts * 1000);
       const timeLabel =
-        activeTf.interval === '1d'
+        activeTf.interval === '1d' || activeTf.interval === '1wk'
           ? d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
-          : d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
-
+          : d.toLocaleTimeString('en-IN', {
+              timeZone: timezone,
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            });
       return {
-        ts: c.ts,
+        ...c,
         time: timeLabel,
-        close: Number(c.close.toFixed(2)),
-        open: Number(c.open.toFixed(2)),
-        high: Number(c.high.toFixed(2)),
-        low: Number(c.low.toFixed(2)),
-        volume: vol,
         ema9: ema9[idx],
         ema20: ema20[idx],
-        vwap,
+        vwap: vwapArr[idx],
         rsi: rsi14[idx],
+        macd: macd.macdLine[idx],
+        macdSignal: macd.signalLine[idx],
+        macdHist: macd.hist[idx],
       };
     });
-  }, [quote, activeTf.interval]);
+  }, [visibleCandles, activeTf.interval, timezone]);
 
   const latestMetrics = useMemo(() => {
     if (!quote || chartData.length === 0) return null;
     const last = chartData[chartData.length - 1];
-    const price = quote.regularMarketPrice || last.close;
+    const price = replayActive ? last.close : quote.regularMarketPrice || last.close;
     const prev = quote.previousClose || chartData[0].open;
     const change = price - prev;
     const changePct = prev > 0 ? (change / prev) * 100 : 0;
@@ -381,9 +409,37 @@ export const IndianStocksPage: React.FC = () => {
       ema20: last.ema20,
       rsi: last.rsi,
     };
-  }, [quote, chartData]);
+  }, [quote, chartData, replayActive]);
 
-  // Zero-latency (<1ms) real-time technical signal computed on every live tick
+  // Evaluate Price & RSI Alerts live on every tick
+  useEffect(() => {
+    if (!latestMetrics || alerts.length === 0) return;
+    setAlerts((prev) =>
+      prev.map((a) => {
+        if (!a.active || a.symbol !== symbol) return a;
+        const hit =
+          (a.condition === 'price_above' && latestMetrics.price >= a.targetPrice) ||
+          (a.condition === 'price_below' && latestMetrics.price <= a.targetPrice) ||
+          (a.condition === 'rsi_above_70' && (latestMetrics.rsi ?? 50) >= 70) ||
+          (a.condition === 'rsi_below_30' && (latestMetrics.rsi ?? 50) <= 30);
+        if (hit) {
+          showToast({
+            type: 'info',
+            title: `Alert Triggered: ${a.symbol}`,
+            message: `${a.condition.replace(/_/g, ' ')} @ ₹${latestMetrics.price.toFixed(2)}`,
+          });
+          return {
+            ...a,
+            active: false,
+            triggeredAt: new Date().toLocaleTimeString('en-IN', { hour12: false }),
+          };
+        }
+        return a;
+      })
+    );
+  }, [latestMetrics, symbol, alerts.length, showToast]);
+
+  // Instant <1ms real-time technical signal
   const instantSignal = useMemo<AiStockAnalysis | null>(() => {
     if (!quote || !latestMetrics || chartData.length === 0) return null;
     const { price, vwap, ema9, ema20, rsi } = latestMetrics;
@@ -409,38 +465,32 @@ export const IndianStocksPage: React.FC = () => {
 
     const bias: 'Bullish' | 'Bearish' | 'Sideways' =
       score >= 2 ? 'Bullish' : score <= -2 ? 'Bearish' : 'Sideways';
-
     const atrProxy = Math.max((high - low) * 0.25, price * 0.004);
-    const entry = price;
-    const sl = bias === 'Bearish' ? entry + atrProxy : entry - atrProxy;
-    const t1 = bias === 'Bearish' ? entry - atrProxy * 1.5 : entry + atrProxy * 1.5;
-    const t2 = bias === 'Bearish' ? entry - atrProxy * 2.5 : entry + atrProxy * 2.5;
+    const sl = bias === 'Bearish' ? price + atrProxy : price - atrProxy;
+    const t1 = bias === 'Bearish' ? price - atrProxy * 1.5 : price + atrProxy * 1.5;
+    const t2 = bias === 'Bearish' ? price - atrProxy * 2.5 : price + atrProxy * 2.5;
 
     return {
       bias,
       confidence: Math.abs(score) >= 3 ? 'High' : Math.abs(score) === 2 ? 'Medium' : 'Low',
-      entryZone: `₹${(entry - atrProxy * 0.15).toFixed(2)} - ₹${(entry + atrProxy * 0.15).toFixed(2)}`,
+      entryZone: `₹${(price - atrProxy * 0.15).toFixed(2)} - ₹${(price + atrProxy * 0.15).toFixed(2)}`,
       stopLoss: `₹${sl.toFixed(2)}`,
       target1: `₹${t1.toFixed(2)}`,
       target2: `₹${t2.toFixed(2)}`,
       riskReward: '1:2.0',
       supports: [`₹${s1.toFixed(2)}`, `₹${s2.toFixed(2)}`],
       resistances: [`₹${r1.toFixed(2)}`, `₹${r2.toFixed(2)}`],
-      reasoning: `Live VWAP (₹${vwap.toFixed(2)}) ${
-        price >= vwap ? 'supportive (price above VWAP)' : 'overhead resistance (price below VWAP)'
-      }, EMA9/20 ${
-        ema9 != null && ema20 != null
-          ? ema9 >= ema20
-            ? 'bullish alignment'
-            : 'bearish alignment'
-          : 'forming'
-      }, RSI(14) at ${rsi ?? '--'}.`,
+      reasoning: `VWAP ₹${vwap.toFixed(2)} (${
+        price >= vwap ? 'above VWAP' : 'below VWAP'
+      }), EMA9/20 ${
+        ema9 != null && ema20 != null ? (ema9 >= ema20 ? 'bullish' : 'bearish') : 'neutral'
+      }, RSI(14) ${rsi ?? '--'}.`,
       caution:
         bias === 'Bullish'
-          ? `Bullish setup invalidates below ₹${sl.toFixed(2)} / VWAP.`
+          ? `Invalidates below ₹${sl.toFixed(2)} / VWAP.`
           : bias === 'Bearish'
-          ? `Bearish setup invalidates above ₹${sl.toFixed(2)} / VWAP.`
-          : 'Mixed momentum — wait for breakout above R1 or breakdown below S1.',
+          ? `Invalidates above ₹${sl.toFixed(2)} / VWAP.`
+          : 'Wait for R1 breakout or S1 breakdown.',
     };
   }, [quote, latestMetrics, chartData.length]);
 
@@ -482,9 +532,7 @@ export const IndianStocksPage: React.FC = () => {
         style: analysisStyle,
         onStatus: (s, detail) => {
           setLiveAiStatus(s);
-          if (s === 'error' && detail) {
-            showToast({ type: 'error', title: 'Live AI Error', message: detail });
-          }
+          if (s === 'error' && detail) showToast({ type: 'error', title: 'Live AI Error', message: detail });
         },
         onVerdictChunk: (chunk, done) => {
           buffer += chunk;
@@ -499,7 +547,6 @@ export const IndianStocksPage: React.FC = () => {
     }
   };
 
-  // Push live tick to already-open Gemini 3.8 Live WebSocket when connected
   useEffect(() => {
     if (liveAiStatus !== 'connected' || !liveAiCtrlRef.current || !latestMetrics || !quote) return;
     const now = Date.now();
@@ -513,535 +560,779 @@ export const IndianStocksPage: React.FC = () => {
   const runAiAnalysis = async () => {
     if (!quote || chartData.length === 0 || !latestMetrics) return;
     if (!getGeminiApiKey()) {
-      showToast({
-        type: 'error',
-        title: 'Gemini API Key Required',
-        message: 'Add your Gemini key in Settings to run AI Stock Analysis.',
-      });
+      showToast({ type: 'error', title: 'Gemini API Key Required', message: 'Add key in Settings.' });
       return;
     }
-
     setAnalyzing(true);
     try {
-      const recentCandles = chartData.slice(-20);
-      const recentHigh = Math.max(...recentCandles.map((c) => c.high));
-      const recentLow = Math.min(...recentCandles.map((c) => c.low));
+      const recent = chartData.slice(-20);
+      const prompt = `Analyze Indian NSE/BSE stock (${analysisStyle}):
+Symbol: ${quote.symbol} (${quote.shortName}), Timeframe: ${activeTf.label}
+Price: ₹${latestMetrics.price.toFixed(2)} (${latestMetrics.changePct.toFixed(2)}%)
+Day High/Low: ₹${quote.dayHigh.toFixed(2)} / ₹${quote.dayLow.toFixed(2)}
+VWAP: ₹${latestMetrics.vwap}, EMA9: ₹${latestMetrics.ema9 ?? 'N/A'}, EMA20: ₹${latestMetrics.ema20 ?? 'N/A'}, RSI14: ${latestMetrics.rsi ?? 'N/A'}
+Recent bars: ${recent.slice(-10).map((c) => `${c.time}: ${c.close}`).join(', ')}
 
-      const prompt = `Analyze this Indian NSE/BSE stock for ${analysisStyle} trading:
-Symbol: ${quote.symbol} (${quote.shortName})
-Timeframe: ${activeTf.label}
-Current Price: ₹${latestMetrics.price.toFixed(2)} (${latestMetrics.change >= 0 ? '+' : ''}${latestMetrics.changePct.toFixed(2)}%)
-Day High: ₹${quote.dayHigh.toFixed(2)} | Day Low: ₹${quote.dayLow.toFixed(2)}
-Recent 20-bar High: ₹${recentHigh.toFixed(2)} | Low: ₹${recentLow.toFixed(2)}
-VWAP: ₹${latestMetrics.vwap}
-EMA(9): ₹${latestMetrics.ema9 ?? 'N/A'} | EMA(20): ₹${latestMetrics.ema20 ?? 'N/A'}
-RSI(14): ${latestMetrics.rsi ?? 'N/A'}
-
-Last 12 candles (time | O | H | L | C | Vol):
-${recentCandles
-  .slice(-12)
-  .map((c) => `${c.time} | ${c.open} | ${c.high} | ${c.low} | ${c.close} | ${c.volume}`)
-  .join('\n')}
-
-Return ONLY valid JSON matching:
-{
-  "bias": "Bullish" | "Bearish" | "Sideways",
-  "confidence": "High" | "Medium" | "Low",
-  "entryZone": "₹... - ₹...",
-  "stopLoss": "₹...",
-  "target1": "₹...",
-  "target2": "₹...",
-  "riskReward": "1:2.0",
-  "supports": ["₹...", "₹..."],
-  "resistances": ["₹...", "₹..."],
-  "reasoning": "Concise technical analysis referencing VWAP, EMA 9/20, RSI, and price action.",
-  "caution": "Key invalidation level or risk note."
-}`;
+Return ONLY valid JSON:
+{"bias":"Bullish"|"Bearish"|"Sideways","confidence":"High"|"Medium"|"Low","entryZone":"₹...","stopLoss":"₹...","target1":"₹...","target2":"₹...","riskReward":"1:2.0","supports":["₹..."],"resistances":["₹..."],"reasoning":"...","caution":"..."}`;
 
       const { text, model } = await generateHighVolumeText(
-        'You are an expert Indian NSE/BSE technical analyst. Respond ONLY with strictly valid JSON.',
+        'Indian NSE/BSE technical analyst. Return ONLY valid JSON.',
         prompt
       );
-
       const cleaned = text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      const parsed = JSON.parse(cleaned) as AiStockAnalysis;
-      setAiAnalysis(parsed);
-      showToast({
-        type: 'success',
-        title: 'AI Analysis Ready',
-        message: `${analysisStyle} setup generated via ${model}`,
-      });
+      setAiAnalysis(JSON.parse(cleaned) as AiStockAnalysis);
+      showToast({ type: 'success', title: 'AI Analysis Ready', message: `${analysisStyle} via ${model}` });
     } catch (err) {
-      showToast({
-        type: 'error',
-        title: 'AI Analysis Failed',
-        message: (err as Error).message || 'Could not generate stock analysis.',
-      });
+      showToast({ type: 'error', title: 'AI Analysis Failed', message: (err as Error).message });
     } finally {
       setAnalyzing(false);
     }
   };
 
-  return (
-    <div className="space-y-5 pb-12 animate-in fade-in duration-200">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <TrendingUp className="w-5 h-5 text-emerald-500" />
-            Indian Stock Market &amp; Intraday AI Analysis
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Live NSE/BSE charts (VWAP, EMA 9/20, RSI 14, Volume) + Gemini AI Intraday &amp; Swing setups.
-          </p>
-        </div>
+  // Compare Overlay Adder
+  const handleAddCompare = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = compareInput.trim().toUpperCase();
+    if (!raw) return;
+    const sym = raw.startsWith('^') || raw.endsWith('.NS') || raw.endsWith('.BO') ? raw : `${raw}.NS`;
+    try {
+      const r = await fetch(
+        apiUrl(`/api/stock-quote?symbol=${encodeURIComponent(sym)}&interval=${activeTf.interval}&range=${activeTf.range}`)
+      );
+      const d = await r.json();
+      if (!r.ok || !Array.isArray(d?.candles)) throw new Error(d?.error || 'Ticker not found');
+      const palette = ['#f59e0b', '#ec4899', '#14b8a6', '#a855f7'];
+      setCompareOverlays((prev) => [
+        ...prev.filter((o) => o.symbol !== sym),
+        { symbol: sym, color: palette[prev.length % palette.length], candles: d.candles },
+      ]);
+      setCompareInput('');
+      setShowCompareBox(false);
+    } catch (err) {
+      showToast({ type: 'error', title: 'Compare Failed', message: (err as Error).message });
+    }
+  };
 
-        <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="NSE ticker (e.g. ZOMATO, WIPRO)"
-              className="pl-8 pr-3 py-2 rounded-xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder text-xs font-semibold w-56 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
-          <button
-            type="submit"
-            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold"
-          >
-            Load
-          </button>
-          <div className="inline-flex items-center rounded-xl border border-lightBorder dark:border-darkBorder bg-white dark:bg-darkCard overflow-hidden">
+  // MongoDB Atlas Journal
+  const loadMongoJournal = useCallback(async () => {
+    setLoadingJournal(true);
+    setMongoNotice('');
+    try {
+      const resp = await fetch(apiUrl('/api/stock-journal?limit=25'));
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setMongoNotice(data?.error || 'MongoDB Atlas not configured yet.');
+        return;
+      }
+      setJournalItems(Array.isArray(data?.items) ? data.items : []);
+    } catch {
+      setMongoNotice('Could not reach /api/stock-journal.');
+    } finally {
+      setLoadingJournal(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadMongoJournal();
+  }, [loadMongoJournal]);
+
+  const handleSaveToMongo = async () => {
+    if (!quote || !latestMetrics || !activeAnalysis) return;
+    setSavingMongo(true);
+    try {
+      const resp = await fetch(apiUrl('/api/stock-journal'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: quote.symbol,
+          shortName: quote.shortName,
+          tradeDate: new Date().toISOString().split('T')[0],
+          analysisStyle,
+          timeframe: activeTf.label,
+          price: latestMetrics.price,
+          dayHigh: quote.dayHigh,
+          dayLow: quote.dayLow,
+          vwap: latestMetrics.vwap,
+          rsi: latestMetrics.rsi,
+          ...activeAnalysis,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data?.error || `HTTP ${resp.status}`);
+      showToast({ type: 'success', title: 'Saved to MongoDB Atlas', message: `${quote.symbol} saved.` });
+      await loadMongoJournal();
+    } catch (err) {
+      showToast({ type: 'error', title: 'MongoDB Save Failed', message: (err as Error).message });
+    } finally {
+      setSavingMongo(false);
+    }
+  };
+
+  const handleDeleteMongoRecord = async (id: string) => {
+    await fetch(apiUrl(`/api/stock-journal?id=${encodeURIComponent(id)}`), { method: 'DELETE' }).catch(() => {});
+    setJournalItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleSaveTemplate = () => {
+    const name = window.prompt('Indicator Template Name:', 'Intraday Scalping');
+    if (!name?.trim()) return;
+    const next = [...templates.filter((t) => t.name !== name.trim()), { name: name.trim(), config: indicators }];
+    setTemplates(next);
+    localStorage.setItem(TEMPLATES_KEY, JSON.stringify(next));
+    showToast({ type: 'success', title: 'Template Saved', message: name.trim() });
+  };
+
+  const handleShareLink = () => {
+    const url = `${window.location.origin}/stocks?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tfId)}`;
+    navigator.clipboard.writeText(url).catch(() => {});
+    showToast({ type: 'success', title: 'Link Copied', message: url });
+  };
+
+  return (
+    <div className="space-y-3 pb-12 animate-in fade-in duration-200">
+      {/* ─── 1. TOP TRADINGVIEW-STYLE TERMINAL BAR ─────────────────────────── */}
+      <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-3 shadow-xs space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Symbol Search & Compare */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 font-extrabold text-sm text-slate-900 dark:text-slate-100">
+              <TrendingUp className="w-4 h-4 text-emerald-500" />
+              <span>Indian Stocks Pro</span>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const raw = searchInput.trim().toUpperCase();
+                if (!raw) return;
+                const norm = raw.startsWith('^') || raw.endsWith('.NS') || raw.endsWith('.BO') ? raw : `${raw}.NS`;
+                setSymbol(norm);
+              }}
+              className="flex items-center gap-1"
+            >
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Symbol (RELIANCE, ^NSEI)"
+                  className="pl-7 pr-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold w-44"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold"
+              >
+                Go
+              </button>
+            </form>
+
             <button
               type="button"
-              onClick={() => setIsLive((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold transition-colors ${
-                isLive
-                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                  : 'text-slate-500'
-              }`}
-              title="Toggle live real-time updates"
+              onClick={() => setShowCompareBox((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
             >
-              <Radio className={`w-3.5 h-3.5 ${isLive ? 'animate-pulse' : ''}`} />
-              {isLive ? `LIVE ${liveIntervalMs === 300 ? '0.3s' : `${liveIntervalMs / 1000}s`}` : 'PAUSED'}
+              <Plus className="w-3.5 h-3.5" />
+              Compare
             </button>
-            <select
-              value={liveIntervalMs}
-              onChange={(e) => setLiveIntervalMs(Number(e.target.value) as 300 | 1000 | 3000)}
-              className="bg-transparent border-l border-lightBorder dark:border-darkBorder px-2 py-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 focus:outline-none"
-              title="Refresh speed"
-            >
-              <option value={300}>0.3s</option>
-              <option value={1000}>1s</option>
-              <option value={3000}>3s</option>
-            </select>
           </div>
-          <button
-            type="button"
-            onClick={() => fetchStock(symbol, activeTf.interval, activeTf.range, false)}
-            disabled={loadingQuote}
-            className="p-2 rounded-xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder hover:bg-slate-50 dark:hover:bg-slate-800"
-            title="Refresh quote now"
-          >
-            <RefreshCw className={`w-4 h-4 ${loadingQuote ? 'animate-spin text-indigo-500' : ''}`} />
-          </button>
-        </form>
-      </div>
 
-      {/* Popular Indian Stocks & Indices Watchlist */}
-      <div className="flex flex-wrap gap-1.5">
-        {POPULAR_INDIAN_TICKERS.map((t) => (
-          <button
-            key={t.symbol}
-            type="button"
-            onClick={() => setSymbol(t.symbol)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
-              symbol === t.symbol
-                ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
-                : 'bg-white dark:bg-darkCard border-lightBorder dark:border-darkBorder text-slate-700 dark:text-slate-300 hover:border-indigo-400'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {quoteError && (
-        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{quoteError}</span>
-        </div>
-      )}
-
-      {/* Price Summary & Controls */}
-      {quote && latestMetrics && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
-          <div className="col-span-2 p-4 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500">{quote.symbol}</span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500">
-                {quote.exchangeName}
-              </span>
-            </div>
-            <div className="text-sm font-bold text-slate-800 dark:text-slate-200 truncate mt-0.5">
-              {quote.shortName}
-            </div>
-            <div className="flex items-baseline gap-2.5 mt-2">
-              <span className="text-2xl font-black tabular-nums">
-                ₹{formatInr(latestMetrics.price)}
-              </span>
-              <span
-                className={`inline-flex items-center gap-0.5 text-xs font-bold ${
-                  latestMetrics.change >= 0 ? 'text-emerald-500' : 'text-rose-500'
+          {/* Live Speed, Replay, Layout, Share */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setIsLive((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold ${
+                  isLive && !replayActive ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'text-slate-500'
                 }`}
               >
-                {latestMetrics.change >= 0 ? (
-                  <TrendingUp className="w-3.5 h-3.5" />
-                ) : (
-                  <TrendingDown className="w-3.5 h-3.5" />
-                )}
-                {latestMetrics.change >= 0 ? '+' : ''}
-                {latestMetrics.change.toFixed(2)} ({latestMetrics.changePct.toFixed(2)}%)
-              </span>
+                <Radio className={`w-3.5 h-3.5 ${isLive && !replayActive ? 'animate-pulse' : ''}`} />
+                {isLive && !replayActive ? `LIVE ${liveIntervalMs === 300 ? '0.3s' : `${liveIntervalMs / 1000}s`}` : 'PAUSED'}
+              </button>
+              <select
+                value={liveIntervalMs}
+                onChange={(e) => setLiveIntervalMs(Number(e.target.value) as 300 | 1000 | 3000)}
+                className="bg-transparent border-l border-slate-200 dark:border-slate-700 px-1.5 py-1.5 text-[11px] font-bold"
+              >
+                <option value={300}>0.3s</option>
+                <option value={1000}>1s</option>
+                <option value={3000}>3s</option>
+              </select>
             </div>
-          </div>
 
-          <div className="p-4 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder">
-            <div className="text-[11px] text-slate-500 font-semibold">Day High / Low</div>
-            <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-              H: ₹{formatInr(quote.dayHigh)}
-            </div>
-            <div className="text-sm font-bold text-rose-600 dark:text-rose-400">
-              L: ₹{formatInr(quote.dayLow)}
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder">
-            <div className="text-[11px] text-slate-500 font-semibold">VWAP</div>
-            <div className="text-lg font-black text-indigo-600 dark:text-indigo-400 mt-1 tabular-nums">
-              ₹{formatInr(latestMetrics.vwap)}
-            </div>
-            <div className="text-[10px] text-slate-400">
-              {latestMetrics.price >= latestMetrics.vwap ? 'Above VWAP (Bullish)' : 'Below VWAP (Weak)'}
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder">
-            <div className="text-[11px] text-slate-500 font-semibold">EMA 9 / EMA 20</div>
-            <div className="text-xs font-bold mt-1.5 text-sky-500">
-              9: ₹{latestMetrics.ema9 ? formatInr(latestMetrics.ema9) : '--'}
-            </div>
-            <div className="text-xs font-bold text-amber-500">
-              20: ₹{latestMetrics.ema20 ? formatInr(latestMetrics.ema20) : '--'}
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder">
-            <div className="text-[11px] text-slate-500 font-semibold">RSI (14)</div>
-            <div
-              className={`text-lg font-black mt-1 tabular-nums ${
-                (latestMetrics.rsi ?? 50) >= 70
-                  ? 'text-rose-500'
-                  : (latestMetrics.rsi ?? 50) <= 30
-                  ? 'text-emerald-500'
-                  : 'text-slate-800 dark:text-slate-100'
-              }`}
-            >
-              {latestMetrics.rsi ?? '--'}
-            </div>
-            <div className="text-[10px] text-slate-400">
-              {(latestMetrics.rsi ?? 50) >= 70
-                ? 'Overbought'
-                : (latestMetrics.rsi ?? 50) <= 30
-                ? 'Oversold'
-                : 'Neutral Zone'}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Timeframe & AI Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {TIMEFRAMES.map((tf) => (
             <button
-              key={tf.id}
               type="button"
               onClick={() => {
-                setTfId(tf.id);
-                setAnalysisStyle(tf.mode);
+                if (!replayActive) {
+                  setReplayIndex(Math.max(10, Math.floor(totalCandles * 0.5)));
+                  setReplayPlaying(false);
+                }
+                setReplayActive((v) => !v);
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
-                tfId === tf.id
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold ${
+                replayActive
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
               }`}
+              title="Bar Replay Backtest"
             >
-              {tf.label}
+              <Rewind className="w-3.5 h-3.5" />
+              Replay
             </button>
-          ))}
+
+            <div className="inline-flex items-center gap-1 px-2 py-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold">
+              <LayoutGrid className="w-3.5 h-3.5 text-indigo-500" />
+              <select
+                value={layoutCount}
+                onChange={(e) => setLayoutCount(Number(e.target.value) as 1 | 2 | 4 | 8)}
+                className="bg-transparent focus:outline-none"
+                title="Multi-Chart Layout (1 to 8)"
+              >
+                <option value={1}>1 Chart</option>
+                <option value={2}>2 Charts</option>
+                <option value={4}>4 Charts</option>
+                <option value={8}>8 Charts</option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleShareLink}
+              className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+              title="Copy Shareable Link"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fetchStock(symbol, activeTf.interval, activeTf.range, false)}
+              className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+              title="Refresh"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingQuote ? 'animate-spin text-indigo-500' : ''}`} />
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs font-bold">
-            {(['Intraday', 'Swing', 'Full Day'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setAnalysisStyle(m)}
-                className={`px-3 py-1 rounded-lg transition-colors ${
-                  analysisStyle === m
-                    ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-2xs'
-                    : 'text-slate-500'
-                }`}
-              >
-                {m}
+        {/* Compare Box */}
+        {showCompareBox && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <form onSubmit={handleAddCompare} className="flex items-center gap-1.5">
+              <input
+                value={compareInput}
+                onChange={(e) => setCompareInput(e.target.value)}
+                placeholder="Compare ticker (e.g. ^NSEI, TCS)"
+                className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs w-52"
+              />
+              <button type="submit" className="px-3 py-1 rounded-lg bg-indigo-600 text-white text-xs font-bold">
+                Overlay
               </button>
+            </form>
+            {compareOverlays.map((ov) => (
+              <span
+                key={ov.symbol}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-800"
+              >
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: ov.color }} />
+                {ov.symbol}
+                <button
+                  type="button"
+                  onClick={() => setCompareOverlays((p) => p.filter((x) => x.symbol !== ov.symbol))}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
             ))}
           </div>
+        )}
 
-          <button
-            type="button"
-            onClick={runAiAnalysis}
-            disabled={analyzing || chartData.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-50 text-white text-xs font-bold shadow-sm"
-          >
-            {analyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-            {analyzing ? 'Analyzing Chart...' : `Run AI ${analysisStyle} Analysis`}
-          </button>
-        </div>
-      </div>
+        {/* Second Row: Timeframes, Chart Styles, Indicators & Templates, Scale & Timezone, AI Button */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {TIMEFRAMES.map((tf) => (
+              <button
+                key={tf.id}
+                type="button"
+                onClick={() => {
+                  setTfId(tf.id);
+                  setAnalysisStyle(tf.mode);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                  tfId === tf.id
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {tf.label}
+              </button>
+            ))}
 
-      {/* Main Detailed Candlestick Chart + Subcharts */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 space-y-4">
-          {chartData.length === 0 ? (
-            <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4 h-[440px] flex items-center justify-center text-xs text-slate-400">
-              {loadingQuote ? 'Loading NSE/BSE candlestick data...' : 'No chart data available.'}
-            </div>
-          ) : (
-            <CandlestickChart
-              bars={chartData}
-              symbol={quote?.symbol || symbol}
-              isIntraday={activeTf.interval !== '1d'}
-            />
-          )}
+            <select
+              value={chartStyle}
+              onChange={(e) => setChartStyle(e.target.value as ChartStyleType)}
+              className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold"
+              title="Chart Style"
+            >
+              {CHART_STYLES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
 
-          {/* Volume + RSI Subcharts */}
-          {chartData.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4">
-                <div className="text-xs font-bold text-slate-600 dark:text-slate-300 mb-2">
-                  Volume
-                </div>
-                <div className="h-32 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData}>
-                      <XAxis dataKey="time" hide />
-                      <YAxis hide />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          border: '1px solid #334155',
-                          borderRadius: '8px',
-                          fontSize: '11px',
-                          color: '#f8fafc',
-                        }}
-                      />
-                      <Bar dataKey="volume" fill="#6366f1" radius={[2, 2, 0, 0]} name="Volume" />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowIndMenu((v) => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold"
+              >
+                <Sliders className="w-3.5 h-3.5 text-indigo-500" />
+                Indicators &amp; Templates
+              </button>
 
-              <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4">
-                <div className="text-xs font-bold text-slate-600 dark:text-slate-300 mb-2 flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-amber-500" />
-                  RSI (14)
-                </div>
-                <div className="h-32 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={chartData}>
-                      <XAxis dataKey="time" hide />
-                      <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} width={28} />
-                      <ReferenceLine y={70} stroke="#ef4444" strokeDasharray="3 3" />
-                      <ReferenceLine y={30} stroke="#10b981" strokeDasharray="3 3" />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: '#0f172a',
-                          border: '1px solid #334155',
-                          borderRadius: '8px',
-                          fontSize: '11px',
-                          color: '#f8fafc',
-                        }}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="rsi"
-                        stroke="#f59e0b"
-                        strokeWidth={1.8}
-                        dot={false}
-                        name="RSI 14"
-                      />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Real-Time Signal & AI Analysis Panel */}
-        <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
-          <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <Target className="w-4 h-4 text-indigo-500" />
-                {aiAnalysis ? `AI ${analysisStyle} Setup` : `Live ${analysisStyle} Signal`}
-              </h2>
-              {lastUpdated && (
-                <div className="text-[10px] text-slate-400">
-                  {liveAiStatus === 'connected' ? 'Gemini 3.8 Live (Unlimited)' : aiAnalysis ? 'Gemini AI' : 'Instant <1ms Engine'} · {lastUpdated} ({lastLatencyMs}ms)
+              {showIndMenu && (
+                <div className="absolute left-0 top-full mt-2 w-72 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-3 z-50 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold">Indicators &amp; Patterns</span>
+                    <button type="button" onClick={handleSaveTemplate} className="text-[11px] text-indigo-500 font-bold">
+                      + Save Template
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        ['ema9', 'EMA 9'],
+                        ['ema20', 'EMA 20'],
+                        ['ema50', 'EMA 50'],
+                        ['sma20', 'SMA 20'],
+                        ['bbands', 'Bollinger (20,2)'],
+                        ['vwap', 'VWAP'],
+                        ['supertrend', 'SuperTrend'],
+                        ['rsi', 'RSI (14) Pane'],
+                        ['macd', 'MACD Pane'],
+                        ['volume', 'Volume'],
+                        ['patterns', 'Candle Patterns'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <label key={key} className="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={indicators[key]}
+                          onChange={(e) => setIndicators((p) => ({ ...p, [key]: e.target.checked }))}
+                          className="accent-indigo-600"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {templates.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold uppercase text-slate-400">Saved Templates</div>
+                      <div className="flex flex-wrap gap-1">
+                        {templates.map((t) => (
+                          <button
+                            key={t.name}
+                            type="button"
+                            onClick={() => {
+                              setIndicators(t.config);
+                              setShowIndMenu(false);
+                            }}
+                            className="px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 text-[11px] font-semibold"
+                          >
+                            {t.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={toggleLiveAiStream}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
-                  liveAiStatus === 'connected'
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-                    : 'border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-300'
-                }`}
-                title="Connect Gemini 3.8 Live Unlimited WebSocket"
-              >
-                {liveAiStatus === 'connecting'
-                  ? 'Connecting...'
-                  : liveAiStatus === 'connected'
-                  ? 'Live AI ON'
-                  : 'Live AI (Unlimited)'}
-              </button>
-            </div>
+
+            <select
+              value={priceScaleMode}
+              onChange={(e) => setPriceScaleMode(e.target.value as PriceScaleType)}
+              className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold"
+              title="Y-Axis Price Scale"
+            >
+              <option value="normal">Regular</option>
+              <option value="log">Logarithmic</option>
+              <option value="percent">Percent (%)</option>
+              <option value="indexed">Indexed 100</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setInvertScale((v) => !v)}
+              className={`px-2 py-1 rounded-lg text-[11px] font-bold ${
+                invertScale ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
+              }`}
+              title="Invert Y-Axis (Alt+I)"
+            >
+              Invert
+            </button>
+
+            <select
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value as typeof timezone)}
+              className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold"
+            >
+              <option value="Asia/Kolkata">IST (NSE/BSE)</option>
+              <option value="UTC">UTC</option>
+              <option value="America/New_York">EST</option>
+            </select>
           </div>
 
-          {/* Prominent Real-Time BUY / SELL / HOLD Banner */}
-          {activeAnalysis && (
-            <div
-              className={`rounded-xl p-3 border flex items-center justify-between gap-2 ${
-                tradeAction === 'BUY'
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                  : tradeAction === 'SELL'
-                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300'
-                  : 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
-              }`}
+          <div className="flex items-center gap-1.5">
+            <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-[11px] font-bold">
+              {(['Intraday', 'Swing', 'Full Day'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setAnalysisStyle(m)}
+                  className={`px-2 py-1 rounded-md ${
+                    analysisStyle === m ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300' : 'text-slate-500'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={runAiAnalysis}
+              disabled={analyzing || chartData.length === 0}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-bold disabled:opacity-50"
             >
-              <div>
-                <div className="text-[10px] font-bold uppercase opacity-80">Real-Time Action</div>
-                <div className="text-xl font-black tracking-wide">{tradeAction}</div>
-              </div>
-              <div className="text-right">
-                <div className="text-xs font-bold">
-                  {activeAnalysis.bias} ({activeAnalysis.confidence})
-                </div>
-                {liveAiVerdict && (
-                  <div className="text-[10px] opacity-90 max-w-[180px] truncate">
-                    {liveAiVerdict}
-                  </div>
+              {analyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              Run AI
+            </button>
+          </div>
+        </div>
+
+        {/* Bar Replay Controls */}
+        {replayActive && (
+          <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+            <span className="font-bold text-amber-600 dark:text-amber-400">
+              Bar Replay ({replayIndex}/{totalCandles})
+            </span>
+            <button
+              type="button"
+              onClick={() => setReplayPlaying((v) => !v)}
+              className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold inline-flex items-center gap-1"
+            >
+              {replayPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+              {replayPlaying ? 'Pause' : 'Play'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setReplayIndex((i) => Math.min(totalCandles, i + 1))}
+              className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-bold inline-flex items-center gap-1"
+            >
+              <SkipForward className="w-3 h-3" /> Step +1
+            </button>
+            <input
+              type="range"
+              min={5}
+              max={Math.max(5, totalCandles)}
+              value={replayIndex}
+              onChange={(e) => setReplayIndex(Number(e.target.value))}
+              className="flex-1 min-w-[140px] accent-amber-500"
+            />
+          </div>
+        )}
+      </div>
+
+      {quoteError && (
+        <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          {quoteError}
+        </div>
+      )}
+
+      {/* ─── 2. TERMINAL BODY: LEFT TOOLBAR + CENTER CANVAS + RIGHT SIDEBAR ── */}
+      <div className="flex flex-col lg:flex-row gap-3 items-stretch">
+        {/* Left Drawing Toolbar + Center Canvas */}
+        <div className="flex-1 min-w-0 flex gap-2.5 items-start">
+          <DrawingToolbar
+            activeTool={activeTool}
+            onSelectTool={setActiveTool}
+            magnetMode={magnetMode}
+            onCycleMagnet={() =>
+              setMagnetMode((m) => (m === 'off' ? 'weak' : m === 'weak' ? 'strong' : 'off'))
+            }
+            stayInDrawingMode={stayInDrawingMode}
+            onToggleStayInMode={() => setStayInDrawingMode((v) => !v)}
+            lockAll={lockAllDrawings}
+            onToggleLockAll={() => setLockAllDrawings((v) => !v)}
+            hideAll={hideAllDrawings}
+            onToggleHideAll={() => setHideAllDrawings((v) => !v)}
+            onDeleteAll={() => setDrawings([])}
+            favoriteTools={favoriteTools}
+            onToggleFavorite={(tool) => {
+              const next = favoriteTools.includes(tool)
+                ? favoriteTools.filter((t) => t !== tool)
+                : [...favoriteTools, tool];
+              setFavoriteTools(next);
+              localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
+            }}
+            showFavoritesBar={showFavoritesBar}
+            onToggleFavoritesBar={() => setShowFavoritesBar((v) => !v)}
+          />
+
+          <div className="flex-1 min-w-0 space-y-3">
+            {/* Floating Favorite Quick-Access Bar */}
+            {showFavoritesBar && favoriteTools.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder shadow-2xs text-[11px]">
+                <span className="font-bold text-amber-500 uppercase text-[10px] mr-1">Pinned:</span>
+                {favoriteTools.map((ft) => (
+                  <button
+                    key={ft}
+                    type="button"
+                    onClick={() => setActiveTool(ft)}
+                    className={`px-2 py-0.5 rounded-lg font-semibold capitalize ${
+                      activeTool === ft
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {ft.replace(/_/g, ' ')}
+                  </button>
+                ))}
+                {lastUpdated && (
+                  <span className="ml-auto text-[10px] text-slate-400">
+                    {lastUpdated} ({lastLatencyMs}ms)
+                  </span>
                 )}
               </div>
-            </div>
-          )}
+            )}
 
-          {!activeAnalysis ? (
-            <div className="py-10 text-center space-y-3">
-              <Sparkles className="w-8 h-8 text-indigo-400 mx-auto" />
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Loading live market signals...
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
-                  <div className="text-[10px] text-slate-500 font-bold uppercase">Entry Zone</div>
-                  <div className="font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-                    {activeAnalysis.entryZone}
-                  </div>
+            {/* Multi-Chart Grid or Single Pro Chart */}
+            {layoutCount === 1 ? (
+              visibleCandles.length === 0 ? (
+                <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl h-[440px] flex items-center justify-center text-xs text-slate-400">
+                  {loadingQuote ? 'Loading NSE/BSE candles...' : 'No chart data.'}
                 </div>
-                <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
-                  <div className="text-[10px] text-rose-600 dark:text-rose-400 font-bold uppercase">
-                    Stop Loss
-                  </div>
-                  <div className="font-bold text-rose-700 dark:text-rose-300 mt-0.5">
-                    {activeAnalysis.stopLoss}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
-                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase">
-                    Target 1 / 2
-                  </div>
-                  <div className="font-bold text-emerald-700 dark:text-emerald-300 mt-0.5">
-                    {activeAnalysis.target1} · {activeAnalysis.target2}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800">
-                  <div className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold uppercase">
-                    Risk : Reward
-                  </div>
-                  <div className="font-bold text-indigo-700 dark:text-indigo-300 mt-0.5">
-                    {activeAnalysis.riskReward}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50">
-                  <div className="text-[10px] font-bold text-emerald-600 uppercase mb-1">Supports</div>
-                  <div className="font-mono font-semibold">{activeAnalysis.supports.join(' · ')}</div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50">
-                  <div className="text-[10px] font-bold text-rose-500 uppercase mb-1">Resistances</div>
-                  <div className="font-mono font-semibold">{activeAnalysis.resistances.join(' · ')}</div>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-1">
-                <div className="text-[10px] font-bold text-slate-500 uppercase">Technical Reasoning</div>
-                <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{activeAnalysis.reasoning}</p>
-              </div>
-
-              <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 flex items-start gap-2">
-                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{activeAnalysis.caution}</span>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleSaveToMongo}
-                disabled={savingMongo}
-                className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-xs"
+              ) : (
+                <ProCandlestickChart
+                  candles={visibleCandles}
+                  symbol={quote?.symbol || symbol}
+                  shortName={quote?.shortName}
+                  isIntraday={activeTf.interval !== '1d' && activeTf.interval !== '1wk'}
+                  chartStyle={chartStyle}
+                  indicators={indicators}
+                  priceScaleMode={priceScaleMode}
+                  invertScale={invertScale}
+                  timezone={timezone}
+                  compareOverlays={compareOverlays}
+                  activeTool={activeTool}
+                  magnetMode={magnetMode}
+                  stayInDrawingMode={stayInDrawingMode}
+                  lockAllDrawings={lockAllDrawings}
+                  hideAllDrawings={hideAllDrawings}
+                  drawings={drawings}
+                  onAddDrawing={(d) => setDrawings((prev) => [...prev, d])}
+                  onToolComplete={() => setActiveTool('cursor')}
+                  onQuickOrder={(side, price) => {
+                    setOrders((prev) => [
+                      {
+                        id: `ord-${Date.now()}`,
+                        symbol: quote?.symbol || symbol,
+                        side,
+                        orderType: 'Market',
+                        qty: 10,
+                        entryPrice: price,
+                        createdAt: new Date().toLocaleTimeString('en-IN', { hour12: false }),
+                      },
+                      ...prev,
+                    ]);
+                    setRightTab('orders');
+                    showToast({ type: 'success', title: `Paper ${side}`, message: `10 ${symbol} @ ₹${price.toFixed(2)}` });
+                  }}
+                  onCrosshairData={setCrosshairBar}
+                />
+              )
+            ) : (
+              <div
+                className={`grid gap-3 ${
+                  layoutCount === 2
+                    ? 'grid-cols-1 md:grid-cols-2'
+                    : layoutCount === 4
+                    ? 'grid-cols-1 md:grid-cols-2'
+                    : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-4'
+                }`}
               >
-                {savingMongo ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Database className="w-3.5 h-3.5" />
-                )}
-                {savingMongo ? 'Saving to MongoDB Atlas...' : 'Save Trading Analysis to MongoDB'}
-              </button>
-            </div>
-          )}
+                {multiSymbols.slice(0, layoutCount).map((sym, idx) => {
+                  const q = idx === 0 ? quote : multiQuotes[sym];
+                  return (
+                    <div key={`${sym}-${idx}`} className="space-y-1">
+                      <div className="flex items-center justify-between px-1">
+                        <select
+                          value={sym}
+                          onChange={(e) => {
+                            const next = [...multiSymbols];
+                            next[idx] = e.target.value;
+                            setMultiSymbols(next);
+                          }}
+                          className="text-[11px] font-bold bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-0.5"
+                        >
+                          {POPULAR_INDIAN_TICKERS.map((t) => (
+                            <option key={t.symbol} value={t.symbol}>
+                              {t.label} ({t.symbol})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      {q?.candles?.length ? (
+                        <ProCandlestickChart
+                          candles={q.candles}
+                          symbol={q.symbol}
+                          isIntraday={activeTf.interval !== '1d' && activeTf.interval !== '1wk'}
+                          chartStyle={chartStyle}
+                          indicators={indicators}
+                          priceScaleMode={priceScaleMode}
+                          invertScale={invertScale}
+                          timezone={timezone}
+                          activeTool="cursor"
+                          magnetMode="off"
+                          stayInDrawingMode={false}
+                          lockAllDrawings={true}
+                          hideAllDrawings={true}
+                          drawings={[]}
+                          onAddDrawing={() => {}}
+                          onToolComplete={() => {}}
+                          height={layoutCount === 8 ? 220 : 280}
+                          compact
+                        />
+                      ) : (
+                        <div className="h-[240px] rounded-2xl bg-white dark:bg-darkCard border border-slate-200 dark:border-slate-800 flex items-center justify-center text-xs text-slate-400">
+                          Loading {sym}...
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
-          <p className="text-[10px] text-slate-400 leading-relaxed pt-2 border-t border-slate-100 dark:border-slate-800">
-            Disclaimer: Educational &amp; technical research tool only. Not SEBI-registered financial advice.
-          </p>
+            {/* Stackable Indicator Panes: RSI(14) & MACD */}
+            {chartData.length > 0 && (indicators.rsi || indicators.macd) && (
+              <div className={`grid gap-3 ${indicators.rsi && indicators.macd ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+                {indicators.rsi && (
+                  <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-3.5">
+                    <div className="text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">
+                      <Activity className="w-3.5 h-3.5 text-amber-500" />
+                      RSI (14) — {latestMetrics?.rsi ?? '--'}
+                    </div>
+                    <div className="h-28 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <ComposedChart data={chartData}>
+                          <XAxis dataKey="time" hide />
+                          <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} width={28} />
+                          <ReferenceLine y={70} stroke="#ef4444" strokeDasharray="3 3" />
+                          <ReferenceLine y={30} stroke="#10b981" strokeDasharray="3 3" />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#0f172a',
+                              border: '1px solid #334155',
+                              borderRadius: '8px',
+                              fontSize: '11px',
+                              color: '#f8fafc',
+                            }}
+                          />
+                          <Line type="monotone" dataKey="rsi" stroke="#f59e0b" strokeWidth={1.8} dot={false} />
+                        </ComposedChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
+
+                {indicators.macd && (
+                  <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-3.5">
+                    <div className="text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">
+                      MACD (12, 26, 9)
+                    </div>
+                    <div className="h-28 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <ComposedChart data={chartData}>
+                          <XAxis dataKey="time" hide />
+                          <YAxis tick={{ fontSize: 10 }} width={34} />
+                          <ReferenceLine y={0} stroke="#64748b" strokeDasharray="2 2" />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: '#0f172a',
+                              border: '1px solid #334155',
+                              borderRadius: '8px',
+                              fontSize: '11px',
+                              color: '#f8fafc',
+                            }}
+                          />
+                          <Bar dataKey="macdHist" fill="rgba(99, 102, 241, 0.4)" />
+                          <Line type="monotone" dataKey="macd" stroke="#0ea5e9" strokeWidth={1.5} dot={false} />
+                          <Line type="monotone" dataKey="macdSignal" stroke="#f59e0b" strokeWidth={1.5} dot={false} />
+                        </ComposedChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right Widget Sidebar */}
+        <div className="w-full lg:w-80 shrink-0">
+          <TerminalRightSidebar
+            activeTab={rightTab}
+            onChangeTab={setRightTab}
+            symbol={quote?.symbol || symbol}
+            watchlist={POPULAR_INDIAN_TICKERS}
+            onSelectSymbol={setSymbol}
+            currentPrice={latestMetrics?.price || 0}
+            dayHigh={quote?.dayHigh || 0}
+            dayLow={quote?.dayLow || 0}
+            vwap={latestMetrics?.vwap || 0}
+            rsi={latestMetrics?.rsi ?? null}
+            crosshairBar={crosshairBar}
+            alerts={alerts}
+            onAddAlert={(a) => setAlerts((p) => [a, ...p])}
+            onToggleAlert={(id) =>
+              setAlerts((p) => p.map((a) => (a.id === id ? { ...a, active: !a.active } : a)))
+            }
+            onDeleteAlert={(id) => setAlerts((p) => p.filter((a) => a.id !== id))}
+            drawings={drawings}
+            onToggleDrawingHidden={(id) =>
+              setDrawings((p) => p.map((d) => (d.id === id ? { ...d, hidden: !d.hidden } : d)))
+            }
+            onToggleDrawingLocked={(id) =>
+              setDrawings((p) => p.map((d) => (d.id === id ? { ...d, locked: !d.locked } : d)))
+            }
+            onDeleteDrawing={(id) => setDrawings((p) => p.filter((d) => d.id !== id))}
+            orders={orders}
+            onPlaceOrder={(o) =>
+              setOrders((p) => [
+                { ...o, id: `ord-${Date.now()}`, createdAt: new Date().toLocaleTimeString('en-IN') },
+                ...p,
+              ])
+            }
+            onCloseOrder={(id) => setOrders((p) => p.filter((o) => o.id !== id))}
+            tradeAction={tradeAction}
+            analysisSummary={activeAnalysis}
+            liveAiStatus={liveAiStatus}
+            liveAiVerdict={liveAiVerdict}
+            onToggleLiveAi={toggleLiveAiStream}
+            onSaveMongo={handleSaveToMongo}
+            savingMongo={savingMongo}
+          />
         </div>
       </div>
 
-      {/* MongoDB Atlas Trading Journal (Trading Data Only) */}
-      <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+      {/* ─── 3. MONGODB ATLAS TRADING JOURNAL ──────────────────────────────── */}
+      <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Database className="w-4 h-4 text-emerald-500" />
@@ -1055,7 +1346,7 @@ Return ONLY valid JSON matching:
             type="button"
             onClick={loadMongoJournal}
             disabled={loadingJournal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingJournal ? 'animate-spin' : ''}`} />
             Refresh
@@ -1063,39 +1354,39 @@ Return ONLY valid JSON matching:
         </div>
 
         {mongoNotice && (
-          <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+          <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-300">
             {mongoNotice}
           </div>
         )}
 
         {journalItems.length === 0 ? (
-          <p className="text-xs text-slate-400 py-4 text-center">
-            No trading analyses saved in MongoDB Atlas yet. Click &ldquo;Save Trading Analysis to MongoDB&rdquo; above.
+          <p className="text-xs text-slate-400 py-3 text-center">
+            No trading analyses saved in MongoDB Atlas yet.
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {journalItems.map((item) => (
               <div
                 key={item.id}
-                className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-2 text-xs"
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 space-y-1.5 text-xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="font-extrabold text-slate-900 dark:text-slate-100">
+                    <div className="font-extrabold">
                       {item.symbol} · ₹{item.price.toFixed(2)}
                     </div>
                     <div className="text-[10px] text-slate-500">
                       {item.tradeDate} · {item.analysisStyle} · {item.timeframe}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         item.bias === 'Bullish'
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          ? 'bg-emerald-500/15 text-emerald-600'
                           : item.bias === 'Bearish'
-                          ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                          ? 'bg-rose-500/15 text-rose-600'
+                          : 'bg-amber-500/15 text-amber-600'
                       }`}
                     >
                       {item.bias}
@@ -1104,7 +1395,6 @@ Return ONLY valid JSON matching:
                       type="button"
                       onClick={() => handleDeleteMongoRecord(item.id)}
                       className="p-1 text-slate-400 hover:text-rose-500"
-                      title="Delete record"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
