@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 
-const DEPLOYED_API_ORIGIN = 'https://tracker-gamma-umber.vercel.app';
+const DEPLOYED_API_ORIGIN = 'https://avdhutsalunkhegatetracker.vercel.app';
 
 /**
  * Resolves `/api/...` routes so they work both on Vercel web (relative path)

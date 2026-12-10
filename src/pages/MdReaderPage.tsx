@@ -281,7 +281,7 @@ export const MdReaderPage: React.FC = () => {
   }, [location.search]);
 
   const shareUrl = useMemo(() => {
-    const origin = 'https://tracker-gamma-umber.vercel.app';
+    const origin = 'https://avdhutsalunkhegatetracker.vercel.app';
     const encoded = encodeMdShare(markdown);
     if (encoded && encoded.length <= 28000) {
       return `${origin}/md-reader?title=${encodeURIComponent(title || 'Shared Note')}#share=${encoded}`;

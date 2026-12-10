@@ -35,7 +35,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="tracker-gamma-umber.vercel.app" android:pathPrefix="/" />
+                <data android:scheme="https" android:host="avdhutsalunkhegatetracker.vercel.app" android:pathPrefix="/" />
             </intent-filter>
 
         </activity>

@@ -279,7 +279,7 @@ export const LoginPage: React.FC = () => {
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-col items-center gap-2.5 text-center">
                   <div className="p-3 rounded-xl bg-white border border-slate-200">
                     <QRCodeSVG
-                      value={`https://tracker-gamma-umber.vercel.app/settings?pair=${encodeURIComponent(pairId)}`}
+                      value={`https://avdhutsalunkhegatetracker.vercel.app/settings?pair=${encodeURIComponent(pairId)}`}
                       size={160}
                       includeMargin
                     />

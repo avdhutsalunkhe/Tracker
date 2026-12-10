@@ -95,7 +95,7 @@ const AppContent: React.FC = () => {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
 
-  // Handle Android App Links / Custom Deep Links (https://tracker-gamma-umber.vercel.app/... or avdhuttracker://...)
+  // Handle Android App Links / Custom Deep Links (https://avdhutsalunkhegatetracker.vercel.app/... or avdhuttracker://...)
   useEffect(() => {
     const routeFromUrl = (rawUrl: string) => {
       try {
