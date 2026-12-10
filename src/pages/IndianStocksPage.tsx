@@ -72,7 +72,8 @@ const POPULAR_INDIAN_TICKERS = [
   { symbol: 'INFY.NS', label: 'INFOSYS' },
   { symbol: 'ICICIBANK.NS', label: 'ICICI BANK' },
   { symbol: 'SBIN.NS', label: 'SBI' },
-  { symbol: 'TATAMOTORS.NS', label: 'TATA MOTORS' },
+  { symbol: 'BHARTIARTL.NS', label: 'AIRTEL' },
+  { symbol: 'MARUTI.NS', label: 'MARUTI' },
   { symbol: 'ITC.NS', label: 'ITC' },
   { symbol: 'BAJFINANCE.NS', label: 'BAJAJ FIN' },
 ];

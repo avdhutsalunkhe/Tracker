@@ -1,3 +1,59 @@
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+async function fetchYahooChart(symbol: string, interval: string, range: string) {
+  const hosts = ['query2.finance.yahoo.com', 'query1.finance.yahoo.com'];
+  let lastStatus = 502;
+  let lastErrorText = '';
+
+  for (const host of hosts) {
+    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(
+      symbol
+    )}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`;
+
+    const resp = await fetch(url, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        Accept: 'application/json',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    });
+
+    if (resp.ok) {
+      const json = await resp.json();
+      if (json?.chart?.result?.[0]) {
+        return { ok: true as const, status: 200, json };
+      }
+    }
+
+    lastStatus = resp.status;
+    lastErrorText = await resp.text().catch(() => '');
+  }
+
+  return { ok: false as const, status: lastStatus, errorText: lastErrorText };
+}
+
+async function resolveIndianTicker(query: string): Promise<string | null> {
+  try {
+    const clean = query.replace(/\.(NS|BO)$/i, '');
+    const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(
+      clean
+    )}&quotesCount=6&newsCount=0`;
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const quotes: Array<{ symbol?: string }> = data?.quotes || [];
+    const nse = quotes.find((q) => q.symbol?.endsWith('.NS'));
+    if (nse?.symbol) return nse.symbol;
+    const bse = quotes.find((q) => q.symbol?.endsWith('.BO'));
+    return bse?.symbol || null;
+  } catch {
+    return null;
+  }
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET') {
     res.status(405).json({ error: 'Method not allowed' });
@@ -19,30 +75,28 @@ export default async function handler(req: any, res: any) {
     const allowedRanges = new Set(['1d', '5d', '1mo', '3mo', '6mo', '1y']);
     const safeRange = allowedRanges.has(range) ? range : '1d';
 
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-      rawSymbol
-    )}?interval=${encodeURIComponent(safeInterval)}&range=${encodeURIComponent(safeRange)}`;
+    let chartResp = await fetchYahooChart(rawSymbol, safeInterval, safeRange);
 
-    const resp = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; TrackerApp/1.0)',
-        Accept: 'application/json',
-      },
-    });
+    // If symbol not found (e.g. delisted/renamed like TATAMOTORS.NS), try resolving via search
+    if (!chartResp.ok && chartResp.status === 404) {
+      const resolved = await resolveIndianTicker(rawSymbol);
+      if (resolved && resolved !== rawSymbol) {
+        chartResp = await fetchYahooChart(resolved, safeInterval, safeRange);
+      }
+    }
 
-    if (!resp.ok) {
-      res.status(502).json({ error: `Market data upstream error (${resp.status})` });
+    if (!chartResp.ok) {
+      const status = chartResp.status === 404 ? 404 : 502;
+      res.status(status).json({
+        error:
+          status === 404
+            ? `Ticker "${rawSymbol}" was not found or may have been renamed on NSE/BSE.`
+            : `Market data upstream error (${chartResp.status})`,
+      });
       return;
     }
 
-    const json = await resp.json();
-    const result = json?.chart?.result?.[0];
-    if (!result) {
-      const errDesc = json?.chart?.error?.description || 'Ticker not found.';
-      res.status(404).json({ error: errDesc });
-      return;
-    }
-
+    const result = chartResp.json.chart.result[0];
     const meta = result.meta || {};
     const timestamps: number[] = Array.isArray(result.timestamp) ? result.timestamp : [];
     const quote = result.indicators?.quote?.[0] || {};
