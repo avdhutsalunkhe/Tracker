@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { pullCloudState, pushCloudState } from '../lib/cloudSync';
 import {
   ResponsiveContainer,
   ComposedChart,
@@ -158,7 +156,6 @@ const UI_STATE_CACHE_KEY = 'avdhut_stock_ui_state_v1';
 export const IndianStocksPage: React.FC = () => {
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
-  const { user } = useAuth();
 
   const [symbol, setSymbol] = useState(() => searchParams.get('symbol') || 'RELIANCE.NS');
   const [searchInput, setSearchInput] = useState('');
@@ -720,12 +717,6 @@ Return ONLY valid JSON:
       // ignore
     }
 
-    if (user?.id) {
-      pullCloudState<any>(user.id, 'stocks_ui_state').then((supaState) => {
-        if (!cancelled && supaState) applyState(supaState);
-      });
-    }
-
     fetch(apiUrl('/api/stock-journal?mode=ui'))
       .then(async (r) => {
         const json = await r.json().catch(() => null);
@@ -810,9 +801,6 @@ Return ONLY valid JSON:
       localStorage.setItem(UI_STATE_CACHE_KEY, JSON.stringify(state));
     } catch {
       // ignore
-    }
-    if (user?.id) {
-      pushCloudState(user.id, 'stocks_ui_state', state, 800);
     }
     const timer = window.setTimeout(() => {
       setMongoUiStatus('syncing');
