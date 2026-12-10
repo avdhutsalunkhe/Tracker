@@ -52,6 +52,74 @@ export default async function handler(req: any, res: any) {
     const db = client.db(dbName);
     const col = db.collection('trading_analyses');
     const uiCol = db.collection('trading_ui_state');
+    const candleCol = db.collection('trading_chart_snapshots');
+
+    // ── Chart Candle History Sync (read/store OHLCV candles in MongoDB Atlas) ──
+    if (String(req.query?.mode || '') === 'candles') {
+      if (req.method === 'GET') {
+        const symbol = String(req.query?.symbol || '').trim().toUpperCase();
+        const interval = String(req.query?.interval || '5m').trim();
+        if (!symbol) {
+          const list = await candleCol
+            .find({}, { projection: { symbol: 1, interval: 1, shortName: 1, regularMarketPrice: 1, updatedAt: 1, candleCount: 1 } })
+            .sort({ updatedAt: -1 })
+            .limit(30)
+            .toArray();
+          res.status(200).json({ snapshots: list });
+          return;
+        }
+        const doc = await candleCol.findOne({ key: `${symbol}::${interval}` });
+        res.status(200).json({ quote: doc?.quote || null, updatedAt: doc?.updatedAt || null });
+        return;
+      }
+
+      if (req.method === 'PUT' || req.method === 'POST') {
+        const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+        const quote = body.quote;
+        const interval = String(body.interval || '5m').trim();
+        if (!quote?.symbol || !Array.isArray(quote.candles)) {
+          res.status(400).json({ error: 'quote with symbol and candles is required.' });
+          return;
+        }
+        const symbol = String(quote.symbol).trim().toUpperCase();
+        const key = `${symbol}::${interval}`;
+        const updatedAt = new Date().toISOString();
+
+        // Merge with existing candles in MongoDB so historical bars accumulate over time
+        const existing = await candleCol.findOne({ key });
+        const mergedMap = new Map<number, any>();
+        if (Array.isArray(existing?.quote?.candles)) {
+          for (const c of existing.quote.candles) mergedMap.set(c.ts, c);
+        }
+        for (const c of quote.candles) mergedMap.set(c.ts, c);
+        const mergedCandles = Array.from(mergedMap.values())
+          .sort((a, b) => a.ts - b.ts)
+          .slice(-1500);
+
+        const mergedQuote = { ...quote, candles: mergedCandles };
+        await candleCol.updateOne(
+          { key },
+          {
+            $set: {
+              key,
+              symbol,
+              interval,
+              shortName: quote.shortName || symbol,
+              regularMarketPrice: quote.regularMarketPrice || 0,
+              candleCount: mergedCandles.length,
+              quote: mergedQuote,
+              updatedAt,
+            },
+          },
+          { upsert: true }
+        );
+        res.status(200).json({ ok: true, candleCount: mergedCandles.length, updatedAt });
+        return;
+      }
+
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
 
     // ── UI & Workspace State Sync (drawings, templates, alerts, orders, layout) ──
     if (String(req.query?.mode || '') === 'ui') {

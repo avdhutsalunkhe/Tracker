@@ -160,6 +160,7 @@ export const IndianStocksPage: React.FC = () => {
   const [symbol, setSymbol] = useState(() => searchParams.get('symbol') || 'RELIANCE.NS');
   const [searchInput, setSearchInput] = useState('');
   const [tfId, setTfId] = useState(() => searchParams.get('tf') || '5m');
+  const [dataSource, setDataSource] = useState<'live' | 'mongodb'>('live');
   const [analysisStyle, setAnalysisStyle] = useState<'Intraday' | 'Swing' | 'Full Day'>('Intraday');
 
   // Chart Style, Indicators, Scales, Timezone, Multi-Chart Layout
@@ -264,6 +265,20 @@ export const IndianStocksPage: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const lastLatencyMsRef = useRef<number>(0);
+  const lastCandleSyncRef = useRef<number>(0);
+
+  const syncCandlesToMongo = useCallback((q: StockQuoteResponse, interval: string, force = false) => {
+    const now = Date.now();
+    if (!force && now - lastCandleSyncRef.current < 15000) return;
+    lastCandleSyncRef.current = now;
+    fetch(apiUrl('/api/stock-journal?mode=candles'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ quote: q, interval }),
+    }).catch(() => {});
+  }, []);
+
   const fetchStock = useCallback(
     async (targetSymbol: string, interval: string, range: string, silent = false) => {
       if (silent && inFlightFetchRef.current) return;
@@ -275,6 +290,30 @@ export const IndianStocksPage: React.FC = () => {
         setAiAnalysis(null);
       }
       try {
+        if (dataSource === 'mongodb') {
+          const resp = await fetch(
+            apiUrl(
+              `/api/stock-journal?mode=candles&symbol=${encodeURIComponent(
+                targetSymbol
+              )}&interval=${encodeURIComponent(interval)}`
+            )
+          );
+          const data = await resp.json().catch(() => null);
+          if (!resp.ok || !data?.quote?.candles?.length) {
+            throw new Error(
+              data?.error || `No stored MongoDB candles yet for ${targetSymbol} (${interval}). Switch to Live API once to record.`
+            );
+          }
+          setQuote(data.quote as StockQuoteResponse);
+          setLastLatencyMs(Math.round(performance.now() - t0));
+          setLastUpdated(
+            data.updatedAt
+              ? new Date(data.updatedAt).toLocaleTimeString('en-IN', { hour12: false })
+              : 'MongoDB'
+          );
+          return;
+        }
+
         const resp = await fetch(
           apiUrl(
             `/api/stock-quote?symbol=${encodeURIComponent(targetSymbol)}&interval=${encodeURIComponent(
@@ -284,11 +323,28 @@ export const IndianStocksPage: React.FC = () => {
         );
         const data = await resp.json().catch(() => null);
         if (!resp.ok || !data || !Array.isArray(data.candles)) {
+          // Automatic fallback to MongoDB stored chart if Live API fails/rate-limits
+          const fb = await fetch(
+            apiUrl(
+              `/api/stock-journal?mode=candles&symbol=${encodeURIComponent(
+                targetSymbol
+              )}&interval=${encodeURIComponent(interval)}`
+            )
+          ).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+          if (fb?.quote?.candles?.length) {
+            setQuote(fb.quote as StockQuoteResponse);
+            if (!silent) {
+              setQuoteError('Live API unavailable — showing stored MongoDB chart history.');
+            }
+            return;
+          }
           throw new Error(data?.error || `HTTP ${resp.status} — Could not fetch ${targetSymbol}`);
         }
         setQuote(data as StockQuoteResponse);
         setMultiQuotes((prev) => ({ ...prev, [targetSymbol]: data as StockQuoteResponse }));
-        setLastLatencyMs(Math.round(performance.now() - t0));
+        syncCandlesToMongo(data as StockQuoteResponse, interval, !silent);
+        lastLatencyMsRef.current = Math.round(performance.now() - t0);
+        setLastLatencyMs(lastLatencyMsRef.current);
         setLastUpdated(
           new Date().toLocaleTimeString('en-IN', {
             hour: '2-digit',
@@ -306,7 +362,7 @@ export const IndianStocksPage: React.FC = () => {
         if (!silent) setLoadingQuote(false);
       }
     },
-    []
+    [dataSource, syncCandlesToMongo]
   );
 
   useEffect(() => {
@@ -335,14 +391,14 @@ export const IndianStocksPage: React.FC = () => {
     });
   }, [layoutCount, multiSymbols, activeTf.interval, activeTf.range, multiQuotes]);
 
-  // Real-time polling (0.3s / 1s / 3s)
+  // Real-time polling (0.3s / 1s / 3s) — disabled when viewing stored MongoDB History
   useEffect(() => {
-    if (!isLive || replayActive) return;
+    if (!isLive || replayActive || dataSource === 'mongodb') return;
     const id = window.setInterval(() => {
       fetchStock(symbol, activeTf.interval, activeTf.range, true);
     }, liveIntervalMs);
     return () => window.clearInterval(id);
-  }, [isLive, replayActive, liveIntervalMs, symbol, activeTf.interval, activeTf.range, fetchStock]);
+  }, [isLive, replayActive, dataSource, liveIntervalMs, symbol, activeTf.interval, activeTf.range, fetchStock]);
 
   // Bar Replay playback timer
   const totalCandles = quote?.candles?.length || 0;
@@ -882,8 +938,31 @@ Return ONLY valid JSON:
             </button>
           </div>
 
-          {/* Live Speed, Replay, Layout, Share */}
+          {/* Live Speed, Data Source, Replay, Layout, Share */}
           <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setDataSource('live')}
+                className={`px-2.5 py-1.5 ${
+                  dataSource === 'live' ? 'bg-indigo-600 text-white' : 'text-slate-500'
+                }`}
+                title="Fetch live market feed & auto-save to MongoDB"
+              >
+                Live API
+              </button>
+              <button
+                type="button"
+                onClick={() => setDataSource('mongodb')}
+                className={`px-2.5 py-1.5 ${
+                  dataSource === 'mongodb' ? 'bg-emerald-600 text-white' : 'text-slate-500'
+                }`}
+                title="View stored chart history from MongoDB without calling external API"
+              >
+                MongoDB History
+              </button>
+            </div>
+
             <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
               <button
                 type="button"
