@@ -9,13 +9,15 @@ async function fetchYahooChart(symbol: string, interval: string, range: string) 
   for (const host of hosts) {
     const url = `https://${host}/v8/finance/chart/${encodeURIComponent(
       symbol
-    )}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`;
+    )}?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}&_t=${Date.now()}`;
 
     const resp = await fetch(url, {
+      cache: 'no-store',
       headers: {
         'User-Agent': BROWSER_UA,
         Accept: 'application/json',
         'Accept-Language': 'en-US,en;q=0.9',
+        'Cache-Control': 'no-cache',
       },
     });
 
@@ -58,6 +60,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   if (req.method === 'OPTIONS') {
     res.status(204).end();
     return;
@@ -127,6 +130,47 @@ export default async function handler(req: any, res: any) {
         };
       })
       .filter((c): c is NonNullable<typeof c> => c !== null);
+
+    // Bridge Yahoo 1m bar lag: if regularMarketPrice + regularMarketTime are newer
+    // than the last emitted candle, update or append the live forming bar.
+    const livePrice = meta.regularMarketPrice;
+    const liveTime = meta.regularMarketTime;
+    if (
+      typeof livePrice === 'number' &&
+      !Number.isNaN(livePrice) &&
+      typeof liveTime === 'number' &&
+      candles.length > 0 &&
+      ['1m', '2m', '5m', '15m', '30m', '60m', '1h'].includes(safeInterval)
+    ) {
+      const intervalSec =
+        safeInterval === '1m'
+          ? 60
+          : safeInterval === '2m'
+          ? 120
+          : safeInterval === '5m'
+          ? 300
+          : safeInterval === '15m'
+          ? 900
+          : safeInterval === '30m'
+          ? 1800
+          : 3600;
+      const bucketTs = Math.floor(liveTime / intervalSec) * intervalSec;
+      const last = candles[candles.length - 1];
+      if (bucketTs > last.ts) {
+        candles.push({
+          ts: bucketTs,
+          open: last.close,
+          high: Math.max(last.close, livePrice),
+          low: Math.min(last.close, livePrice),
+          close: livePrice,
+          volume: 0,
+        });
+      } else if (bucketTs === last.ts) {
+        last.close = livePrice;
+        if (livePrice > last.high) last.high = livePrice;
+        if (livePrice < last.low) last.low = livePrice;
+      }
+    }
 
     res.status(200).json({
       symbol: meta.symbol || rawSymbol,

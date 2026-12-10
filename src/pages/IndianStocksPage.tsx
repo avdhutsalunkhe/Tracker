@@ -248,6 +248,7 @@ export const IndianStocksPage: React.FC = () => {
   const [loadingJournal, setLoadingJournal] = useState(false);
   const [savingMongo, setSavingMongo] = useState(false);
   const [mongoNotice, setMongoNotice] = useState('');
+  const [mongoUiStatus, setMongoUiStatus] = useState<'syncing' | 'synced' | 'error'>('syncing');
 
   const activeTf = useMemo(() => TIMEFRAMES.find((t) => t.id === tfId) || TIMEFRAMES[1], [tfId]);
 
@@ -660,18 +661,55 @@ Return ONLY valid JSON:
     }
 
     fetch(apiUrl('/api/stock-journal?mode=ui'))
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        const json = await r.json().catch(() => null);
+        if (!r.ok) throw new Error(json?.error || `HTTP ${r.status}`);
+        return json;
+      })
       .then((data) => {
-        if (!cancelled && data?.state) {
+        if (cancelled) return;
+        if (data?.state) {
           applyState(data.state);
           try {
             localStorage.setItem(UI_STATE_CACHE_KEY, JSON.stringify(data.state));
           } catch {
             // ignore
           }
+          setMongoUiStatus('synced');
+        } else {
+          // Seed initial UI state into MongoDB immediately
+          const initialState = {
+            symbol,
+            tfId,
+            chartStyle,
+            indicators,
+            priceScaleMode,
+            invertScale,
+            timezone,
+            layoutCount,
+            multiSymbols,
+            drawings,
+            favoriteTools,
+            templates,
+            alerts,
+            orders,
+            showFavoritesBar,
+          };
+          fetch(apiUrl('/api/stock-journal?mode=ui'), {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: initialState }),
+          })
+            .then((r) => setMongoUiStatus(r.ok ? 'synced' : 'error'))
+            .catch(() => setMongoUiStatus('error'));
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (!cancelled) {
+          setMongoUiStatus('error');
+          if (!mongoNotice) setMongoNotice((err as Error).message || 'MongoDB UI sync failed.');
+        }
+      })
       .finally(() => {
         if (!cancelled) uiHydratedRef.current = true;
       });
@@ -706,11 +744,23 @@ Return ONLY valid JSON:
       // ignore
     }
     const timer = window.setTimeout(() => {
+      setMongoUiStatus('syncing');
       fetch(apiUrl('/api/stock-journal?mode=ui'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ state }),
-      }).catch(() => {});
+      })
+        .then(async (r) => {
+          if (!r.ok) {
+            const d = await r.json().catch(() => ({}));
+            throw new Error(d?.error || `HTTP ${r.status}`);
+          }
+          setMongoUiStatus('synced');
+        })
+        .catch((err) => {
+          setMongoUiStatus('error');
+          setMongoNotice((err as Error).message || 'MongoDB UI sync failed.');
+        });
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [
@@ -1432,6 +1482,21 @@ Return ONLY valid JSON:
             <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Database className="w-4 h-4 text-emerald-500" />
               MongoDB Atlas Trading History ({journalItems.length})
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  mongoUiStatus === 'synced'
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                    : mongoUiStatus === 'syncing'
+                    ? 'bg-indigo-500/15 text-indigo-500'
+                    : 'bg-rose-500/15 text-rose-500'
+                }`}
+              >
+                {mongoUiStatus === 'synced'
+                  ? 'UI Synced ✓'
+                  : mongoUiStatus === 'syncing'
+                  ? 'Syncing...'
+                  : 'Sync Error'}
+              </span>
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Stores only trading &amp; full-day market analyses via server `.env` (`MONGODB_URI`).
