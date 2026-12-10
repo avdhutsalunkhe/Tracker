@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   List,
   Bell,
@@ -16,10 +16,13 @@ import {
   Database,
   Loader2,
   ShieldAlert,
+  Bot,
+  RefreshCw,
 } from 'lucide-react';
 import { ChartDrawing } from './DrawingToolbar';
 import { Candle } from '../../lib/stockIndicators';
 import { StrategyEvaluation } from '../../lib/intradayStrategyEngine';
+import { generateHighVolumeText, getGeminiApiKey } from '../../lib/geminiClient';
 
 export interface PriceAlert {
   id: string;
@@ -152,6 +155,70 @@ export const TerminalRightSidebar: React.FC<TerminalRightSidebarProps> = ({
     }));
     return { asks, bids };
   }, [currentPrice]);
+
+  // ── Auto Marathi + English (Gen-Z) Market Bot (No questions needed!) ────────
+  const [botMessages, setBotMessages] = useState<Array<{ time: string; text: string; source: 'AI' | 'Live' }>>([]);
+  const [botLoading, setBotLoading] = useState(false);
+  const lastBotSigRef = useRef<string>('');
+
+  const buildInstantMinglishMsg = () => {
+    if (!analysisSummary || currentPrice <= 0) return '';
+    const strat = strategyEngine?.best?.strategyName || 'Intraday Setup';
+    const sub = strategyEngine?.best?.subStrategy || '';
+    const rsiStr = rsi != null ? rsi.toFixed(1) : '--';
+    const sup = analysisSummary.supports[0] || '--';
+    const res = analysisSummary.resistances[0] || '--';
+
+    if (tradeAction === 'BUY') {
+      return `Bro scene full bullish aahe 🔥! ${symbol} ₹${currentPrice.toFixed(2)} var trade hotoy (VWAP ₹${vwap.toFixed(2)} chya varti). ${strat}${sub ? ` (${sub})` : ''} active aahe — Entry ${analysisSummary.entryZone}, SL ${analysisSummary.stopLoss} strict thev ani Target ${analysisSummary.target1} / ${analysisSummary.target2} pakad. RSI ${rsiStr} var aahe, FOMO nako, risk manage kar 💪`;
+    }
+    if (tradeAction === 'SELL') {
+      if (rsi != null && rsi <= 25) {
+        return `Scene bearish aahe pan RSI ${rsiStr} var full oversold zhalay 👀! ${symbol} ₹${currentPrice.toFixed(2)} (VWAP ₹${vwap.toFixed(2)} chya khali). Fresh short ghetana careful raha — SL ${analysisSummary.stopLoss} tight thev, Support ${sup} javal bounce yeu shakto ⚠️`;
+      }
+      return `Red flag alert bro 📉! ${symbol} ₹${currentPrice.toFixed(2)} var VWAP (₹${vwap.toFixed(2)}) chya khali slip jhalay. ${strat}${sub ? ` (${sub})` : ''} madhe SELL setup distoy — SL ${analysisSummary.stopLoss} thev ani Target ${analysisSummary.target1} / ${analysisSummary.target2} watch kar. Over-leverage karu nakos 🚨`;
+    }
+    return `Market thoda chill / sideways mode madhe aahe bro 😴. ${symbol} ₹${currentPrice.toFixed(2)} var chop kartoy (RSI ${rsiStr}). Fakeout madhe trap hou nakos — Resistance ${res} break kiwa Support ${sup} breakdown chi wait kar, mag proper entry ghe 🎯`;
+  };
+
+  const fetchAiMinglishUpdate = async () => {
+    const instant = buildInstantMinglishMsg();
+    if (!instant) return;
+    const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+
+    if (!getGeminiApiKey()) {
+      setBotMessages((prev) => [{ time: nowTime, text: instant, source: 'Live' as const }, ...prev].slice(0, 6));
+      return;
+    }
+
+    setBotLoading(true);
+    try {
+      const strat = strategyEngine?.best?.strategyName || 'Intraday';
+      const sub = strategyEngine?.best?.subStrategy || '';
+      const prompt = `Give a short 2-3 sentence Gen-Z Marathi + English (Minglish, written in English/Roman script like "Bro scene bullish aahe", "SL strict thev", "FOMO nako") live market update for ${symbol}.
+Price: ₹${currentPrice.toFixed(2)}, VWAP: ₹${vwap.toFixed(2)}, RSI(14): ${rsi ?? '--'}, Action: ${tradeAction}, Strategy: ${strat} (${sub}), SL: ${analysisSummary?.stopLoss}, Targets: ${analysisSummary?.target1} / ${analysisSummary?.target2}.
+Be direct, actionable, no questions, just pure market trend + key level callout.`;
+      const { text } = await generateHighVolumeText(
+        'You are a cool Gen-Z Mumbai/Pune stock trader speaking natural Marathi+English (Minglish) in Roman script.',
+        prompt
+      );
+      setBotMessages((prev) => [{ time: nowTime, text: text.trim(), source: 'AI' as const }, ...prev].slice(0, 6));
+    } catch {
+      setBotMessages((prev) => [{ time: nowTime, text: instant, source: 'Live' as const }, ...prev].slice(0, 6));
+    } finally {
+      setBotLoading(false);
+    }
+  };
+
+  // Automatically push a fresh Minglish update whenever symbol, action, or strategy shifts
+  useEffect(() => {
+    if (!analysisSummary || currentPrice <= 0) return;
+    const sig = `${symbol}:${tradeAction}:${strategyEngine?.best?.id || ''}:${strategyEngine?.best?.subStrategy || ''}`;
+    if (lastBotSigRef.current === sig) return;
+    lastBotSigRef.current = sig;
+    fetchAiMinglishUpdate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, tradeAction, strategyEngine?.best?.id, strategyEngine?.best?.subStrategy, Boolean(analysisSummary)]);
 
   // Technical Gauge Label
   const gaugeLabel = useMemo(() => {
@@ -342,6 +409,52 @@ export const TerminalRightSidebar: React.FC<TerminalRightSidebarProps> = ({
                   )}
                   Save to MongoDB Atlas
                 </button>
+
+                {/* Auto Marathi + English (Gen-Z) Market Bot Box */}
+                <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-gradient-to-br from-indigo-50/70 via-white to-violet-50/60 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/30 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Bot className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                      <span className="font-extrabold text-[11px] text-slate-900 dark:text-slate-100">
+                        Auto Market Buddy (Minglish)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={fetchAiMinglishUpdate}
+                      disabled={botLoading}
+                      className="p-1 rounded-lg hover:bg-indigo-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400"
+                      title="Refresh auto analysis"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${botLoading ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-0.5">
+                    {botMessages.length === 0 ? (
+                      <div className="text-[11px] text-slate-400 py-3 text-center">
+                        Auto-analyzing market trend in Marathi + English...
+                      </div>
+                    ) : (
+                      botMessages.map((m, idx) => (
+                        <div
+                          key={idx}
+                          className={`p-2.5 rounded-xl text-[11px] leading-relaxed border ${
+                            idx === 0
+                              ? 'bg-white dark:bg-slate-800/90 border-indigo-200 dark:border-indigo-700/60 text-slate-800 dark:text-slate-100 shadow-2xs'
+                              : 'bg-slate-50/80 dark:bg-slate-900/60 border-slate-200/70 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[9px] font-bold uppercase text-indigo-500 mb-1">
+                            <span>{m.source === 'AI' ? 'AI Buddy' : 'Live Buddy'}</span>
+                            <span className="font-mono text-slate-400">{m.time}</span>
+                          </div>
+                          <div>{m.text}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
               </>
             )}
           </div>
