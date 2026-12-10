@@ -192,12 +192,12 @@ export const IndianStocksPage: React.FC = () => {
     fetchStock(symbol, activeTf.interval, activeTf.range, false);
   }, [symbol, activeTf.interval, activeTf.range, fetchStock]);
 
-  // Real-time 5-second live polling when LIVE mode is enabled
+  // Real-time 3-second live polling when LIVE mode is enabled
   useEffect(() => {
     if (!isLive) return;
     const id = window.setInterval(() => {
       fetchStock(symbol, activeTf.interval, activeTf.range, true);
-    }, 5000);
+    }, 3000);
     return () => window.clearInterval(id);
   }, [isLive, symbol, activeTf.interval, activeTf.range, fetchStock]);
 
@@ -442,10 +442,10 @@ Return ONLY valid JSON matching:
                 ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
                 : 'bg-white dark:bg-darkCard border-lightBorder dark:border-darkBorder text-slate-500'
             }`}
-            title="Toggle 5-second live real-time updates"
+            title="Toggle 3-second live real-time updates"
           >
             <Radio className={`w-3.5 h-3.5 ${isLive ? 'animate-pulse' : ''}`} />
-            {isLive ? 'LIVE 5s' : 'PAUSED'}
+            {isLive ? 'LIVE 3s' : 'PAUSED'}
           </button>
           <button
             type="button"
