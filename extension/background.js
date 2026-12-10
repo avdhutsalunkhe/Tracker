@@ -70,6 +70,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
   if (msg?.type === 'TRANSCRIPT_CHUNK' && msg.text) {
     currentTranscript = `${currentTranscript}\n${msg.text}`.trim();
-    chrome.storage.local.set({ liveTranscript: currentTranscript });
+    chrome.storage.local.set({
+      liveTranscript: currentTranscript,
+      liveStatus: msg.status || 'Transcribed chunk',
+    });
+  }
+
+  if (msg?.type === 'TRANSCRIBE_STATUS' && msg.status) {
+    chrome.storage.local.set({ liveStatus: msg.status });
   }
 });

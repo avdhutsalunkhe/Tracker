@@ -1,6 +1,8 @@
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'START_CAPTURE') {
-    startTabRecording(msg).then(() => sendResponse({ ok: true })).catch((e) => sendResponse({ ok: false, error: e.message }));
+    startTabRecording(msg)
+      .then(() => sendResponse({ ok: true }))
+      .catch((e) => sendResponse({ ok: false, error: e.message }));
     return true;
   }
   if (msg?.type === 'STOP_CAPTURE') {
@@ -10,15 +12,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
 });
 
-let mediaRecorder = null;
 let mediaStream = null;
 let audioCtx = null;
 let captureConfig = null;
 let stopRequested = false;
+let activeRecorder = null;
+let sliceTimer = null;
+let chunkCounter = 0;
 
 async function startTabRecording({ streamId, geminiKey, groqKey, topic, subject }) {
   stopTabRecording();
   stopRequested = false;
+  chunkCounter = 0;
   captureConfig = { geminiKey, groqKey, topic, subject };
 
   mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -31,33 +36,80 @@ async function startTabRecording({ streamId, geminiKey, groqKey, topic, subject 
     video: false,
   });
 
-  // Route audio back to speakers so the user can still hear the lecture
+  // Pass-through to headphones / speakers so user hears the lecture normally
   audioCtx = new AudioContext();
   const source = audioCtx.createMediaStreamSource(mediaStream);
   source.connect(audioCtx.destination);
+
+  recordNextStandaloneChunk();
+}
+
+/**
+ * Records standalone 15-second WebM segments (stop & restart each cycle)
+ * so EVERY chunk has a complete WebM EBML header for Gemini & Groq Whisper.
+ */
+function recordNextStandaloneChunk() {
+  if (stopRequested || !mediaStream) return;
 
   const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
     ? 'audio/webm;codecs=opus'
     : 'audio/webm';
 
-  mediaRecorder = new MediaRecorder(mediaStream, { mimeType });
-  mediaRecorder.ondataavailable = async (ev) => {
-    if (!ev.data || ev.data.size < 1500) return;
-    const text = await transcribeChunk(ev.data, captureConfig);
-    if (text) {
-      chrome.runtime.sendMessage({ type: 'TRANSCRIPT_CHUNK', text });
+  const recorder = new MediaRecorder(mediaStream, { mimeType });
+  activeRecorder = recorder;
+  const parts = [];
+
+  recorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) parts.push(ev.data);
+  };
+
+  recorder.onstop = async () => {
+    if (parts.length > 0) {
+      const fullBlob = new Blob(parts, { type: mimeType });
+      if (fullBlob.size >= 1500) {
+        chunkCounter += 1;
+        const n = chunkCounter;
+        chrome.runtime.sendMessage({
+          type: 'TRANSCRIBE_STATUS',
+          status: `Transcribing chunk #${n}...`,
+        });
+        const result = await transcribeChunk(fullBlob, captureConfig);
+        if (result.text) {
+          chrome.runtime.sendMessage({
+            type: 'TRANSCRIPT_CHUNK',
+            text: result.text,
+            status: `Chunk #${n} transcribed via ${result.provider}`,
+          });
+        } else {
+          chrome.runtime.sendMessage({
+            type: 'TRANSCRIBE_STATUS',
+            status: result.error || `Chunk #${n}: no speech detected`,
+          });
+        }
+      }
+    }
+    if (!stopRequested) {
+      recordNextStandaloneChunk();
     }
   };
 
-  // Emit 25-second chunks for continuous live transcription
-  mediaRecorder.start(25000);
+  recorder.start();
+  sliceTimer = setTimeout(() => {
+    if (recorder.state === 'recording') {
+      recorder.stop();
+    }
+  }, 15000);
 }
 
 function stopTabRecording() {
   stopRequested = true;
+  if (sliceTimer) {
+    clearTimeout(sliceTimer);
+    sliceTimer = null;
+  }
   try {
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-      mediaRecorder.stop();
+    if (activeRecorder && activeRecorder.state === 'recording') {
+      activeRecorder.stop();
     }
   } catch {}
   try {
@@ -66,7 +118,7 @@ function stopTabRecording() {
   try {
     audioCtx?.close();
   } catch {}
-  mediaRecorder = null;
+  activeRecorder = null;
   mediaStream = null;
   audioCtx = null;
 }
@@ -85,37 +137,38 @@ function blobToBase64(blob) {
 
 async function transcribeChunk(blob, cfg) {
   const base64Audio = await blobToBase64(blob);
-  if (!base64Audio) return '';
+  if (!base64Audio) return { text: '', error: 'Empty audio chunk' };
 
-  const promptText = `Transcribe this GATE CS/DA lecture audio accurately for topic "${cfg?.topic || 'Lecture'}". Preserve exact technical terms, formulas, and code names. Output clean plain text only.`;
+  const promptText = `Transcribe this GATE CS/DA lecture audio accurately for topic "${cfg?.topic || 'Lecture'}". Preserve technical terms, formulas, and code names. Output plain text only (no filler).`;
+  let lastError = '';
 
-  // 1. Gemini 3.5 Transcribe Live / Interactions API
+  // 1. Gemini Interactions / GenerateContent API (standalone audio/webm)
   if (cfg?.geminiKey) {
     try {
       const key = cfg.geminiKey.trim();
       if (key.startsWith('AQ.')) {
-        for (const modelName of ['gemini-3.5-transcribe-live', 'gemini-3.5-flash-lite']) {
-          const resp = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(key)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                model: modelName,
-                input: [
-                  { type: 'text', text: promptText },
-                  { type: 'audio', data: base64Audio, mime_type: 'audio/webm' },
-                ],
-              }),
-            }
-          );
-          if (resp.ok) {
-            const json = await resp.json();
-            const steps = Array.isArray(json?.steps) ? json.steps : [];
-            const outStep = [...steps].reverse().find((s) => s?.type === 'model_output');
-            const txt = outStep?.content?.[0]?.text?.trim();
-            if (txt) return txt;
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(key)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: 'gemini-3.5-flash-lite',
+              input: [
+                { type: 'text', text: promptText },
+                { type: 'audio', data: base64Audio, mime_type: 'audio/webm' },
+              ],
+            }),
           }
+        );
+        if (resp.ok) {
+          const json = await resp.json();
+          const steps = Array.isArray(json?.steps) ? json.steps : [];
+          const outStep = [...steps].reverse().find((s) => s?.type === 'model_output');
+          const txt = outStep?.content?.[0]?.text?.trim();
+          if (txt) return { text: txt, provider: 'Gemini' };
+        } else {
+          lastError = `Gemini HTTP ${resp.status}`;
         }
       } else {
         const resp = await fetch(
@@ -139,16 +192,18 @@ async function transcribeChunk(blob, cfg) {
         if (resp.ok) {
           const json = await resp.json();
           const txt = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (txt) return txt;
+          if (txt) return { text: txt, provider: 'Gemini' };
+        } else {
+          lastError = `Gemini HTTP ${resp.status}`;
         }
       }
-    } catch {
-      // fall through to Groq Whisper backup
+    } catch (e) {
+      lastError = e?.message || 'Gemini error';
     }
   }
 
   // 2. Groq Whisper backup (whisper-large-v3-turbo)
-  if (cfg?.groqKey && !stopRequested) {
+  if (cfg?.groqKey) {
     try {
       const form = new FormData();
       form.append('file', blob, 'lecture_chunk.webm');
@@ -160,12 +215,15 @@ async function transcribeChunk(blob, cfg) {
       });
       if (resp.ok) {
         const json = await resp.json();
-        return (json?.text || '').trim();
+        const txt = (json?.text || '').trim();
+        if (txt) return { text: txt, provider: 'Groq Whisper' };
+      } else {
+        lastError = `Groq Whisper HTTP ${resp.status}`;
       }
-    } catch {
-      // ignore
+    } catch (e) {
+      lastError = e?.message || 'Groq error';
     }
   }
 
-  return '';
+  return { text: '', error: lastError };
 }

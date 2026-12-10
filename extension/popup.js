@@ -114,6 +114,9 @@ chrome.storage.onChanged.addListener((changes) => {
     transcriptBox.value = changes.liveTranscript.newValue || '';
     updateWordCount();
   }
+  if (changes.liveStatus && changes.liveStatus.newValue) {
+    setStatus(changes.liveStatus.newValue);
+  }
 });
 
 startBtn.addEventListener('click', async () => {
