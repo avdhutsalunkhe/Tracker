@@ -38,7 +38,32 @@ export default async function handler(req: any, res: any) {
   try {
     const client = await getMongoClient();
     const dbName = (process.env.MONGODB_DB || 'tracker_trading').trim();
-    const col = client.db(dbName).collection('trading_analyses');
+    const db = client.db(dbName);
+    const col = db.collection('trading_analyses');
+    const uiCol = db.collection('trading_ui_state');
+
+    // ── UI & Workspace State Sync (drawings, templates, alerts, orders, layout) ──
+    if (String(req.query?.mode || '') === 'ui') {
+      if (req.method === 'GET') {
+        const doc = await uiCol.findOne({ key: 'default_trading_ui' });
+        res.status(200).json({ state: doc?.state || null, updatedAt: doc?.updatedAt || null });
+        return;
+      }
+      if (req.method === 'PUT' || req.method === 'POST') {
+        const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+        const state = body.state || body;
+        const updatedAt = new Date().toISOString();
+        await uiCol.updateOne(
+          { key: 'default_trading_ui' },
+          { $set: { key: 'default_trading_ui', state, updatedAt } },
+          { upsert: true }
+        );
+        res.status(200).json({ ok: true, updatedAt });
+        return;
+      }
+      res.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
 
     if (req.method === 'GET') {
       const symbol = req.query?.symbol ? String(req.query.symbol).trim().toUpperCase() : '';

@@ -151,6 +151,7 @@ const CHART_STYLES: Array<{ id: ChartStyleType; label: string }> = [
 
 const TEMPLATES_KEY = 'avdhut_stock_indicator_templates_v1';
 const FAVORITES_KEY = 'avdhut_stock_fav_tools_v1';
+const UI_STATE_CACHE_KEY = 'avdhut_stock_ui_state_v1';
 
 export const IndianStocksPage: React.FC = () => {
   const { showToast } = useToast();
@@ -627,6 +628,108 @@ Return ONLY valid JSON:
   useEffect(() => {
     loadMongoJournal();
   }, [loadMongoJournal]);
+
+  // ── Load & Auto-Sync Trading UI State (Drawings, Templates, Alerts, Orders, Layout) to MongoDB Atlas ──
+  const uiHydratedRef = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    const applyState = (st: any) => {
+      if (!st || typeof st !== 'object') return;
+      if (st.symbol && !searchParams.get('symbol')) setSymbol(st.symbol);
+      if (st.tfId && !searchParams.get('tf')) setTfId(st.tfId);
+      if (st.chartStyle) setChartStyle(st.chartStyle);
+      if (st.indicators) setIndicators(st.indicators);
+      if (st.priceScaleMode) setPriceScaleMode(st.priceScaleMode);
+      if (typeof st.invertScale === 'boolean') setInvertScale(st.invertScale);
+      if (st.timezone) setTimezone(st.timezone);
+      if (st.layoutCount) setLayoutCount(st.layoutCount);
+      if (Array.isArray(st.multiSymbols)) setMultiSymbols(st.multiSymbols);
+      if (Array.isArray(st.drawings)) setDrawings(st.drawings);
+      if (Array.isArray(st.favoriteTools)) setFavoriteTools(st.favoriteTools);
+      if (Array.isArray(st.templates)) setTemplates(st.templates);
+      if (Array.isArray(st.alerts)) setAlerts(st.alerts);
+      if (Array.isArray(st.orders)) setOrders(st.orders);
+      if (typeof st.showFavoritesBar === 'boolean') setShowFavoritesBar(st.showFavoritesBar);
+    };
+
+    try {
+      const localRaw = localStorage.getItem(UI_STATE_CACHE_KEY);
+      if (localRaw) applyState(JSON.parse(localRaw));
+    } catch {
+      // ignore
+    }
+
+    fetch(apiUrl('/api/stock-journal?mode=ui'))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.state) {
+          applyState(data.state);
+          try {
+            localStorage.setItem(UI_STATE_CACHE_KEY, JSON.stringify(data.state));
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) uiHydratedRef.current = true;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!uiHydratedRef.current) return;
+    const state = {
+      symbol,
+      tfId,
+      chartStyle,
+      indicators,
+      priceScaleMode,
+      invertScale,
+      timezone,
+      layoutCount,
+      multiSymbols,
+      drawings,
+      favoriteTools,
+      templates,
+      alerts,
+      orders,
+      showFavoritesBar,
+    };
+    try {
+      localStorage.setItem(UI_STATE_CACHE_KEY, JSON.stringify(state));
+    } catch {
+      // ignore
+    }
+    const timer = window.setTimeout(() => {
+      fetch(apiUrl('/api/stock-journal?mode=ui'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state }),
+      }).catch(() => {});
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [
+    symbol,
+    tfId,
+    chartStyle,
+    indicators,
+    priceScaleMode,
+    invertScale,
+    timezone,
+    layoutCount,
+    multiSymbols,
+    drawings,
+    favoriteTools,
+    templates,
+    alerts,
+    orders,
+    showFavoritesBar,
+  ]);
 
   const handleSaveToMongo = async () => {
     if (!quote || !latestMetrics || !activeAnalysis) return;
