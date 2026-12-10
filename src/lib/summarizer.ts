@@ -144,9 +144,9 @@ async function callGeminiOnly(
     ).trim();
     if (!geminiKey) return null;
 
-    // New AQ.* Gemini API keys use the Interactions API (gemini-3.5-flash-lite primary, gemini-3.8-flash fallback)
+    // High-quota first: gemma-4-31b-it (14.4K RPD), gemini-3.5-flash-lite (500 RPD), gemini-3.8-flash (20 RPD fallback)
     if (geminiKey.startsWith('AQ.')) {
-      for (const interactModel of ['gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
+      for (const interactModel of ['gemma-4-31b-it', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
         const resp = await fetchWithTimeout(
           `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(geminiKey)}`,
           {

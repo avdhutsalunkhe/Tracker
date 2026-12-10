@@ -25,6 +25,7 @@ import {
   verifyNotesAccuracy,
 } from '../lib/summarizer';
 import { saveLastReadingSession } from '../lib/bookLibrary';
+import { generateStudioSpeech } from '../lib/geminiClient';
 import {
   humanizeTechnicalSpeech,
   splitIntoSpeechChunks,
@@ -2371,6 +2372,24 @@ export const BookReaderPage: React.FC = () => {
                 >
                   <Volume2 className="w-3.5 h-3.5" />
                   <span>{readingSummary ? 'Stop Reading' : 'Read Summary'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!summaryResult?.summary) return;
+                    try {
+                      const { audioUrl } = await generateStudioSpeech(summaryResult.summary, 'kore');
+                      const audio = new Audio(audioUrl);
+                      audio.play().catch(() => {});
+                    } catch (err) {
+                      window.alert((err as Error).message || 'Studio AI Voice failed.');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold transition-colors"
+                  title="Gemini 3.8 Flash TTS (10 RPD Studio Voice)"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Studio AI Voice</span>
                 </button>
               </div>
             )}

@@ -30,15 +30,16 @@ import {
 
 import { AiArchitectStudio } from '../components/ai/AiArchitectStudio';
 import { AlgoAndTransformerVisualizer } from '../components/ai/AlgoAndTransformerVisualizer';
+import { GeminiLiveStudio } from '../components/ai/GeminiLiveStudio';
 import {
   AiModelComparisonSuite,
   ComparisonSubTab,
 } from '../components/ai/AiModelComparisonSuite';
 import { useAuth } from '../context/AuthContext';
 import { pullCloudState, pushCloudState, subscribeCloudState } from '../lib/cloudSync';
-import { Briefcase, GitMerge } from 'lucide-react';
+import { Briefcase, GitMerge, Mic } from 'lucide-react';
 
-type AiTab = 'models' | 'tech' | 'architect' | 'visualizer' | 'dsa' | 'codeforces' | 'career';
+type AiTab = 'live' | 'models' | 'tech' | 'architect' | 'visualizer' | 'dsa' | 'codeforces' | 'career';
 type ModelSort = 'arenaElo' | 'sweBench' | 'gpqaDiamond' | 'aime2025';
 
 interface OpenRouterFreeModel {
@@ -400,6 +401,7 @@ export const AiHubPage: React.FC = () => {
         {/* Navigation Tabs */}
         <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-slate-200/70 dark:border-slate-800">
           {[
+            { id: 'live' as AiTab, label: 'Live Voice & RAG Studio', icon: Mic },
             { id: 'models' as AiTab, label: 'AI Models & Scores', icon: Brain },
             { id: 'tech' as AiTab, label: 'AI Tech, Defence & Agri', icon: Shield },
             { id: 'architect' as AiTab, label: 'AI Architect & System Design', icon: Cpu },
@@ -428,6 +430,9 @@ export const AiHubPage: React.FC = () => {
           })}
         </div>
       </div>
+
+      {/* ================= TAB 0: GEMINI LIVE & HIGH-QUOTA AI STUDIO ========= */}
+      {activeTab === 'live' && <GeminiLiveStudio />}
 
       {/* ================= TAB 1: AI MODELS & COMPARISON SUITE ================= */}
       {activeTab === 'models' && (
