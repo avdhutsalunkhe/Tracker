@@ -170,15 +170,15 @@ export const TerminalRightSidebar: React.FC<TerminalRightSidebarProps> = ({
     const res = analysisSummary.resistances[0] || '--';
 
     if (tradeAction === 'BUY') {
-      return `Bro scene full bullish aahe 🔥! ${symbol} ₹${currentPrice.toFixed(2)} var trade hotoy (VWAP ₹${vwap.toFixed(2)} chya varti). ${strat}${sub ? ` (${sub})` : ''} active aahe — Entry ${analysisSummary.entryZone}, SL ${analysisSummary.stopLoss} strict thev ani Target ${analysisSummary.target1} / ${analysisSummary.target2} pakad. RSI ${rsiStr} var aahe, FOMO nako, risk manage kar 💪`;
+      return `मार्केट पूर्णपणे बुलिश आहे 🔥! ${symbol} सध्या ₹${currentPrice.toFixed(2)} वर ट्रेड होत आहे (VWAP ₹${vwap.toFixed(2)} च्या वर). ${strat}${sub ? ` (${sub})` : ''} सक्रिय आहे — एन्ट्री ${analysisSummary.entryZone}, स्टॉपलॉस ${analysisSummary.stopLoss} कडक ठेवा आणि टार्गेट ${analysisSummary.target1} / ${analysisSummary.target2} वर लक्ष ठेवा. RSI ${rsiStr} वर आहे, घाई करू नका आणि रिस्क मॅनेज करा 💪`;
     }
     if (tradeAction === 'SELL') {
       if (rsi != null && rsi <= 25) {
-        return `Scene bearish aahe pan RSI ${rsiStr} var full oversold zhalay 👀! ${symbol} ₹${currentPrice.toFixed(2)} (VWAP ₹${vwap.toFixed(2)} chya khali). Fresh short ghetana careful raha — SL ${analysisSummary.stopLoss} tight thev, Support ${sup} javal bounce yeu shakto ⚠️`;
+        return `ट्रेंड बेअरिश आहे पण RSI ${rsiStr} वर पूर्णपणे ओव्हरसोल्ड झाला आहे 👀! ${symbol} ₹${currentPrice.toFixed(2)} वर आहे (VWAP ₹${vwap.toFixed(2)} च्या खाली). नवीन शॉर्ट पोझिशन घेताना सावध राहा — स्टॉपलॉस ${analysisSummary.stopLoss} घट्ट ठेवा, सपोर्ट ${sup} जवळ बाउन्स येऊ शकतो ⚠️`;
       }
-      return `Red flag alert bro 📉! ${symbol} ₹${currentPrice.toFixed(2)} var VWAP (₹${vwap.toFixed(2)}) chya khali slip jhalay. ${strat}${sub ? ` (${sub})` : ''} madhe SELL setup distoy — SL ${analysisSummary.stopLoss} thev ani Target ${analysisSummary.target1} / ${analysisSummary.target2} watch kar. Over-leverage karu nakos 🚨`;
+      return `सावधान 📉! ${symbol} ₹${currentPrice.toFixed(2)} वर VWAP (₹${vwap.toFixed(2)}) च्या खाली आला आहे. ${strat}${sub ? ` (${sub})` : ''} नुसार SELL सेटअप दिसतोय — स्टॉपलॉस ${analysisSummary.stopLoss} ठेवा आणि टार्गेट ${analysisSummary.target1} / ${analysisSummary.target2} साठी तयार राहा. जास्त लीव्हरेज घेऊ नका 🚨`;
     }
-    return `Market thoda chill / sideways mode madhe aahe bro 😴. ${symbol} ₹${currentPrice.toFixed(2)} var chop kartoy (RSI ${rsiStr}). Fakeout madhe trap hou nakos — Resistance ${res} break kiwa Support ${sup} breakdown chi wait kar, mag proper entry ghe 🎯`;
+    return `मार्केट सध्या थोडे साइडवेज मोडमध्ये आहे 😴. ${symbol} ₹${currentPrice.toFixed(2)} जवळ रेंजमध्ये फिरत आहे (RSI ${rsiStr}). फेकआउटमध्ये अडकू नका — रेझिस्टन्स ${res} ब्रेक किंवा सपोर्ट ${sup} ब्रेकडाउनची वाट पहा आणि मगच योग्य एन्ट्री घ्या 🎯`;
   };
 
   const fetchAiMinglishUpdate = async () => {
@@ -195,11 +195,11 @@ export const TerminalRightSidebar: React.FC<TerminalRightSidebarProps> = ({
     try {
       const strat = strategyEngine?.best?.strategyName || 'Intraday';
       const sub = strategyEngine?.best?.subStrategy || '';
-      const prompt = `Give a short 2-3 sentence Gen-Z Marathi + English (Minglish, written in English/Roman script like "Bro scene bullish aahe", "SL strict thev", "FOMO nako") live market update for ${symbol}.
+      const prompt = `Give a short 2-3 sentence live stock market update STRICTLY in Marathi Devanagari script (मराठी लिपीत, उदा. "मार्केट बुलिश आहे", "स्टॉपलॉस कडक ठेवा", "घाई करू नका") for ${symbol}. Do NOT write Marathi in English/Roman letters.
 Price: ₹${currentPrice.toFixed(2)}, VWAP: ₹${vwap.toFixed(2)}, RSI(14): ${rsi ?? '--'}, Action: ${tradeAction}, Strategy: ${strat} (${sub}), SL: ${analysisSummary?.stopLoss}, Targets: ${analysisSummary?.target1} / ${analysisSummary?.target2}.
-Be direct, actionable, no questions, just pure market trend + key level callout.`;
+Be direct, actionable, no questions, just pure market trend + key level callout in Marathi.`;
       const { text } = await generateHighVolumeText(
-        'You are a cool Gen-Z Mumbai/Pune stock trader speaking natural Marathi+English (Minglish) in Roman script.',
+        'You are an experienced Mumbai/Pune stock trader speaking strictly in clean, natural Marathi Devanagari script (मराठी). Never write Marathi words in Roman/English letters.',
         prompt
       );
       setBotMessages((prev) => [{ time: nowTime, text: text.trim(), source: 'AI' as const }, ...prev].slice(0, 6));
@@ -416,7 +416,7 @@ Be direct, actionable, no questions, just pure market trend + key level callout.
                     <div className="flex items-center gap-1.5">
                       <Bot className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                       <span className="font-extrabold text-[11px] text-slate-900 dark:text-slate-100">
-                        Auto Market Buddy (Minglish)
+                        Auto Market Buddy (मराठी)
                       </span>
                     </div>
                     <button
