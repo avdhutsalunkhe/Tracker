@@ -27,6 +27,13 @@ function getMongoClient(): Promise<MongoClient> {
 }
 
 export default async function handler(req: any, res: any) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
   const uri = (process.env.MONGODB_URI || '').trim();
   if (!uri) {
     res.status(503).json({
