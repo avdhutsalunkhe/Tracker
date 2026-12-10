@@ -217,19 +217,37 @@ export const ProCandlestickChart: React.FC<ProCandlestickChartProps> = ({
       timeScale: {
         borderColor: isDark ? '#1e293b' : '#e2e8f0',
         timeVisible: isIntraday,
-        secondsVisible: false,
+        secondsVisible: true,
+        tickMarkFormatter: (time: UTCTimestamp) => {
+          const d = new Date(Number(time) * 1000);
+          if (isIntraday) {
+            return d.toLocaleTimeString('en-IN', {
+              timeZone: timezone,
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            });
+          }
+          return d.toLocaleDateString('en-IN', {
+            timeZone: timezone,
+            day: '2-digit',
+            month: 'short',
+          });
+        },
       },
       localization: {
         locale: 'en-IN',
         priceFormatter: (p: number) =>
-          priceScaleMode === 'percent' ? `${p.toFixed(2)}%` : `₹${p.toFixed(2)}`,
+          priceScaleMode === 'percent'
+            ? `${p.toFixed(2)}%`
+            : `₹${p.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         timeFormatter: (time: UTCTimestamp) => {
           const d = new Date(Number(time) * 1000);
           return d.toLocaleString('en-IN', {
             timeZone: timezone,
             day: '2-digit',
             month: 'short',
-            ...(isIntraday ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}),
+            ...(isIntraday ? { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false } : {}),
           });
         },
       },
@@ -805,6 +823,14 @@ export const ProCandlestickChart: React.FC<ProCandlestickChartProps> = ({
           </span>
           {activeBar && (
             <>
+              <span className="text-indigo-500 font-bold">
+                {new Date(activeBar.ts * 1000).toLocaleString('en-IN', {
+                  timeZone: timezone,
+                  day: '2-digit',
+                  month: 'short',
+                  ...(isIntraday ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}),
+                })}
+              </span>
               <span>
                 <span className="text-slate-400">O </span>
                 <span className="font-bold">₹{activeBar.open.toFixed(2)}</span>
@@ -825,8 +851,12 @@ export const ProCandlestickChart: React.FC<ProCandlestickChartProps> = ({
                   }`}
                 >
                   ₹{activeBar.close.toFixed(2)} ({candleDelta >= 0 ? '+' : ''}
-                  {candlePct.toFixed(2)}%)
+                  {candleDelta.toFixed(2)} / {candlePct.toFixed(2)}%)
                 </span>
+              </span>
+              <span>
+                <span className="text-slate-400">Vol </span>
+                <span className="font-bold">{activeBar.volume.toLocaleString('en-IN')}</span>
               </span>
             </>
           )}
