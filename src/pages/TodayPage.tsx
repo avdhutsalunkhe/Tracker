@@ -16,6 +16,7 @@ import { DateSwitcher } from '../components/today/DateSwitcher';
 import { HabitList } from '../components/today/HabitList';
 import { TaskList } from '../components/today/TaskList';
 import { TodayScheduleWidget } from '../components/today/TodayScheduleWidget';
+import { ConsistencyCoachCard } from '../components/today/ConsistencyCoachCard';
 import { TodayGateTopicsWidget } from '../components/today/TodayGateTopicsWidget';
 import { WeeklyReviewCard } from '../components/analytics/WeeklyReviewCard';
 import { DailyCheckInCard } from '../components/today/DailyCheckInCard';
@@ -124,6 +125,9 @@ export const TodayPage: React.FC = () => {
 
       {/* 3. Today's Planned Study Schedule */}
       <TodayScheduleWidget />
+
+      {/* Consistency System & Morning YouTube Alarm */}
+      <ConsistencyCoachCard />
 
       {/* 4. GATE Topics & Subtopics Quick Access */}
       <TodayGateTopicsWidget />
