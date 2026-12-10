@@ -2,16 +2,15 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ResponsiveContainer,
   ComposedChart,
-  Area,
   Line,
   Bar,
   BarChart,
   XAxis,
   YAxis,
   Tooltip,
-  CartesianGrid,
   ReferenceLine,
 } from 'recharts';
+import { CandlestickChart } from '../components/stocks/CandlestickChart';
 import { apiUrl } from '../lib/apiBase';
 import { generateHighVolumeText, getGeminiApiKey } from '../lib/geminiClient';
 import { useToast } from '../context/ToastContext';
@@ -22,11 +21,11 @@ import {
   RefreshCw,
   Sparkles,
   Loader2,
-  BarChart3,
   Activity,
   ShieldAlert,
   Target,
   AlertCircle,
+  Radio,
 } from 'lucide-react';
 
 interface Candle {
@@ -141,6 +140,8 @@ export const IndianStocksPage: React.FC = () => {
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [quoteError, setQuoteError] = useState('');
   const [quote, setQuote] = useState<StockQuoteResponse | null>(null);
+  const [isLive, setIsLive] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<string>('');
 
   const [analyzing, setAnalyzing] = useState(false);
   const [aiAnalysis, setAiAnalysis] = useState<AiStockAnalysis | null>(null);
@@ -148,10 +149,12 @@ export const IndianStocksPage: React.FC = () => {
   const activeTf = useMemo(() => TIMEFRAMES.find((t) => t.id === tfId) || TIMEFRAMES[1], [tfId]);
 
   const fetchStock = useCallback(
-    async (targetSymbol: string, interval: string, range: string) => {
-      setLoadingQuote(true);
-      setQuoteError('');
-      setAiAnalysis(null);
+    async (targetSymbol: string, interval: string, range: string, silent = false) => {
+      if (!silent) {
+        setLoadingQuote(true);
+        setQuoteError('');
+        setAiAnalysis(null);
+      }
       try {
         const resp = await fetch(
           apiUrl(
@@ -165,18 +168,37 @@ export const IndianStocksPage: React.FC = () => {
           throw new Error(data?.error || `HTTP ${resp.status} — Could not fetch ${targetSymbol}`);
         }
         setQuote(data as StockQuoteResponse);
+        setLastUpdated(
+          new Date().toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          })
+        );
       } catch (err) {
-        setQuoteError((err as Error).message || 'Failed to fetch Indian market data.');
+        if (!silent) {
+          setQuoteError((err as Error).message || 'Failed to fetch Indian market data.');
+        }
       } finally {
-        setLoadingQuote(false);
+        if (!silent) setLoadingQuote(false);
       }
     },
     []
   );
 
   useEffect(() => {
-    fetchStock(symbol, activeTf.interval, activeTf.range);
+    fetchStock(symbol, activeTf.interval, activeTf.range, false);
   }, [symbol, activeTf.interval, activeTf.range, fetchStock]);
+
+  // Real-time 5-second live polling when LIVE mode is enabled
+  useEffect(() => {
+    if (!isLive) return;
+    const id = window.setInterval(() => {
+      fetchStock(symbol, activeTf.interval, activeTf.range, true);
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [isLive, symbol, activeTf.interval, activeTf.range, fetchStock]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -213,6 +235,7 @@ export const IndianStocksPage: React.FC = () => {
           : d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
 
       return {
+        ts: c.ts,
         time: timeLabel,
         close: Number(c.close.toFixed(2)),
         open: Number(c.open.toFixed(2)),
@@ -244,6 +267,69 @@ export const IndianStocksPage: React.FC = () => {
       rsi: last.rsi,
     };
   }, [quote, chartData]);
+
+  // Zero-latency (<1ms) real-time technical signal computed on every live tick
+  const instantSignal = useMemo<AiStockAnalysis | null>(() => {
+    if (!quote || !latestMetrics || chartData.length === 0) return null;
+    const { price, vwap, ema9, ema20, rsi } = latestMetrics;
+    const high = quote.dayHigh || price;
+    const low = quote.dayLow || price;
+    const pivot = (high + low + price) / 3;
+    const r1 = 2 * pivot - low;
+    const r2 = pivot + (high - low);
+    const s1 = 2 * pivot - high;
+    const s2 = pivot - (high - low);
+
+    let score = 0;
+    if (price > vwap) score += 1;
+    else if (price < vwap) score -= 1;
+    if (ema9 != null && ema20 != null) {
+      if (ema9 > ema20) score += 1;
+      else if (ema9 < ema20) score -= 1;
+    }
+    if (rsi != null) {
+      if (rsi >= 55 && rsi < 72) score += 1;
+      else if (rsi <= 45 && rsi > 28) score -= 1;
+    }
+
+    const bias: 'Bullish' | 'Bearish' | 'Sideways' =
+      score >= 2 ? 'Bullish' : score <= -2 ? 'Bearish' : 'Sideways';
+
+    const atrProxy = Math.max((high - low) * 0.25, price * 0.004);
+    const entry = price;
+    const sl = bias === 'Bearish' ? entry + atrProxy : entry - atrProxy;
+    const t1 = bias === 'Bearish' ? entry - atrProxy * 1.5 : entry + atrProxy * 1.5;
+    const t2 = bias === 'Bearish' ? entry - atrProxy * 2.5 : entry + atrProxy * 2.5;
+
+    return {
+      bias,
+      confidence: Math.abs(score) >= 3 ? 'High' : Math.abs(score) === 2 ? 'Medium' : 'Low',
+      entryZone: `₹${(entry - atrProxy * 0.15).toFixed(2)} - ₹${(entry + atrProxy * 0.15).toFixed(2)}`,
+      stopLoss: `₹${sl.toFixed(2)}`,
+      target1: `₹${t1.toFixed(2)}`,
+      target2: `₹${t2.toFixed(2)}`,
+      riskReward: '1:2.0',
+      supports: [`₹${s1.toFixed(2)}`, `₹${s2.toFixed(2)}`],
+      resistances: [`₹${r1.toFixed(2)}`, `₹${r2.toFixed(2)}`],
+      reasoning: `Live VWAP (₹${vwap.toFixed(2)}) ${
+        price >= vwap ? 'supportive (price above VWAP)' : 'overhead resistance (price below VWAP)'
+      }, EMA9/20 ${
+        ema9 != null && ema20 != null
+          ? ema9 >= ema20
+            ? 'bullish alignment'
+            : 'bearish alignment'
+          : 'forming'
+      }, RSI(14) at ${rsi ?? '--'}.`,
+      caution:
+        bias === 'Bullish'
+          ? `Bullish setup invalidates below ₹${sl.toFixed(2)} / VWAP.`
+          : bias === 'Bearish'
+          ? `Bearish setup invalidates above ₹${sl.toFixed(2)} / VWAP.`
+          : 'Mixed momentum — wait for breakout above R1 or breakdown below S1.',
+    };
+  }, [quote, latestMetrics, chartData.length]);
+
+  const activeAnalysis = aiAnalysis || instantSignal;
 
   const runAiAnalysis = async () => {
     if (!quote || chartData.length === 0 || !latestMetrics) return;
@@ -349,10 +435,23 @@ Return ONLY valid JSON matching:
           </button>
           <button
             type="button"
-            onClick={() => fetchStock(symbol, activeTf.interval, activeTf.range)}
+            onClick={() => setIsLive((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
+              isLive
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                : 'bg-white dark:bg-darkCard border-lightBorder dark:border-darkBorder text-slate-500'
+            }`}
+            title="Toggle 5-second live real-time updates"
+          >
+            <Radio className={`w-3.5 h-3.5 ${isLive ? 'animate-pulse' : ''}`} />
+            {isLive ? 'LIVE 5s' : 'PAUSED'}
+          </button>
+          <button
+            type="button"
+            onClick={() => fetchStock(symbol, activeTf.interval, activeTf.range, false)}
             disabled={loadingQuote}
             className="p-2 rounded-xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder hover:bg-slate-50 dark:hover:bg-slate-800"
-            title="Refresh quote"
+            title="Refresh quote now"
           >
             <RefreshCw className={`w-4 h-4 ${loadingQuote ? 'animate-spin text-indigo-500' : ''}`} />
           </button>
@@ -523,92 +622,20 @@ Return ONLY valid JSON matching:
         </div>
       </div>
 
-      {/* Main Price + EMA + VWAP Chart */}
+      {/* Main Detailed Candlestick Chart + Subcharts */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 space-y-4">
-          <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4 shadow-xs">
-            <div className="flex items-center justify-between mb-3">
-              <div className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <BarChart3 className="w-4 h-4 text-indigo-500" />
-                Price Action · EMA(9) · EMA(20) · VWAP
-              </div>
-              <div className="flex items-center gap-3 text-[10px] font-bold">
-                <span className="text-indigo-500">● Price</span>
-                <span className="text-sky-500">● EMA 9</span>
-                <span className="text-amber-500">● EMA 20</span>
-                <span className="text-emerald-500">-- VWAP</span>
-              </div>
+          {chartData.length === 0 ? (
+            <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4 h-[440px] flex items-center justify-center text-xs text-slate-400">
+              {loadingQuote ? 'Loading NSE/BSE candlestick data...' : 'No chart data available.'}
             </div>
-
-            {chartData.length === 0 ? (
-              <div className="h-72 flex items-center justify-center text-xs text-slate-400">
-                {loadingQuote ? 'Loading NSE/BSE candles...' : 'No chart data available.'}
-              </div>
-            ) : (
-              <div className="h-72 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={chartData}>
-                    <defs>
-                      <linearGradient id="priceFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#6366f1" stopOpacity={0.25} />
-                        <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.15} />
-                    <XAxis dataKey="time" tick={{ fontSize: 10 }} minTickGap={24} />
-                    <YAxis
-                      domain={['auto', 'auto']}
-                      tick={{ fontSize: 10 }}
-                      tickFormatter={(v) => `₹${v}`}
-                      width={60}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#0f172a',
-                        border: '1px solid #334155',
-                        borderRadius: '10px',
-                        fontSize: '11px',
-                        color: '#f8fafc',
-                      }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="close"
-                      stroke="#6366f1"
-                      strokeWidth={2}
-                      fill="url(#priceFill)"
-                      name="Price (₹)"
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="ema9"
-                      stroke="#0ea5e9"
-                      strokeWidth={1.5}
-                      dot={false}
-                      name="EMA 9"
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="ema20"
-                      stroke="#f59e0b"
-                      strokeWidth={1.5}
-                      dot={false}
-                      name="EMA 20"
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="vwap"
-                      stroke="#10b981"
-                      strokeWidth={1.5}
-                      strokeDasharray="4 4"
-                      dot={false}
-                      name="VWAP"
-                    />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </div>
+          ) : (
+            <CandlestickChart
+              bars={chartData}
+              symbol={quote?.symbol || symbol}
+              isIntraday={activeTf.interval !== '1d'}
+            />
+          )}
 
           {/* Volume + RSI Subcharts */}
           {chartData.length > 0 && (
@@ -674,34 +701,40 @@ Return ONLY valid JSON matching:
           )}
         </div>
 
-        {/* AI Analysis Panel */}
+        {/* Real-Time Signal & AI Analysis Panel */}
         <div className="bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
           <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
-            <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-              <Target className="w-4 h-4 text-indigo-500" />
-              AI {analysisStyle} Setup
-            </h2>
-            {aiAnalysis && (
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <Target className="w-4 h-4 text-indigo-500" />
+                {aiAnalysis ? `AI ${analysisStyle} Setup` : `Live ${analysisStyle} Signal`}
+              </h2>
+              {lastUpdated && (
+                <div className="text-[10px] text-slate-400">
+                  {aiAnalysis ? 'Gemini AI' : 'Instant Live Engine'} · Updated {lastUpdated}
+                </div>
+              )}
+            </div>
+            {activeAnalysis && (
               <span
                 className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                  aiAnalysis.bias === 'Bullish'
+                  activeAnalysis.bias === 'Bullish'
                     ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                    : aiAnalysis.bias === 'Bearish'
+                    : activeAnalysis.bias === 'Bearish'
                     ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
                     : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                 }`}
               >
-                {aiAnalysis.bias} ({aiAnalysis.confidence})
+                {activeAnalysis.bias} ({activeAnalysis.confidence})
               </span>
             )}
           </div>
 
-          {!aiAnalysis ? (
+          {!activeAnalysis ? (
             <div className="py-10 text-center space-y-3">
               <Sparkles className="w-8 h-8 text-indigo-400 mx-auto" />
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Click <strong>Run AI {analysisStyle} Analysis</strong> to evaluate live candles, VWAP,
-                EMA 9/20 crossover, and RSI(14) for key levels and setups.
+                Loading live market signals...
               </p>
             </div>
           ) : (
@@ -710,7 +743,7 @@ Return ONLY valid JSON matching:
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                   <div className="text-[10px] text-slate-500 font-bold uppercase">Entry Zone</div>
                   <div className="font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-                    {aiAnalysis.entryZone}
+                    {activeAnalysis.entryZone}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
@@ -718,7 +751,7 @@ Return ONLY valid JSON matching:
                     Stop Loss
                   </div>
                   <div className="font-bold text-rose-700 dark:text-rose-300 mt-0.5">
-                    {aiAnalysis.stopLoss}
+                    {activeAnalysis.stopLoss}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800">
@@ -726,7 +759,7 @@ Return ONLY valid JSON matching:
                     Target 1 / 2
                   </div>
                   <div className="font-bold text-emerald-700 dark:text-emerald-300 mt-0.5">
-                    {aiAnalysis.target1} · {aiAnalysis.target2}
+                    {activeAnalysis.target1} · {activeAnalysis.target2}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800">
@@ -734,7 +767,7 @@ Return ONLY valid JSON matching:
                     Risk : Reward
                   </div>
                   <div className="font-bold text-indigo-700 dark:text-indigo-300 mt-0.5">
-                    {aiAnalysis.riskReward}
+                    {activeAnalysis.riskReward}
                   </div>
                 </div>
               </div>
@@ -742,22 +775,22 @@ Return ONLY valid JSON matching:
               <div className="grid grid-cols-2 gap-2">
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50">
                   <div className="text-[10px] font-bold text-emerald-600 uppercase mb-1">Supports</div>
-                  <div className="font-mono font-semibold">{aiAnalysis.supports.join(' · ')}</div>
+                  <div className="font-mono font-semibold">{activeAnalysis.supports.join(' · ')}</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50">
                   <div className="text-[10px] font-bold text-rose-500 uppercase mb-1">Resistances</div>
-                  <div className="font-mono font-semibold">{aiAnalysis.resistances.join(' · ')}</div>
+                  <div className="font-mono font-semibold">{activeAnalysis.resistances.join(' · ')}</div>
                 </div>
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-1">
                 <div className="text-[10px] font-bold text-slate-500 uppercase">Technical Reasoning</div>
-                <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{aiAnalysis.reasoning}</p>
+                <p className="text-slate-700 dark:text-slate-300 leading-relaxed">{activeAnalysis.reasoning}</p>
               </div>
 
               <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 flex items-start gap-2">
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{aiAnalysis.caution}</span>
+                <span>{activeAnalysis.caution}</span>
               </div>
             </div>
           )}
