@@ -28,6 +28,8 @@ import {
   PriceAlert,
   PaperOrder,
 } from '../components/stocks/TerminalRightSidebar';
+import { LongTermHoldPanel } from '../components/stocks/LongTermHoldPanel';
+import { LiveMarketDashboard } from '../components/stocks/LiveMarketDashboard';
 import {
   Candle,
   ChartStyleType,
@@ -161,6 +163,7 @@ export const IndianStocksPage: React.FC = () => {
   const [searchInput, setSearchInput] = useState('');
   const [tfId, setTfId] = useState(() => searchParams.get('tf') || '5m');
   const [dataSource, setDataSource] = useState<'live' | 'mongodb'>('live');
+  const [stocksViewMode, setStocksViewMode] = useState<'terminal' | 'longterm' | 'dashboard'>('terminal');
   const [analysisStyle, setAnalysisStyle] = useState<'Intraday' | 'Swing' | 'Full Day'>('Intraday');
 
   // Chart Style, Indicators, Scales, Timezone, Multi-Chart Layout
@@ -709,6 +712,9 @@ Return ONLY valid JSON:
       if (typeof st.showFavoritesBar === 'boolean') setShowFavoritesBar(st.showFavoritesBar);
       if (st.analysisStyle) setAnalysisStyle(st.analysisStyle);
       if (st.dataSource === 'live' || st.dataSource === 'mongodb') setDataSource(st.dataSource);
+      if (st.stocksViewMode === 'terminal' || st.stocksViewMode === 'longterm' || st.stocksViewMode === 'dashboard') {
+        setStocksViewMode(st.stocksViewMode);
+      }
       if (st.rightTab) setRightTab(st.rightTab);
       if (st.magnetMode) setMagnetMode(st.magnetMode);
       if (typeof st.stayInDrawingMode === 'boolean') setStayInDrawingMode(st.stayInDrawingMode);
@@ -761,6 +767,7 @@ Return ONLY valid JSON:
             showFavoritesBar,
             analysisStyle,
             dataSource,
+            stocksViewMode,
             rightTab,
             magnetMode,
             stayInDrawingMode,
@@ -813,6 +820,7 @@ Return ONLY valid JSON:
       showFavoritesBar,
       analysisStyle,
       dataSource,
+      stocksViewMode,
       rightTab,
       magnetMode,
       stayInDrawingMode,
@@ -864,6 +872,7 @@ Return ONLY valid JSON:
     showFavoritesBar,
     analysisStyle,
     dataSource,
+    stocksViewMode,
     rightTab,
     magnetMode,
     stayInDrawingMode,
@@ -976,6 +985,29 @@ Return ONLY valid JSON:
 
           {/* Live Speed, Data Source, Replay, Layout, Share */}
           <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex flex-wrap max-w-full rounded-xl border border-orange-200 dark:border-orange-900/60 overflow-hidden text-[11px] font-bold">
+              {(
+                [
+                  ['terminal', 'Intraday Terminal'],
+                  ['longterm', 'Long-Term Hold'],
+                  ['dashboard', 'Live Market Dashboard'],
+                ] as const
+              ).map(([mId, mLabel]) => (
+                <button
+                  key={mId}
+                  type="button"
+                  onClick={() => setStocksViewMode(mId)}
+                  className={`px-2.5 py-1.5 transition-colors ${
+                    stocksViewMode === mId
+                      ? 'bg-orange-500 text-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-orange-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {mLabel}
+                </button>
+              ))}
+            </div>
+
             <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden text-[11px] font-bold">
               <button
                 type="button"
@@ -1311,6 +1343,13 @@ Return ONLY valid JSON:
           {quoteError}
         </div>
       )}
+
+      {stocksViewMode === 'longterm' ? (
+        <LongTermHoldPanel symbol={symbol} />
+      ) : stocksViewMode === 'dashboard' ? (
+        <LiveMarketDashboard />
+      ) : (
+        <>
 
       {/* ─── 2. TERMINAL BODY: LEFT TOOLBAR + CENTER CANVAS + RIGHT SIDEBAR ── */}
       <div className="flex flex-col lg:flex-row gap-3 items-stretch">
@@ -1686,6 +1725,8 @@ Return ONLY valid JSON:
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };
