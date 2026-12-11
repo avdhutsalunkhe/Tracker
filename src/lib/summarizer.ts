@@ -873,3 +873,151 @@ export async function mergeTranscriptMissingPointsIntoNotes(
     addedCount: Math.max(1, bullets),
   };
 }
+
+/**
+ * Automatically inspects fenced code blocks in opened notes:
+ * - Fixes syntax, indentation, missing headers/imports, or obvious logic mistakes.
+ * - Adds `# Sample Input: ...` or `// Sample Input: ...` if the code reads stdin/input
+ *   without sample inputs provided.
+ */
+export async function fixAndEnrichCodeInNotes(
+  markdown: string,
+  title?: string
+): Promise<{ updatedMarkdown: string; fixedCount: number }> {
+  const fenceRegex = /```([a-zA-Z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)```/g;
+  const blocks: Array<{
+    fullMatch: string;
+    lang: string;
+    code: string;
+    start: number;
+    end: number;
+  }> = [];
+
+  let match: RegExpExecArray | null;
+  while ((match = fenceRegex.exec(markdown)) !== null) {
+    const lang = (match[1] || '').trim();
+    const code = match[2] || '';
+    if (code.trim().length > 0 && blocks.length < 12) {
+      blocks.push({
+        fullMatch: match[0],
+        lang,
+        code,
+        start: match.index,
+        end: match.index + match[0].length,
+      });
+    }
+  }
+
+  if (blocks.length === 0) {
+    return { updatedMarkdown: markdown, fixedCount: 0 };
+  }
+
+  const serializedBlocks = blocks
+    .map(
+      (b, idx) =>
+        `[Block ${idx} | lang=${b.lang || 'text'}]\n${b.code.slice(0, 1500)}`
+    )
+    .join('\n\n---\n\n')
+    .slice(0, 8500);
+
+  const sysPrompt =
+    'You are an expert GATE CS/Programming tutor. Inspect each code block from student notes. ' +
+    '1) Fix any syntax errors, broken indentation, missing imports/headers (e.g. #include <stdio.h>), or obvious bugs. ' +
+    '2) If the code reads input (input(), scanf, cin, Scanner, readline, etc.) and has no Sample Input/stdin comment, invent a clean, realistic sampleInput (separate multiple lines with " | ", e.g. "5 | 1 2 3 4 5"). ' +
+    'Return ONLY a valid JSON array (no markdown fences) of objects: [{"index":0,"changed":true,"fixedCode":"...","sampleInput":"5 | 1 2 3 4 5"}]. ' +
+    'Only include blocks where you fixed a mistake or added sampleInput. If all blocks are already valid and complete, return [].';
+
+  const usrPrompt = `Note Title: "${title || 'Study Notes'}"\n\nCode Blocks:\n${serializedBlocks}`;
+
+  const aiRes = await callFreeAi(sysPrompt, usrPrompt, 1800);
+  if (!aiRes?.text) {
+    return { updatedMarkdown: markdown, fixedCount: 0 };
+  }
+
+  let parsed: Array<{
+    index?: number;
+    changed?: boolean;
+    fixedCode?: string;
+    sampleInput?: string;
+  }> = [];
+
+  try {
+    const raw = aiRes.text.trim();
+    const jsonMatch = raw.match(/\[[\s\S]*\]/);
+    if (jsonMatch) {
+      const candidate = JSON.parse(jsonMatch[0]);
+      if (Array.isArray(candidate)) parsed = candidate;
+    }
+  } catch {
+    return { updatedMarkdown: markdown, fixedCount: 0 };
+  }
+
+  if (parsed.length === 0) {
+    return { updatedMarkdown: markdown, fixedCount: 0 };
+  }
+
+  const replacements = new Map<
+    number,
+    { fixedCode: string; sampleInput?: string }
+  >();
+  for (const item of parsed) {
+    if (
+      typeof item.index === 'number' &&
+      item.index >= 0 &&
+      item.index < blocks.length &&
+      typeof item.fixedCode === 'string' &&
+      item.fixedCode.trim().length > 0
+    ) {
+      replacements.set(item.index, {
+        fixedCode: item.fixedCode.replace(/\r\n/g, '\n').trimEnd(),
+        sampleInput:
+          typeof item.sampleInput === 'string' ? item.sampleInput.trim() : undefined,
+      });
+    }
+  }
+
+  if (replacements.size === 0) {
+    return { updatedMarkdown: markdown, fixedCount: 0 };
+  }
+
+  let out = '';
+  let cursor = 0;
+  let fixedCount = 0;
+
+  blocks.forEach((b, idx) => {
+    out += markdown.slice(cursor, b.start);
+    const rep = replacements.get(idx);
+    if (!rep) {
+      out += b.fullMatch;
+    } else {
+      let nextCode = rep.fixedCode;
+      const hasSampleComment = /(?:sample\s*input|stdin)\s*:/i.test(nextCode);
+      if (rep.sampleInput && !hasSampleComment) {
+        const lowerLang = b.lang.toLowerCase();
+        const prefix =
+          lowerLang === 'c' ||
+          lowerLang === 'cpp' ||
+          lowerLang === 'c++' ||
+          lowerLang === 'java' ||
+          lowerLang === 'js' ||
+          lowerLang === 'javascript' ||
+          lowerLang === 'ts' ||
+          lowerLang === 'typescript'
+            ? '//'
+            : '#';
+        nextCode = `${prefix} Sample Input: ${rep.sampleInput}\n${nextCode}`;
+      }
+      if (nextCode.trim() !== b.code.trim()) {
+        fixedCount += 1;
+      }
+      out += `\`\`\`${b.lang}\n${nextCode}\n\`\`\``;
+    }
+    cursor = b.end;
+  });
+
+  out += markdown.slice(cursor);
+  return {
+    updatedMarkdown: fixedCount > 0 ? out : markdown,
+    fixedCount,
+  };
+}

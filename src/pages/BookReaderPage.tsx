@@ -23,6 +23,7 @@ import {
   MindMapResult,
   generateMistakeTrapQuiz,
   verifyNotesAccuracy,
+  fixAndEnrichCodeInNotes,
 } from '../lib/summarizer';
 import { saveLastReadingSession } from '../lib/bookLibrary';
 import { generateStudioSpeech } from '../lib/geminiClient';
@@ -854,6 +855,35 @@ export const BookReaderPage: React.FC = () => {
   }, [markdown]);
 
   const docProgressKey = state.storagePath || state.sourceUrl || state.title || '';
+  const autoFixedKeyRef = useRef<string>('');
+
+  // Auto-fix code blocks & inject sample stdin inputs once when opening notes with code
+  useEffect(() => {
+    if (loading || !markdown || !docProgressKey) return;
+    if (!markdown.includes('```')) return;
+    if (autoFixedKeyRef.current === docProgressKey) return;
+    autoFixedKeyRef.current = docProgressKey;
+
+    let cancelled = false;
+    fixAndEnrichCodeInNotes(markdown, state.title || state.subtitle)
+      .then(({ updatedMarkdown, fixedCount }) => {
+        if (!cancelled && fixedCount > 0) {
+          setMarkdown(updatedMarkdown);
+          showToast({
+            type: 'success',
+            title: 'Code Auto-Fixed & Inputs Added',
+            message: `Updated ${fixedCount} code block${fixedCount > 1 ? 's' : ''} with fixes / sample inputs.`,
+          });
+        }
+      })
+      .catch(() => {
+        // ignore background AI errors silently
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, markdown, docProgressKey, state.title, state.subtitle, showToast]);
 
   // Restore saved reading scroll % when markdown finishes loading
   useEffect(() => {

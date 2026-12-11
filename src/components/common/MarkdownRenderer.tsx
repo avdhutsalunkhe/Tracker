@@ -19,6 +19,22 @@ function dedentCode(raw: string): string {
   return lines.map((l) => (l.length >= minIndent ? l.slice(minIndent) : l.trimStart())).join('\n');
 }
 
+function extractSampleStdin(raw: string): string {
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  for (const line of lines) {
+    const m = line.match(/^\s*(?:#|\/\/)\s*(?:sample\s*input|stdin)\s*:\s*(.+)$/i);
+    if (m && m[1].trim()) {
+      return m[1]
+        .trim()
+        .replace(/\\n/g, '\n')
+        .split(/\s*\|\s*/)
+        .map((s) => s.trim())
+        .join('\n');
+    }
+  }
+  return '';
+}
+
 const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
   lang,
   initialCode,
@@ -33,11 +49,20 @@ const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
 
   const [code, setCode] = useState(() => dedentCode(initialCode));
   const [editing, setEditing] = useState(false);
-  const [stdin, setStdin] = useState('');
+  const [stdin, setStdin] = useState(() => extractSampleStdin(initialCode));
   const [showStdin, setShowStdin] = useState(false);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<CodeRunResult | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const dedented = dedentCode(initialCode);
+    setCode(dedented);
+    const extracted = extractSampleStdin(dedented);
+    if (extracted) {
+      setStdin((prev) => prev || extracted);
+    }
+  }, [initialCode]);
 
   const isCompilerOpen = editing || showStdin || result !== null;
 
