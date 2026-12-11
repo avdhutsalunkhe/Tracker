@@ -7,7 +7,7 @@ import { ReaderBoardOverlay } from '../components/reader/ReaderBoardOverlay';
 import { useAuth } from '../context/AuthContext';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { pullCloudState, pushCloudState } from '../lib/cloudSync';
-import { fetchStudyDocumentText } from '../lib/studyDocuments';
+import { fetchStudyDocumentText, updateStudyDocumentText } from '../lib/studyDocuments';
 import { apiUrl } from '../lib/apiBase';
 import { useTimer } from '../context/TimerContext';
 import { useMusic } from '../context/MusicContext';
@@ -25,7 +25,7 @@ import {
   verifyNotesAccuracy,
   fixAndEnrichCodeInNotes,
 } from '../lib/summarizer';
-import { saveLastReadingSession } from '../lib/bookLibrary';
+import { saveLastReadingSession, updateBookMarkdownInLibrary } from '../lib/bookLibrary';
 import { generateStudioSpeech } from '../lib/geminiClient';
 import {
   humanizeTechnicalSpeech,
@@ -869,9 +869,21 @@ export const BookReaderPage: React.FC = () => {
       .then(({ updatedMarkdown, fixedCount }) => {
         if (!cancelled && fixedCount > 0) {
           setMarkdown(updatedMarkdown);
+          if (state.storagePath) {
+            void updateStudyDocumentText(state.storagePath, updatedMarkdown);
+          }
+          void updateBookMarkdownInLibrary(
+            {
+              bookId: state.bookId,
+              storagePath: state.storagePath,
+              title: state.title,
+              markdown: updatedMarkdown,
+            },
+            user?.id
+          );
           showToast({
             type: 'success',
-            title: 'Code Auto-Fixed & Inputs Added',
+            title: 'Code Auto-Fixed & Saved to Supabase',
             message: `Updated ${fixedCount} code block${fixedCount > 1 ? 's' : ''} with fixes / sample inputs.`,
           });
         }

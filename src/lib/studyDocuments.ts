@@ -240,6 +240,34 @@ export async function fetchStudyDocumentText(storagePath: string, docId?: string
   throw new Error('Could not load document content.');
 }
 
+export async function updateStudyDocumentText(
+  storagePath: string,
+  nextText: string,
+  docId?: string
+): Promise<boolean> {
+  if (docId) {
+    try {
+      localStorage.setItem(`doc_content_${docId}`, nextText);
+    } catch {
+      // ignore local quota error
+    }
+  }
+  if (!isSupabaseConfigured || !supabase || !storagePath) return false;
+  try {
+    const file = new File([nextText], 'updated.md', { type: 'text/markdown;charset=utf-8' });
+    const { error } = await supabase.storage
+      .from(BUCKET)
+      .upload(storagePath, file, {
+        cacheControl: '3600',
+        upsert: true,
+        contentType: 'text/markdown;charset=utf-8',
+      });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function toggleStudyDocumentSolved(
   userId: string,
   id: string,

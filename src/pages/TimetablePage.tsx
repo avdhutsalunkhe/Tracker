@@ -15,6 +15,23 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 import { sendAutoPlannerEmail } from '../lib/emailNotifications';
 import { useAuth } from '../context/AuthContext';
 import {
+  loadBookLibrary,
+  loadBookLibraryFromIdb,
+  syncBookLibraryFromCloud,
+} from '../lib/bookLibrary';
+import {
+  getCachedStudyDocuments,
+  fetchStudyDocuments,
+  fetchStudyDocumentText,
+} from '../lib/studyDocuments';
+import { loadPyqBank, syncPyqBankFromCloud } from '../lib/pyqBank';
+import {
+  CbtQuestion,
+  CbtSession,
+  computeRecommendedMinutes,
+  parseMdToCbtQuestions,
+} from './CbtSetupPage';
+import {
   CalendarClock,
   Plus,
   Sparkles,
@@ -41,6 +58,7 @@ export const TimetablePage: React.FC = () => {
     timetableBlocks,
     allottedSlots,
     subjects,
+    topics,
     addTimetableBlock,
     updateTimetableBlock,
     deleteTimetableBlock,
@@ -209,14 +227,193 @@ export const TimetablePage: React.FC = () => {
     navigate('/timer');
   };
 
-  const handleOpenSlotLocation = (slot: (typeof daySlots)[0]) => {
+  const handleOpenSlotLocation = async (slot: (typeof daySlots)[0]) => {
+    const subj = subjects.find((s) => s.id === slot.subject_id);
+    const topicObj = topics.find((t) => t.id === slot.topic_id);
+    const cleanSlotTitle = slot.title
+      .replace(/^(?:study|revise|revision|pyq|practice|solve|vault)\s*:\s*/i, '')
+      .trim();
+    const searchTarget = (topicObj?.topic_name || cleanSlotTitle || subj?.name || '').toLowerCase();
+    const tokens: string[] = searchTarget.split(/[^a-z0-9]+/).filter((w: string) => w.length >= 3);
+    const matchesText = (text: string) => {
+      if (!searchTarget) return false;
+      const low = text.toLowerCase();
+      return low.includes(searchTarget) || (tokens.length > 0 && tokens.every((tk: string) => low.includes(tk)));
+    };
+
+    const userId = user?.id || '';
+    let docs = userId ? getCachedStudyDocuments(userId) : [];
+    if (docs.length === 0 && userId) {
+      try {
+        docs = await fetchStudyDocuments(userId);
+      } catch {
+        docs = [];
+      }
+    }
+
+    const isPyqSlot = slot.slot_type === 'PYQ' || /\bpyq\b/i.test(slot.title);
+
+    if (isPyqSlot) {
+      // 1. Direct match in uploaded Practice / Test / DPP docs
+      const qCategories = ['Practice Questions', 'Test Questions', 'DPP'];
+      const qDoc =
+        docs.find((d) => d.topic_id && d.topic_id === slot.topic_id && d.category === 'Practice Questions') ||
+        docs.find((d) => d.topic_id && d.topic_id === slot.topic_id && qCategories.includes(d.category)) ||
+        docs.find((d) => qCategories.includes(d.category) && matchesText(d.title));
+
+      if (qDoc) {
+        const isMd = ['md', 'markdown', 'txt'].includes(qDoc.file_type.toLowerCase());
+        if (!isMd) {
+          navigate('/viewer', {
+            state: {
+              storagePath: qDoc.storage_path,
+              title: qDoc.title,
+              fileType: qDoc.file_type,
+            },
+          });
+          return;
+        }
+        try {
+          const text = await fetchStudyDocumentText(qDoc.storage_path, qDoc.id);
+          const cbtQs = parseMdToCbtQuestions(text);
+          if (cbtQs.length > 0) {
+            const session: CbtSession = {
+              testTitle: qDoc.title,
+              questions: cbtQs,
+              totalMinutes: computeRecommendedMinutes(cbtQs),
+            };
+            navigate('/cbt/exam', { state: { session } });
+            return;
+          }
+        } catch {
+          // fall through to PYQ bank / Study Hub
+        }
+      }
+
+      // 2. Direct match in PYQ Bank -> launch CBT question session directly
+      let bank = loadPyqBank();
+      if (bank.length === 0 && userId) {
+        try {
+          bank = await syncPyqBankFromCloud(userId);
+        } catch {
+          bank = [];
+        }
+      }
+      const matchedPyqs = bank.filter((item) =>
+        matchesText(`${item.topic} ${item.subject} ${item.sourceTitle || ''} ${item.question}`)
+      );
+      if (matchedPyqs.length > 0) {
+        const questions: CbtQuestion[] = matchedPyqs.slice(0, 25).map((item, idx) => ({
+          id: item.id || `pyq-${idx + 1}`,
+          number: idx + 1,
+          type: item.options && item.options.length >= 2 ? 'MCQ' : 'NAT',
+          marks: 2,
+          subject: item.subject || subj?.name,
+          prompt: item.question,
+          options: (item.options || []).map((opt, optIdx) => ({
+            key: String.fromCharCode(65 + optIdx),
+            text: opt.replace(/^\(?[A-D]\)[.:]?\s*|^[A-D][).]\s*/i, '').trim() || opt,
+          })),
+          correctAnswer: item.correctAnswer,
+          explanation: item.explanation,
+        }));
+        const session: CbtSession = {
+          testTitle: `${topicObj?.topic_name || cleanSlotTitle || 'PYQ'} Questions`,
+          questions,
+          totalMinutes: computeRecommendedMinutes(questions),
+        };
+        navigate('/cbt/exam', { state: { session } });
+        return;
+      }
+
+      // Fallback: Study Hub Practice tab
+      navigate('/notes', {
+        state: {
+          subjectId: slot.subject_id || undefined,
+          topicId: slot.topic_id || undefined,
+          initialTab: 'Practice',
+        },
+      });
+      return;
+    }
+
+    // Notes / Topic / Revision / Vault slot -> open notes directly in BookReaderPage
+    // 1. Check MD Library
+    let books = loadBookLibrary();
+    if (books.length === 0) {
+      try {
+        books = await loadBookLibraryFromIdb();
+      } catch {
+        books = [];
+      }
+    }
+    if (books.length === 0 && userId) {
+      try {
+        books = await syncBookLibraryFromCloud(userId);
+      } catch {
+        books = [];
+      }
+    }
+    const matchedBook = books.find((b) => matchesText(b.title));
+    if (matchedBook) {
+      navigate('/reader', {
+        state: {
+          title: matchedBook.title,
+          subtitle: subj?.name || 'MD Library',
+          markdown: matchedBook.markdown,
+          storagePath: matchedBook.storagePath,
+          fileType: 'md',
+        },
+      });
+      return;
+    }
+
+    // 2. Check uploaded Study Documents (Notes)
+    const noteDoc =
+      docs.find((d) => d.topic_id && d.topic_id === slot.topic_id && d.category === 'Notes') ||
+      docs.find((d) => d.category === 'Notes' && matchesText(d.title));
+    if (noteDoc) {
+      const isMd = ['md', 'markdown', 'txt'].includes(noteDoc.file_type.toLowerCase());
+      if (isMd) {
+        navigate('/reader', {
+          state: {
+            title: noteDoc.title,
+            subtitle: subj?.name || 'Study Notes',
+            storagePath: noteDoc.storage_path,
+            fileType: noteDoc.file_type,
+          },
+        });
+      } else {
+        navigate('/viewer', {
+          state: {
+            storagePath: noteDoc.storage_path,
+            title: noteDoc.title,
+            fileType: noteDoc.file_type,
+          },
+        });
+      }
+      return;
+    }
+
+    // 3. Check inline chapter notes on the topic
+    if (topicObj?.notes?.trim()) {
+      navigate('/reader', {
+        state: {
+          title: topicObj.topic_name,
+          subtitle: subj?.name || 'Chapter Notes',
+          markdown: topicObj.notes,
+          fileType: 'md',
+        },
+      });
+      return;
+    }
+
+    // Fallback: Study Hub
     const initialTab =
       slot.slot_type === 'Revision'
         ? 'Revisions'
         : slot.slot_type === 'Vault'
         ? 'Formulas'
-        : slot.slot_type === 'PYQ'
-        ? 'Practice'
         : 'Notes';
     navigate('/notes', {
       state: {

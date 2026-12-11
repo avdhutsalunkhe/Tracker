@@ -155,6 +155,44 @@ export function saveBookToLibrary(book: MdLibraryBook, userId?: string): MdLibra
   return next;
 }
 
+export async function updateBookMarkdownInLibrary(
+  opts: {
+    bookId?: string;
+    storagePath?: string;
+    title?: string;
+    markdown: string;
+  },
+  userId?: string
+): Promise<boolean> {
+  let list = loadBookLibrary();
+  if (list.length === 0) {
+    list = await loadBookLibraryFromIdb().catch(() => []);
+  }
+  const idx = list.findIndex(
+    (b) =>
+      (opts.bookId && b.id === opts.bookId) ||
+      (opts.storagePath && b.storagePath === opts.storagePath) ||
+      (opts.title && b.title.trim().toLowerCase() === opts.title.trim().toLowerCase())
+  );
+  if (idx === -1) return false;
+
+  const updated: MdLibraryBook = {
+    ...list[idx],
+    markdown: opts.markdown,
+  };
+  const next = list.map((b, i) => (i === idx ? updated : b));
+  try {
+    localStorage.setItem(BOOK_LIBRARY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore local quota
+  }
+  void writeBookToIdb(updated);
+  if (userId) {
+    pushCloudState(userId, 'md_book_library', next, 300);
+  }
+  return true;
+}
+
 export function deleteBookFromLibrary(bookId: string, userId?: string): MdLibraryBook[] {
   const next = loadBookLibrary().filter((b) => b.id !== bookId);
   try {
