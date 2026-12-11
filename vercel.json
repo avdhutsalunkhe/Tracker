@@ -21,6 +21,16 @@
       ]
     }
   ],
+  "crons": [
+    {
+      "path": "/api/auto-runner?task=premarket",
+      "schedule": "25 3 * * 1-5"
+    },
+    {
+      "path": "/api/auto-runner?task=eod",
+      "schedule": "5 10 * * 1-5"
+    }
+  ],
   "rewrites": [
     {
       "source": "/((?!api/|assets/|\\.well-known/|.*\\.[a-zA-Z0-9]+$).*)",

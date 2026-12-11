@@ -30,6 +30,7 @@ import {
 } from '../components/stocks/TerminalRightSidebar';
 import { LongTermHoldPanel } from '../components/stocks/LongTermHoldPanel';
 import { LiveMarketDashboard } from '../components/stocks/LiveMarketDashboard';
+import { AutomationHubCard } from '../components/stocks/AutomationHubCard';
 import {
   Candle,
   ChartStyleType,
@@ -1728,6 +1729,9 @@ Return ONLY valid JSON:
       </div>
         </>
       )}
+
+      {/* ─── HANDS-FREE BACKGROUND AUTOMATION HUB ── */}
+      <AutomationHubCard />
     </div>
   );
 };
