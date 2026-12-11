@@ -224,12 +224,12 @@ export async function generateStudioSpeech(
   text: string,
   voice: 'achernar' | 'aoede' | 'charon' | 'fenrir' | 'kore' | 'puck' = 'kore'
 ): Promise<{ audioUrl: string; model: string }> {
-  const client = createGeminiClient();
+  const client = createGeminiClient('v1beta');
   const clipped = text.replace(/[#*_`]/g, '').slice(0, 3000).trim();
   if (!clipped) throw new Error('No text provided for speech synthesis.');
 
   let lastErr: unknown = null;
-  for (const model of ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts']) {
+  for (const model of ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts']) {
     try {
       const interaction = await client.interactions.create({
         model,
