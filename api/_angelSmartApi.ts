@@ -52,37 +52,11 @@ const inFlightSearch = new Map<
   string,
   Promise<{ exchange: 'NSE' | 'BSE'; symboltoken: string; tradingsymbol: string } | null>
 >();
+let lastSearchAt = 0;
 const candleCache = new Map<string, { fetchedAt: number; candles: AngelCandle[] }>();
 const inFlightCandles = new Map<string, Promise<AngelCandle[]>>();
 const quoteCache = new Map<string, { fetchedAt: number; data: any }>();
 const inFlightQuote = new Map<string, Promise<any>>();
-
-// Pre-resolved NSE tokens (avoids searchScrip 1 req/sec limit for popular stocks & indices)
-const KNOWN_TOKENS: Record<string, { exchange: 'NSE' | 'BSE'; symboltoken: string; tradingsymbol: string }> = {
-  '^NSEI': { exchange: 'NSE', symboltoken: '99926000', tradingsymbol: 'Nifty 50' },
-  'NIFTY50': { exchange: 'NSE', symboltoken: '99926000', tradingsymbol: 'Nifty 50' },
-  '^NSEBANK': { exchange: 'NSE', symboltoken: '99926009', tradingsymbol: 'Nifty Bank' },
-  'BANKNIFTY': { exchange: 'NSE', symboltoken: '99926009', tradingsymbol: 'Nifty Bank' },
-  '^BSESN': { exchange: 'NSE', symboltoken: '99919000', tradingsymbol: 'SENSEX' },
-  'RELIANCE.NS': { exchange: 'NSE', symboltoken: '2885', tradingsymbol: 'RELIANCE-EQ' },
-  'TCS.NS': { exchange: 'NSE', symboltoken: '11536', tradingsymbol: 'TCS-EQ' },
-  'HDFCBANK.NS': { exchange: 'NSE', symboltoken: '1333', tradingsymbol: 'HDFCBANK-EQ' },
-  'INFY.NS': { exchange: 'NSE', symboltoken: '1594', tradingsymbol: 'INFY-EQ' },
-  'ICICIBANK.NS': { exchange: 'NSE', symboltoken: '4963', tradingsymbol: 'ICICIBANK-EQ' },
-  'SBIN.NS': { exchange: 'NSE', symboltoken: '3045', tradingsymbol: 'SBIN-EQ' },
-  'BHARTIARTL.NS': { exchange: 'NSE', symboltoken: '10604', tradingsymbol: 'BHARTIARTL-EQ' },
-  'ITC.NS': { exchange: 'NSE', symboltoken: '1660', tradingsymbol: 'ITC-EQ' },
-  'LT.NS': { exchange: 'NSE', symboltoken: '11483', tradingsymbol: 'LT-EQ' },
-  'AXISBANK.NS': { exchange: 'NSE', symboltoken: '5900', tradingsymbol: 'AXISBANK-EQ' },
-  'KOTAKBANK.NS': { exchange: 'NSE', symboltoken: '1922', tradingsymbol: 'KOTAKBANK-EQ' },
-  'BAJFINANCE.NS': { exchange: 'NSE', symboltoken: '317', tradingsymbol: 'BAJFINANCE-EQ' },
-  'MARUTI.NS': { exchange: 'NSE', symboltoken: '10999', tradingsymbol: 'MARUTI-EQ' },
-  'SUNPHARMA.NS': { exchange: 'NSE', symboltoken: '3351', tradingsymbol: 'SUNPHARMA-EQ' },
-  'TITAN.NS': { exchange: 'NSE', symboltoken: '3506', tradingsymbol: 'TITAN-EQ' },
-  'WIPRO.NS': { exchange: 'NSE', symboltoken: '3787', tradingsymbol: 'WIPRO-EQ' },
-  'HCLTECH.NS': { exchange: 'NSE', symboltoken: '7229', tradingsymbol: 'HCLTECH-EQ' },
-  'ADANIENT.NS': { exchange: 'NSE', symboltoken: '25', tradingsymbol: 'ADANIENT-EQ' },
-};
 
 export function isAngelConfigured(): boolean {
   return Boolean(
@@ -222,16 +196,29 @@ async function resolveAngelToken(
   rawSymbol: string
 ): Promise<{ exchange: 'NSE' | 'BSE'; symboltoken: string; tradingsymbol: string } | null> {
   const upper = rawSymbol.trim().toUpperCase();
-  if (KNOWN_TOKENS[upper]) return KNOWN_TOKENS[upper];
   if (tokenCache.has(upper)) return tokenCache.get(upper)!;
   if (inFlightSearch.has(upper)) return inFlightSearch.get(upper)!;
 
   const p = (async () => {
     try {
+      // Respect SmartAPI searchScrip 1 req/sec rate limit
+      const waitMs = Math.max(0, 1050 - (Date.now() - lastSearchAt));
+      if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+      lastSearchAt = Date.now();
+
       const isBse = upper.endsWith('.BO');
       const exchange: 'NSE' | 'BSE' = isBse ? 'BSE' : 'NSE';
-      const clean = upper.replace(/\.(NS|BO)$/i, '');
-      const searchQuery = exchange === 'NSE' ? `${clean}-EQ` : clean;
+      const clean = upper.replace(/^\^/, '').replace(/\.(NS|BO)$/i, '');
+      const searchQuery =
+        clean === 'NSEI'
+          ? 'Nifty 50'
+          : clean === 'NSEBANK'
+          ? 'Nifty Bank'
+          : clean === 'BSESN'
+          ? 'SENSEX'
+          : exchange === 'NSE'
+          ? `${clean}-EQ`
+          : clean;
 
       const json = await smartPost<{
         data?: Array<{ exchange?: string; tradingsymbol?: string; symboltoken?: string }>;
