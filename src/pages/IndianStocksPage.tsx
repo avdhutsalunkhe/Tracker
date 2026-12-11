@@ -321,8 +321,9 @@ export const IndianStocksPage: React.FC = () => {
           apiUrl(
             `/api/stock-quote?symbol=${encodeURIComponent(targetSymbol)}&interval=${encodeURIComponent(
               interval
-            )}&range=${encodeURIComponent(range)}`
-          )
+            )}&range=${encodeURIComponent(range)}&_t=${Date.now()}`
+          ),
+          { cache: 'no-store' }
         );
         const data = await resp.json().catch(() => null);
         if (!resp.ok || !data || !Array.isArray(data.candles)) {

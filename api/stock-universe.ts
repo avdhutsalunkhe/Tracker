@@ -94,7 +94,7 @@ async function fetchIntradaySpark(symbol: string, fallbackName?: string): Promis
   try {
     const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
       symbol
-    )}?interval=15m&range=1d&_t=${Date.now()}`;
+    )}?interval=1m&range=1d&_t=${Date.now()}`;
     const resp = await fetch(url, { headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' } });
     if (!resp.ok) return null;
     const json = await resp.json();
@@ -132,6 +132,23 @@ async function fetchIntradaySpark(symbol: string, fallbackName?: string): Promis
     const price = Number(meta.regularMarketPrice ?? series[series.length - 1]?.p ?? 0);
     const open = Number(firstOpen ?? meta.chartPreviousClose ?? price);
     if (!price || !open) return null;
+
+    // Bridge Yahoo 1m bar lag by appending/updating the latest regularMarketPrice tick
+    const liveTime = Number(meta.regularMarketTime || 0);
+    if (liveTime > 0 && series.length > 0) {
+      const liveLabel = new Date(liveTime * 1000).toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+      const lastPt = series[series.length - 1];
+      if (lastPt.t === liveLabel) {
+        lastPt.p = Math.round(price * 100) / 100;
+      } else {
+        series.push({ t: liveLabel, p: Math.round(price * 100) / 100 });
+      }
+    }
 
     // Downsample series to max 32 points so MongoDB documents stay KB-sized
     const step = Math.max(1, Math.floor(series.length / 32));

@@ -70,7 +70,8 @@ export const LiveMarketDashboard: React.FC = () => {
     setError('');
     try {
       const resp = await fetch(
-        apiUrl(`/api/stock-universe?mode=universe&limit=${customLimit}`)
+        apiUrl(`/api/stock-universe?mode=universe&limit=${customLimit}&_t=${Date.now()}`),
+        { cache: 'no-store' }
       );
       const json = await resp.json();
       if (!resp.ok) throw new Error(json?.error || `HTTP ${resp.status}`);
@@ -85,7 +86,7 @@ export const LiveMarketDashboard: React.FC = () => {
 
   useEffect(() => {
     loadUniverse(limit);
-    const id = window.setInterval(() => loadUniverse(limit), 30000);
+    const id = window.setInterval(() => loadUniverse(limit), 10000);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [limit]);
@@ -169,7 +170,7 @@ export const LiveMarketDashboard: React.FC = () => {
             Live Intraday Market Dashboard ({companies.length} Companies)
           </h2>
           <p className="text-[11px] text-slate-500">
-            All selected companies combined in one unified intraday graph · Saved in MongoDB (KB) · Auto-refreshes every 30s
+            All selected companies combined in one unified intraday graph · 1m live ticks · Auto-refreshes every 10s
           </p>
         </div>
 

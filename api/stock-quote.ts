@@ -1,4 +1,5 @@
 import { MongoClient } from 'mongodb';
+import { fetchAngelQuote, isAngelConfigured } from './_angelSmartApi';
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -141,6 +142,31 @@ export default async function handler(req: any, res: any) {
     const allowedRanges = new Set(['1d', '5d', '1mo', '3mo', '6mo', '1y']);
     const safeRange = allowedRanges.has(range) ? range : '1d';
 
+    // Prefer Angel One SmartAPI for true 0-second real-time NSE/BSE ticks when configured
+    if (isAngelConfigured()) {
+      try {
+        const angelData = await fetchAngelQuote(rawSymbol, safeInterval, safeRange);
+        if (angelData && angelData.candles.length > 0) {
+          void persistQuoteSnapshotToMongo({
+            symbol: angelData.symbol,
+            shortName: angelData.shortName,
+            exchangeName: angelData.exchangeName,
+            interval: safeInterval,
+            range: safeRange,
+            regularMarketPrice: angelData.regularMarketPrice,
+            previousClose: angelData.previousClose,
+            dayHigh: angelData.dayHigh,
+            dayLow: angelData.dayLow,
+            candles: angelData.candles,
+          });
+          res.status(200).json(angelData);
+          return;
+        }
+      } catch {
+        // Fall through to Yahoo Finance if SmartAPI temporarily fails or symbol unsupported
+      }
+    }
+
     let chartResp = await fetchYahooChart(rawSymbol, safeInterval, safeRange);
 
     // If symbol not found (e.g. delisted/renamed like TATAMOTORS.NS), try resolving via search
@@ -233,6 +259,7 @@ export default async function handler(req: any, res: any) {
       shortName: meta.shortName || meta.longName || rawSymbol,
       currency: meta.currency || 'INR',
       exchangeName: meta.exchangeName || 'NSE',
+      source: 'yahoo-finance',
       regularMarketPrice: meta.regularMarketPrice ?? candles[candles.length - 1]?.close ?? 0,
       previousClose: meta.chartPreviousClose ?? meta.previousClose ?? 0,
       dayHigh: meta.regularMarketDayHigh ?? Math.max(...candles.map((c) => c.high), 0),

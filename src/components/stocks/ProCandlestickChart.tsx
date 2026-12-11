@@ -101,6 +101,7 @@ export const ProCandlestickChart: React.FC<ProCandlestickChartProps> = ({
   const mainSeriesRef = useRef<ISeriesApi<any> | null>(null);
   const lastSymbolTfRef = useRef<string>('');
   const savedRangeRef = useRef<{ from: number; to: number } | null>(null);
+  const prevLenRef = useRef<number>(0);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [hoverBar, setHoverBar] = useState<Candle | null>(null);
@@ -198,10 +199,17 @@ export const ProCandlestickChart: React.FC<ProCandlestickChartProps> = ({
 
     const curKey = `${symbol}|${isIntraday}`;
     const isSameSymbolTf = lastSymbolTfRef.current === curKey;
+    const prevLen = isSameSymbolTf ? prevLenRef.current : 0;
     if (isSameSymbolTf && chartRef.current) {
       try {
         const curRange = chartRef.current.timeScale().getVisibleLogicalRange();
-        if (curRange) savedRangeRef.current = { from: curRange.from, to: curRange.to };
+        if (curRange) {
+          const delta = Math.max(0, transformed.length - prevLen);
+          const wasAtLiveEdge = prevLen > 0 && curRange.to >= prevLen - 2;
+          savedRangeRef.current = wasAtLiveEdge && delta > 0
+            ? { from: curRange.from + delta, to: curRange.to + delta }
+            : { from: curRange.from, to: curRange.to };
+        }
       } catch {
         // ignore
       }
@@ -209,6 +217,7 @@ export const ProCandlestickChart: React.FC<ProCandlestickChartProps> = ({
       savedRangeRef.current = null;
       lastSymbolTfRef.current = curKey;
     }
+    prevLenRef.current = transformed.length;
 
     const chart = createChart(container, {
       width: container.clientWidth,
