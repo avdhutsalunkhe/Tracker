@@ -1,4 +1,4 @@
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 
 const SMARTAPI_BASE = 'https://apiconnect.angelone.in';
 

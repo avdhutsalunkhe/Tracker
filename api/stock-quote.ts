@@ -1,5 +1,5 @@
 import { MongoClient } from 'mongodb';
-import { fetchAngelQuote, isAngelConfigured } from './_angelSmartApi';
+import { fetchAngelQuote, isAngelConfigured } from './_angelSmartApi.js';
 
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -143,6 +143,7 @@ export default async function handler(req: any, res: any) {
     const safeRange = allowedRanges.has(range) ? range : '1d';
 
     // Prefer Angel One SmartAPI for true 0-second real-time NSE/BSE ticks when configured
+    let angelError: string | undefined;
     if (isAngelConfigured()) {
       try {
         const angelData = await fetchAngelQuote(rawSymbol, safeInterval, safeRange);
@@ -162,8 +163,9 @@ export default async function handler(req: any, res: any) {
           res.status(200).json(angelData);
           return;
         }
-      } catch {
-        // Fall through to Yahoo Finance if SmartAPI temporarily fails or symbol unsupported
+        angelError = 'Angel SmartAPI returned 0 candles for this symbol/interval.';
+      } catch (err: any) {
+        angelError = err?.message || 'Angel SmartAPI error';
       }
     }
 
@@ -260,6 +262,8 @@ export default async function handler(req: any, res: any) {
       currency: meta.currency || 'INR',
       exchangeName: meta.exchangeName || 'NSE',
       source: 'yahoo-finance',
+      angelConfigured: isAngelConfigured(),
+      ...(angelError ? { angelError } : {}),
       regularMarketPrice: meta.regularMarketPrice ?? candles[candles.length - 1]?.close ?? 0,
       previousClose: meta.chartPreviousClose ?? meta.previousClose ?? 0,
       dayHigh: meta.regularMarketDayHigh ?? Math.max(...candles.map((c) => c.high), 0),
