@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   ResponsiveContainer,
-  AreaChart,
-  Area,
+  LineChart,
+  Line,
   XAxis,
   YAxis,
   Tooltip,
   ReferenceLine,
+  CartesianGrid,
 } from 'recharts';
 import {
   Search,
@@ -17,6 +18,21 @@ import {
   Activity,
 } from 'lucide-react';
 import { apiUrl } from '../../lib/apiBase';
+
+const LINE_COLORS = [
+  '#ea580c', // orange
+  '#16a34a', // green
+  '#2563eb', // blue
+  '#9333ea', // purple
+  '#dc2626', // red
+  '#0891b2', // cyan
+  '#ca8a04', // amber
+  '#db2777', // pink
+  '#4f46e5', // indigo
+  '#059669', // emerald
+  '#be123c', // rose
+  '#0f766e', // teal
+];
 
 interface UniverseCompany {
   symbol: string;
@@ -46,6 +62,8 @@ export const LiveMarketDashboard: React.FC = () => {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(12);
   const [limit, setLimit] = useState(50);
+  const [chartMode, setChartMode] = useState<'pct' | 'price'>('pct');
+  const [selectedSymbols, setSelectedSymbols] = useState<string[]>([]);
 
   const loadUniverse = async (customLimit = limit) => {
     setLoading(true);
@@ -107,6 +125,40 @@ export const LiveMarketDashboard: React.FC = () => {
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * perPage, safePage * perPage);
 
+  const toggleSymbol = (sym: string) => {
+    setSelectedSymbols((prev) =>
+      prev.includes(sym) ? prev.filter((s) => s !== sym) : [...prev, sym]
+    );
+  };
+
+  const plottedCompanies = useMemo(() => {
+    if (selectedSymbols.length > 0) {
+      const selected = companies.filter((c) => selectedSymbols.includes(c.symbol));
+      if (selected.length > 0) return selected;
+    }
+    return pageItems;
+  }, [companies, pageItems, selectedSymbols]);
+
+  const unifiedChartData = useMemo(() => {
+    const timeMap = new Map<string, Record<string, string | number>>();
+    for (const c of plottedCompanies) {
+      const base = c.open > 0 ? c.open : c.series[0]?.p || 1;
+      for (const pt of c.series) {
+        if (!timeMap.has(pt.t)) {
+          timeMap.set(pt.t, { t: pt.t });
+        }
+        const row = timeMap.get(pt.t)!;
+        const pctVal = Number((((pt.p - base) / base) * 100).toFixed(2));
+        row[c.symbol] = chartMode === 'pct' ? pctVal : pt.p;
+        row[`__raw_${c.symbol}`] = pt.p;
+        row[`__pct_${c.symbol}`] = pctVal;
+      }
+    }
+    return Array.from(timeMap.values()).sort((a, b) =>
+      String(a.t).localeCompare(String(b.t))
+    );
+  }, [plottedCompanies, chartMode]);
+
   return (
     <div className="space-y-4 bg-white text-slate-900 rounded-2xl border border-orange-200 p-4 sm:p-5 shadow-sm">
       {/* Header & Live Status */}
@@ -117,7 +169,7 @@ export const LiveMarketDashboard: React.FC = () => {
             Live Intraday Market Dashboard ({companies.length} Companies)
           </h2>
           <p className="text-[11px] text-slate-500">
-            Independent intraday graph for every company · Saved in MongoDB (KB) · Auto-refreshes every 30s
+            All selected companies combined in one unified intraday graph · Saved in MongoDB (KB) · Auto-refreshes every 30s
           </p>
         </div>
 
@@ -163,14 +215,23 @@ export const LiveMarketDashboard: React.FC = () => {
               <TrendingUp className="w-4 h-4" /> Top Gainers (Live)
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {topGainers.map((g) => (
-                <span
-                  key={g.symbol}
-                  className="px-2 py-1 rounded-lg bg-white border border-emerald-200 text-[11px] font-bold text-emerald-700 tabular-nums"
-                >
-                  {g.symbol.replace(/\.(NS|BO)$/i, '')} +{g.pct.toFixed(2)}%
-                </span>
-              ))}
+              {topGainers.map((g) => {
+                const active = selectedSymbols.includes(g.symbol);
+                return (
+                  <button
+                    key={g.symbol}
+                    type="button"
+                    onClick={() => toggleSymbol(g.symbol)}
+                    className={`px-2 py-1 rounded-lg border text-[11px] font-bold tabular-nums transition-colors ${
+                      active
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                    }`}
+                  >
+                    {g.symbol.replace(/\.(NS|BO)$/i, '')} +{g.pct.toFixed(2)}%
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -179,14 +240,23 @@ export const LiveMarketDashboard: React.FC = () => {
               <TrendingDown className="w-4 h-4" /> Top Losers (Live)
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {topLosers.map((l) => (
-                <span
-                  key={l.symbol}
-                  className="px-2 py-1 rounded-lg bg-white border border-rose-200 text-[11px] font-bold text-rose-700 tabular-nums"
-                >
-                  {l.symbol.replace(/\.(NS|BO)$/i, '')} {l.pct.toFixed(2)}%
-                </span>
-              ))}
+              {topLosers.map((l) => {
+                const active = selectedSymbols.includes(l.symbol);
+                return (
+                  <button
+                    key={l.symbol}
+                    type="button"
+                    onClick={() => toggleSymbol(l.symbol)}
+                    className={`px-2 py-1 rounded-lg border text-[11px] font-bold tabular-nums transition-colors ${
+                      active
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-white border-rose-200 text-rose-700 hover:bg-rose-100'
+                    }`}
+                  >
+                    {l.symbol.replace(/\.(NS|BO)$/i, '')} {l.pct.toFixed(2)}%
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -254,29 +324,58 @@ export const LiveMarketDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Main Split: Left Company List + Right Separate Individual Intraday Graphs */}
+      {/* Main Split: Left Company List + Right Unified Intraday Graph */}
       {loading && companies.length === 0 ? (
         <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-slate-500">
           <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
-          Fetching live market universe &amp; building individual intraday graphs...
+          Fetching live market universe &amp; building unified intraday graph...
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Left Side: Dynamic Company List */}
           <div className="lg:col-span-4 rounded-xl border border-slate-200 overflow-hidden bg-white">
             <div className="px-3 py-2 bg-orange-50 border-b border-orange-200 text-[11px] font-extrabold text-orange-800 flex items-center justify-between">
-              <span>Companies ({filtered.length})</span>
-              <span>Open · Live · %</span>
+              <span>Companies ({filtered.length}) · Click to Plot</span>
+              {selectedSymbols.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedSymbols([])}
+                  className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500 text-white hover:bg-orange-600"
+                >
+                  Reset ({selectedSymbols.length})
+                </button>
+              ) : (
+                <span>Open · Live · %</span>
+              )}
             </div>
-            <div className="divide-y divide-slate-100 max-h-[820px] overflow-y-auto">
+            <div className="divide-y divide-slate-100 max-h-[600px] overflow-y-auto">
               {pageItems.map((c) => {
                 const up = c.price >= c.open;
+                const plotIdx = plottedCompanies.findIndex((p) => p.symbol === c.symbol);
+                const isPlotted = plotIdx !== -1;
+                const color = isPlotted ? LINE_COLORS[plotIdx % LINE_COLORS.length] : undefined;
+                const isExplicit = selectedSymbols.includes(c.symbol);
                 return (
-                  <div key={c.symbol} className="p-2.5 hover:bg-orange-50/40 flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-bold text-slate-900 truncate">{c.name}</div>
-                      <div className="text-[10px] text-slate-500">
-                        {c.symbol} · Open ₹{c.open}
+                  <button
+                    key={c.symbol}
+                    type="button"
+                    onClick={() => toggleSymbol(c.symbol)}
+                    className={`w-full text-left p-2.5 flex items-center justify-between gap-2 text-xs transition-colors ${
+                      isExplicit
+                        ? 'bg-orange-50/90 hover:bg-orange-100/70'
+                        : 'hover:bg-orange-50/40'
+                    }`}
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-slate-300"
+                        style={{ backgroundColor: color || 'transparent' }}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{c.name}</div>
+                        <div className="text-[10px] text-slate-500">
+                          {c.symbol} · Open ₹{c.open}
+                        </div>
                       </div>
                     </div>
                     <div className="text-right shrink-0 tabular-nums">
@@ -289,87 +388,131 @@ export const LiveMarketDashboard: React.FC = () => {
                         {c.pct}%)
                       </div>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Right Side: Separate Individual Intraday Graph Per Company */}
+          {/* Right Side: Single Unified Intraday Graph */}
           <div className="lg:col-span-8 space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {pageItems.map((c) => {
-                const up = c.price >= c.open;
-                const strokeColor = up ? '#16a34a' : '#dc2626';
-                const fillId = `grad-${c.symbol.replace(/[^a-zA-Z0-9]/g, '')}`;
-                return (
-                  <div
-                    key={c.symbol}
-                    className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs space-y-2"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold text-slate-900 truncate">{c.name}</div>
-                        <div className="text-[10px] font-semibold text-slate-500">{c.symbol}</div>
-                      </div>
-                      <div className="text-right shrink-0 tabular-nums">
-                        <div className={`text-sm font-extrabold ${up ? 'text-emerald-600' : 'text-rose-600'}`}>
-                          ₹{c.price}
-                        </div>
-                        <span
-                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                            up ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
-                          }`}
-                        >
-                          {up ? '+' : ''}
-                          {c.diff} ({up ? '+' : ''}
-                          {c.pct}%)
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-1 text-[10px] text-slate-600 bg-slate-50 rounded-lg px-2 py-1 tabular-nums">
-                      <span>Open: ₹{c.open}</span>
-                      <span>High: ₹{c.high}</span>
-                      <span>Low: ₹{c.low}</span>
-                    </div>
-
-                    <div className="h-36 w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={c.series} margin={{ top: 6, right: 6, left: 0, bottom: 0 }}>
-                          <defs>
-                            <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor={strokeColor} stopOpacity={0.28} />
-                              <stop offset="95%" stopColor={strokeColor} stopOpacity={0.02} />
-                            </linearGradient>
-                          </defs>
-                          <XAxis dataKey="t" tick={{ fontSize: 9 }} minTickGap={20} />
-                          <YAxis
-                            domain={['auto', 'auto']}
-                            tick={{ fontSize: 9 }}
-                            width={46}
-                            tickFormatter={(v) => `₹${v}`}
-                          />
-                          <Tooltip
-                            formatter={(val: any) => [`₹${val}`, 'Price']}
-                            labelStyle={{ fontSize: 10 }}
-                            contentStyle={{ fontSize: 11, borderRadius: 8 }}
-                          />
-                          <ReferenceLine y={c.open} stroke="#94a3b8" strokeDasharray="3 3" />
-                          <Area
-                            type="monotone"
-                            dataKey="p"
-                            stroke={strokeColor}
-                            strokeWidth={2}
-                            fill={`url(#${fillId})`}
-                            isAnimationActive={false}
-                          />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4 shadow-2xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                <div>
+                  <div className="text-xs sm:text-sm font-extrabold text-slate-900">
+                    Unified Intraday Comparison Graph ({plottedCompanies.length}{' '}
+                    {plottedCompanies.length === 1 ? 'Company' : 'Companies'})
                   </div>
-                );
-              })}
+                  <div className="text-[11px] text-slate-500">
+                    {chartMode === 'pct'
+                      ? 'Normalized % change from Open (0% baseline) for direct comparison'
+                      : 'Actual ₹ intraday price curves'}
+                    {selectedSymbols.length > 0 ? ' · Custom selection active' : ' · Showing current page'}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setChartMode('pct')}
+                    className={`px-2.5 py-1 rounded-lg border ${
+                      chartMode === 'pct'
+                        ? 'bg-orange-500 text-white border-orange-500'
+                        : 'bg-white text-slate-700 border-orange-200 hover:bg-orange-50'
+                    }`}
+                  >
+                    % Change
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChartMode('price')}
+                    className={`px-2.5 py-1 rounded-lg border ${
+                      chartMode === 'price'
+                        ? 'bg-orange-500 text-white border-orange-500'
+                        : 'bg-white text-slate-700 border-orange-200 hover:bg-orange-50'
+                    }`}
+                  >
+                    Price (₹)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSymbols(filtered.slice(0, 5).map((c) => c.symbol))}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                  >
+                    Top 5
+                  </button>
+                </div>
+              </div>
+
+              <div className="h-[430px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={unifiedChartData} margin={{ top: 10, right: 16, left: 4, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                    <XAxis dataKey="t" tick={{ fontSize: 10 }} minTickGap={24} />
+                    <YAxis
+                      domain={['auto', 'auto']}
+                      tick={{ fontSize: 10 }}
+                      width={56}
+                      tickFormatter={(v) => (chartMode === 'pct' ? `${v > 0 ? '+' : ''}${v}%` : `₹${v}`)}
+                    />
+                    <Tooltip
+                      contentStyle={{ fontSize: 11, borderRadius: 10, borderColor: '#fed7aa' }}
+                      labelStyle={{ fontWeight: 700, marginBottom: 4 }}
+                      formatter={(val: any, name: any, item: any) => {
+                        const sym = String(name);
+                        const raw = item?.payload?.[`__raw_${sym}`];
+                        const pct = item?.payload?.[`__pct_${sym}`];
+                        const shortSym = sym.replace(/\.(NS|BO)$/i, '');
+                        if (raw !== undefined && pct !== undefined) {
+                          return [`${pct >= 0 ? '+' : ''}${pct}% (₹${raw})`, shortSym];
+                        }
+                        return [chartMode === 'pct' ? `${val}%` : `₹${val}`, shortSym];
+                      }}
+                    />
+                    {chartMode === 'pct' && (
+                      <ReferenceLine y={0} stroke="#94a3b8" strokeDasharray="4 4" />
+                    )}
+                    {plottedCompanies.map((c, idx) => (
+                      <Line
+                        key={c.symbol}
+                        type="monotone"
+                        dataKey={c.symbol}
+                        name={c.symbol}
+                        stroke={LINE_COLORS[idx % LINE_COLORS.length]}
+                        strokeWidth={2}
+                        dot={false}
+                        activeDot={{ r: 4 }}
+                        connectNulls
+                        isAnimationActive={false}
+                      />
+                    ))}
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Interactive Legend Pills */}
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+                {plottedCompanies.map((c, idx) => {
+                  const color = LINE_COLORS[idx % LINE_COLORS.length];
+                  const up = c.price >= c.open;
+                  return (
+                    <button
+                      key={c.symbol}
+                      type="button"
+                      onClick={() => toggleSymbol(c.symbol)}
+                      title={`${c.name} — Open ₹${c.open} | High ₹${c.high} | Low ₹${c.low}`}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-orange-50 text-[11px] font-bold tabular-nums"
+                    >
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: color }} />
+                      <span className="text-slate-800">{c.symbol.replace(/\.(NS|BO)$/i, '')}</span>
+                      <span className={up ? 'text-emerald-600' : 'text-rose-600'}>
+                        ₹{c.price} ({up ? '+' : ''}
+                        {c.pct}%)
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Pagination Controls */}
@@ -385,9 +528,10 @@ export const LiveMarketDashboard: React.FC = () => {
                     }}
                     className="px-2 py-1 rounded-lg border border-orange-200 bg-white"
                   >
-                    <option value={12}>12 graphs</option>
-                    <option value={24}>24 graphs</option>
-                    <option value={50}>50 graphs</option>
+                    <option value={6}>6 companies</option>
+                    <option value={12}>12 companies</option>
+                    <option value={24}>24 companies</option>
+                    <option value={50}>50 companies</option>
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
