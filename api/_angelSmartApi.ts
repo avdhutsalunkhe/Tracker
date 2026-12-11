@@ -33,20 +33,55 @@ export interface AngelQuoteResult {
 
 let cachedJwt: string | null = null;
 let jwtObtainedAt = 0;
+let inFlightLogin: Promise<string> | null = null;
 const JWT_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+// Rate-limit safe caches (per Angel SmartAPI limits):
+// - loginByPassword: 1 req/sec -> single-flight + 6h JWT cache
+// - searchScrip: 1 req/sec -> static map + permanent in-memory cache + single-flight
+// - getCandleData: 2 req/sec, 40 req/min, 2000 req/hr -> 30s cache per symbol|interval|range
+// - market/v1/quote: 10 req/sec, 500 req/min, 5000 req/hr -> 250ms dedup + single-flight
+const CANDLE_CACHE_TTL_MS = 30 * 1000;
+const QUOTE_DEDUP_MS = 250;
 
 const tokenCache = new Map<
   string,
   { exchange: 'NSE' | 'BSE'; symboltoken: string; tradingsymbol: string }
 >();
+const inFlightSearch = new Map<
+  string,
+  Promise<{ exchange: 'NSE' | 'BSE'; symboltoken: string; tradingsymbol: string } | null>
+>();
+const candleCache = new Map<string, { fetchedAt: number; candles: AngelCandle[] }>();
+const inFlightCandles = new Map<string, Promise<AngelCandle[]>>();
+const quoteCache = new Map<string, { fetchedAt: number; data: any }>();
+const inFlightQuote = new Map<string, Promise<any>>();
 
-// Common NSE index tokens in Angel One SmartAPI
-const INDEX_TOKENS: Record<string, { exchange: 'NSE'; symboltoken: string; tradingsymbol: string }> = {
+// Pre-resolved NSE tokens (avoids searchScrip 1 req/sec limit for popular stocks & indices)
+const KNOWN_TOKENS: Record<string, { exchange: 'NSE' | 'BSE'; symboltoken: string; tradingsymbol: string }> = {
   '^NSEI': { exchange: 'NSE', symboltoken: '99926000', tradingsymbol: 'Nifty 50' },
   'NIFTY50': { exchange: 'NSE', symboltoken: '99926000', tradingsymbol: 'Nifty 50' },
   '^NSEBANK': { exchange: 'NSE', symboltoken: '99926009', tradingsymbol: 'Nifty Bank' },
   'BANKNIFTY': { exchange: 'NSE', symboltoken: '99926009', tradingsymbol: 'Nifty Bank' },
   '^BSESN': { exchange: 'NSE', symboltoken: '99919000', tradingsymbol: 'SENSEX' },
+  'RELIANCE.NS': { exchange: 'NSE', symboltoken: '2885', tradingsymbol: 'RELIANCE-EQ' },
+  'TCS.NS': { exchange: 'NSE', symboltoken: '11536', tradingsymbol: 'TCS-EQ' },
+  'HDFCBANK.NS': { exchange: 'NSE', symboltoken: '1333', tradingsymbol: 'HDFCBANK-EQ' },
+  'INFY.NS': { exchange: 'NSE', symboltoken: '1594', tradingsymbol: 'INFY-EQ' },
+  'ICICIBANK.NS': { exchange: 'NSE', symboltoken: '4963', tradingsymbol: 'ICICIBANK-EQ' },
+  'SBIN.NS': { exchange: 'NSE', symboltoken: '3045', tradingsymbol: 'SBIN-EQ' },
+  'BHARTIARTL.NS': { exchange: 'NSE', symboltoken: '10604', tradingsymbol: 'BHARTIARTL-EQ' },
+  'ITC.NS': { exchange: 'NSE', symboltoken: '1660', tradingsymbol: 'ITC-EQ' },
+  'LT.NS': { exchange: 'NSE', symboltoken: '11483', tradingsymbol: 'LT-EQ' },
+  'AXISBANK.NS': { exchange: 'NSE', symboltoken: '5900', tradingsymbol: 'AXISBANK-EQ' },
+  'KOTAKBANK.NS': { exchange: 'NSE', symboltoken: '1922', tradingsymbol: 'KOTAKBANK-EQ' },
+  'BAJFINANCE.NS': { exchange: 'NSE', symboltoken: '317', tradingsymbol: 'BAJFINANCE-EQ' },
+  'MARUTI.NS': { exchange: 'NSE', symboltoken: '10999', tradingsymbol: 'MARUTI-EQ' },
+  'SUNPHARMA.NS': { exchange: 'NSE', symboltoken: '3351', tradingsymbol: 'SUNPHARMA-EQ' },
+  'TITAN.NS': { exchange: 'NSE', symboltoken: '3506', tradingsymbol: 'TITAN-EQ' },
+  'WIPRO.NS': { exchange: 'NSE', symboltoken: '3787', tradingsymbol: 'WIPRO-EQ' },
+  'HCLTECH.NS': { exchange: 'NSE', symboltoken: '7229', tradingsymbol: 'HCLTECH-EQ' },
+  'ADANIENT.NS': { exchange: 'NSE', symboltoken: '25', tradingsymbol: 'ADANIENT-EQ' },
 };
 
 export function isAngelConfigured(): boolean {
@@ -115,28 +150,37 @@ async function getAngelJwt(forceRefresh = false): Promise<string> {
   if (!forceRefresh && cachedJwt && Date.now() - jwtObtainedAt < JWT_TTL_MS) {
     return cachedJwt;
   }
+  if (inFlightLogin) return inFlightLogin;
 
-  const clientcode = (process.env.ANGEL_CLIENT_CODE || '').trim();
-  const password = (process.env.ANGEL_PIN || '').trim();
-  const totpSecret = (process.env.ANGEL_TOTP_SECRET || '').trim();
-  const totp = generateTotp(totpSecret);
+  inFlightLogin = (async () => {
+    try {
+      const clientcode = (process.env.ANGEL_CLIENT_CODE || '').trim();
+      const password = (process.env.ANGEL_PIN || '').trim();
+      const totpSecret = (process.env.ANGEL_TOTP_SECRET || '').trim();
+      const totp = generateTotp(totpSecret);
 
-  const resp = await fetch(`${SMARTAPI_BASE}/rest/auth/angelbroking/user/v1/loginByPassword`, {
-    method: 'POST',
-    headers: smartHeaders(),
-    body: JSON.stringify({ clientcode, password, totp }),
-  });
+      const resp = await fetch(`${SMARTAPI_BASE}/rest/auth/angelbroking/user/v1/loginByPassword`, {
+        method: 'POST',
+        headers: smartHeaders(),
+        body: JSON.stringify({ clientcode, password, totp }),
+      });
 
-  const json: any = await resp.json().catch(() => null);
-  const jwt = json?.data?.jwtToken;
-  if (!resp.ok || !json?.status || !jwt) {
-    cachedJwt = null;
-    throw new Error(json?.message || `Angel SmartAPI login failed (HTTP ${resp.status})`);
-  }
+      const json: any = await resp.json().catch(() => null);
+      const jwt = json?.data?.jwtToken;
+      if (!resp.ok || !json?.status || !jwt) {
+        cachedJwt = null;
+        throw new Error(json?.message || `Angel SmartAPI login failed (HTTP ${resp.status})`);
+      }
 
-  cachedJwt = jwt;
-  jwtObtainedAt = Date.now();
-  return jwt;
+      cachedJwt = jwt;
+      jwtObtainedAt = Date.now();
+      return jwt;
+    } finally {
+      inFlightLogin = null;
+    }
+  })();
+
+  return inFlightLogin;
 }
 
 async function smartPost<T = any>(path: string, body: unknown, retryAuth = true): Promise<T> {
@@ -148,7 +192,6 @@ async function smartPost<T = any>(path: string, body: unknown, retryAuth = true)
   });
   const json: any = await resp.json().catch(() => null);
 
-  // Re-login once if token expired
   if (
     retryAuth &&
     (resp.status === 401 ||
@@ -179,33 +222,44 @@ async function resolveAngelToken(
   rawSymbol: string
 ): Promise<{ exchange: 'NSE' | 'BSE'; symboltoken: string; tradingsymbol: string } | null> {
   const upper = rawSymbol.trim().toUpperCase();
-  if (INDEX_TOKENS[upper]) return INDEX_TOKENS[upper];
+  if (KNOWN_TOKENS[upper]) return KNOWN_TOKENS[upper];
   if (tokenCache.has(upper)) return tokenCache.get(upper)!;
+  if (inFlightSearch.has(upper)) return inFlightSearch.get(upper)!;
 
-  const isBse = upper.endsWith('.BO');
-  const exchange: 'NSE' | 'BSE' = isBse ? 'BSE' : 'NSE';
-  const clean = upper.replace(/\.(NS|BO)$/i, '');
-  const searchQuery = exchange === 'NSE' ? `${clean}-EQ` : clean;
+  const p = (async () => {
+    try {
+      const isBse = upper.endsWith('.BO');
+      const exchange: 'NSE' | 'BSE' = isBse ? 'BSE' : 'NSE';
+      const clean = upper.replace(/\.(NS|BO)$/i, '');
+      const searchQuery = exchange === 'NSE' ? `${clean}-EQ` : clean;
 
-  const json = await smartPost<{ data?: Array<{ exchange?: string; tradingsymbol?: string; symboltoken?: string }> }>(
-    '/rest/secure/angelbroking/order/v1/searchScrip',
-    { exchange, searchscrip: searchQuery }
-  );
+      const json = await smartPost<{
+        data?: Array<{ exchange?: string; tradingsymbol?: string; symboltoken?: string }>;
+      }>('/rest/secure/angelbroking/order/v1/searchScrip', { exchange, searchscrip: searchQuery });
 
-  const list = Array.isArray(json?.data) ? json.data : [];
-  const exactEq = list.find(
-    (s) => s.tradingsymbol?.toUpperCase() === `${clean}-EQ` || s.tradingsymbol?.toUpperCase() === clean
-  );
-  const pick = exactEq || list[0];
-  if (!pick?.symboltoken) return null;
+      const list = Array.isArray(json?.data) ? json.data : [];
+      const exactEq = list.find(
+        (s) =>
+          s.tradingsymbol?.toUpperCase() === `${clean}-EQ` ||
+          s.tradingsymbol?.toUpperCase() === clean
+      );
+      const pick = exactEq || list[0];
+      if (!pick?.symboltoken) return null;
 
-  const resolved = {
-    exchange,
-    symboltoken: String(pick.symboltoken),
-    tradingsymbol: String(pick.tradingsymbol || clean),
-  };
-  tokenCache.set(upper, resolved);
-  return resolved;
+      const resolved = {
+        exchange,
+        symboltoken: String(pick.symboltoken),
+        tradingsymbol: String(pick.tradingsymbol || clean),
+      };
+      tokenCache.set(upper, resolved);
+      return resolved;
+    } finally {
+      inFlightSearch.delete(upper);
+    }
+  })();
+
+  inFlightSearch.set(upper, p);
+  return p;
 }
 
 function formatIstDateTime(ms: number): string {
@@ -245,7 +299,7 @@ function getFromMs(range: string, nowMs: number): number {
   const dayMs = 24 * 3600 * 1000;
   switch (range) {
     case '1d':
-      return nowMs - 3 * dayMs; // include prior trading day if weekend/early morning
+      return nowMs - 3 * dayMs;
     case '5d':
       return nowMs - 7 * dayMs;
     case '1mo':
@@ -261,6 +315,106 @@ function getFromMs(range: string, nowMs: number): number {
   }
 }
 
+async function getCachedCandles(
+  resolved: { exchange: 'NSE' | 'BSE'; symboltoken: string },
+  interval: string,
+  range: string,
+  angelInterval: string
+): Promise<AngelCandle[]> {
+  const key = `${resolved.exchange}:${resolved.symboltoken}:${interval}:${range}`;
+  const cached = candleCache.get(key);
+  const nowMs = Date.now();
+  if (cached && nowMs - cached.fetchedAt < CANDLE_CACHE_TTL_MS) {
+    return cached.candles.map((c) => ({ ...c }));
+  }
+  if (inFlightCandles.has(key)) {
+    const res = await inFlightCandles.get(key)!;
+    return res.map((c) => ({ ...c }));
+  }
+
+  const p = (async () => {
+    try {
+      const fromdate = formatIstDateTime(getFromMs(range, nowMs));
+      const todate = formatIstDateTime(nowMs);
+      const candleResp = await smartPost<{
+        data?: Array<[string, number, number, number, number, number]>;
+      }>('/rest/secure/angelbroking/historical/v1/getCandleData', {
+        exchange: resolved.exchange,
+        symboltoken: resolved.symboltoken,
+        interval: angelInterval,
+        fromdate,
+        todate,
+      });
+
+      const rawBars = Array.isArray(candleResp?.data) ? candleResp.data : [];
+      let parsed: AngelCandle[] = rawBars
+        .map((row) => {
+          const ts = Math.floor(new Date(row[0]).getTime() / 1000);
+          if (!Number.isFinite(ts)) return null;
+          return {
+            ts,
+            open: Number(row[1]),
+            high: Number(row[2]),
+            low: Number(row[3]),
+            close: Number(row[4]),
+            volume: Number(row[5] || 0),
+          };
+        })
+        .filter((c): c is AngelCandle => c !== null);
+
+      if (range === '1d' && parsed.length > 0) {
+        const todayIst = formatIstDateTime(nowMs).slice(0, 10);
+        const todayCandles = parsed.filter(
+          (c) => formatIstDateTime(c.ts * 1000).slice(0, 10) === todayIst
+        );
+        if (todayCandles.length > 0) {
+          parsed = todayCandles;
+        }
+      }
+
+      candleCache.set(key, { fetchedAt: Date.now(), candles: parsed });
+      return parsed;
+    } finally {
+      inFlightCandles.delete(key);
+    }
+  })();
+
+  inFlightCandles.set(key, p);
+  const out = await p;
+  return out.map((c) => ({ ...c }));
+}
+
+async function getFastLiveQuote(resolved: { exchange: 'NSE' | 'BSE'; symboltoken: string }) {
+  const key = `${resolved.exchange}:${resolved.symboltoken}`;
+  const cached = quoteCache.get(key);
+  if (cached && Date.now() - cached.fetchedAt < QUOTE_DEDUP_MS) {
+    return cached.data;
+  }
+  if (inFlightQuote.has(key)) {
+    return inFlightQuote.get(key)!;
+  }
+
+  const p = (async () => {
+    try {
+      const quoteResp = await smartPost<{ data?: { fetched?: Array<any> } }>(
+        '/rest/secure/angelbroking/market/v1/quote/',
+        {
+          mode: 'FULL',
+          exchangeTokens: { [resolved.exchange]: [resolved.symboltoken] },
+        }
+      );
+      const fetched = quoteResp?.data?.fetched?.[0] || {};
+      quoteCache.set(key, { fetchedAt: Date.now(), data: fetched });
+      return fetched;
+    } finally {
+      inFlightQuote.delete(key);
+    }
+  })();
+
+  inFlightQuote.set(key, p);
+  return p;
+}
+
 export async function fetchAngelQuote(
   rawSymbol: string,
   interval: string,
@@ -273,55 +427,13 @@ export async function fetchAngelQuote(
 
   const { angelInterval, sec } = mapInterval(interval);
   const nowMs = Date.now();
-  const fromdate = formatIstDateTime(getFromMs(range, nowMs));
-  const todate = formatIstDateTime(nowMs);
 
-  const [candleResp, quoteResp] = await Promise.all([
-    smartPost<{ data?: Array<[string, number, number, number, number, number]> }>(
-      '/rest/secure/angelbroking/historical/v1/getCandleData',
-      {
-        exchange: resolved.exchange,
-        symboltoken: resolved.symboltoken,
-        interval: angelInterval,
-        fromdate,
-        todate,
-      }
-    ),
-    smartPost<{ data?: { fetched?: Array<any> } }>(
-      '/rest/secure/angelbroking/market/v1/quote/',
-      {
-        mode: 'FULL',
-        exchangeTokens: { [resolved.exchange]: [resolved.symboltoken] },
-      }
-    ),
+  // Parallel: cached historical candles (30s TTL -> <= 2 req/min) + fast live quote (10 req/sec limit)
+  const [candles, q] = await Promise.all([
+    getCachedCandles(resolved, interval, range, angelInterval),
+    getFastLiveQuote(resolved),
   ]);
 
-  const rawBars = Array.isArray(candleResp?.data) ? candleResp.data : [];
-  let candles: AngelCandle[] = rawBars
-    .map((row) => {
-      const ts = Math.floor(new Date(row[0]).getTime() / 1000);
-      if (!Number.isFinite(ts)) return null;
-      return {
-        ts,
-        open: Number(row[1]),
-        high: Number(row[2]),
-        low: Number(row[3]),
-        close: Number(row[4]),
-        volume: Number(row[5] || 0),
-      };
-    })
-    .filter((c): c is AngelCandle => c !== null);
-
-  // Keep only today's session if range === '1d' and today has bars
-  if (range === '1d' && candles.length > 0) {
-    const todayIst = formatIstDateTime(nowMs).slice(0, 10);
-    const todayCandles = candles.filter((c) => formatIstDateTime(c.ts * 1000).slice(0, 10) === todayIst);
-    if (todayCandles.length > 0) {
-      candles = todayCandles;
-    }
-  }
-
-  const q = quoteResp?.data?.fetched?.[0] || {};
   const ltp = Number(q.ltp || candles[candles.length - 1]?.close || 0);
   const prevClose = Number(q.close || candles[0]?.open || ltp);
   const dayHigh = Number(q.high || ltp);
