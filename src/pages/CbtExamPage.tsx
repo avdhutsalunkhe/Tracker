@@ -701,7 +701,7 @@ export const CbtExamPage: React.FC = () => {
                           void addMistake({
                             subject_id: matchedSubj?.id || subjects[0]?.id || '',
                             title: `CBT Mistake (Q${q.number}): ${q.prompt.slice(0, 70)}`,
-                            category: 'Concept Gap',
+                            category: 'Conceptual Gap',
                             fix_note: `Your answer: ${userAns || 'None'} | Official: ${q.correctAnswer}. ${q.explanation || ''}`.slice(0, 400),
                             resolved: false,
                           });
