@@ -16,6 +16,7 @@ import {
   PriceScaleType,
   CompareOverlayData,
 } from '../components/stocks/ProCandlestickChart';
+import { MutualFundsNavPanel } from '../components/stocks/MutualFundsNavPanel';
 import {
   DrawingToolbar,
   DrawingToolId,
@@ -164,7 +165,7 @@ export const IndianStocksPage: React.FC = () => {
   const [searchInput, setSearchInput] = useState('');
   const [tfId, setTfId] = useState(() => searchParams.get('tf') || '5m');
   const [dataSource, setDataSource] = useState<'live' | 'mongodb'>('live');
-  const [stocksViewMode, setStocksViewMode] = useState<'terminal' | 'longterm' | 'dashboard'>('terminal');
+  const [stocksViewMode, setStocksViewMode] = useState<'terminal' | 'longterm' | 'dashboard' | 'mutualfunds'>('terminal');
   const [analysisStyle, setAnalysisStyle] = useState<'Intraday' | 'Swing' | 'Full Day'>('Intraday');
 
   // Chart Style, Indicators, Scales, Timezone, Multi-Chart Layout
@@ -714,7 +715,7 @@ Return ONLY valid JSON:
       if (typeof st.showFavoritesBar === 'boolean') setShowFavoritesBar(st.showFavoritesBar);
       if (st.analysisStyle) setAnalysisStyle(st.analysisStyle);
       if (st.dataSource === 'live' || st.dataSource === 'mongodb') setDataSource(st.dataSource);
-      if (st.stocksViewMode === 'terminal' || st.stocksViewMode === 'longterm' || st.stocksViewMode === 'dashboard') {
+      if (st.stocksViewMode === 'terminal' || st.stocksViewMode === 'longterm' || st.stocksViewMode === 'dashboard' || st.stocksViewMode === 'mutualfunds') {
         setStocksViewMode(st.stocksViewMode);
       }
       if (st.rightTab) setRightTab(st.rightTab);
@@ -993,6 +994,7 @@ Return ONLY valid JSON:
                   ['terminal', 'Intraday Terminal'],
                   ['longterm', 'Long-Term Hold'],
                   ['dashboard', 'Live Market Dashboard'],
+                  ['mutualfunds', 'Mutual Funds (NAV)'],
                 ] as const
               ).map(([mId, mLabel]) => (
                 <button
@@ -1350,6 +1352,8 @@ Return ONLY valid JSON:
         <LongTermHoldPanel symbol={symbol} />
       ) : stocksViewMode === 'dashboard' ? (
         <LiveMarketDashboard />
+      ) : stocksViewMode === 'mutualfunds' ? (
+        <MutualFundsNavPanel />
       ) : (
         <>
 

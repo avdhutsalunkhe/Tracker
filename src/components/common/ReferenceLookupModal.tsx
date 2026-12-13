@@ -3,6 +3,7 @@ import {
   BookOpen,
   BookMarked,
   Globe,
+  GraduationCap,
   Loader2,
   Search,
   Volume2,
@@ -12,13 +13,15 @@ import {
 import {
   DictionaryResult,
   DuckDuckGoInstantResult,
+  OpenAlexWorkResult,
   OpenLibraryBookResult,
   lookupDictionaryWord,
   lookupDuckDuckGoInstant,
+  searchOpenAlexWorks,
   searchOpenLibraryBooks,
 } from '../../lib/freeReferenceApis';
 
-export type ReferenceLookupTab = 'dictionary' | 'instant' | 'books';
+export type ReferenceLookupTab = 'dictionary' | 'instant' | 'books' | 'research';
 
 interface ReferenceLookupModalProps {
   isOpen: boolean;
@@ -41,6 +44,7 @@ export const ReferenceLookupModal: React.FC<ReferenceLookupModalProps> = ({
   const [dictRes, setDictRes] = useState<DictionaryResult | null>(null);
   const [ddgRes, setDdgRes] = useState<DuckDuckGoInstantResult | null>(null);
   const [booksRes, setBooksRes] = useState<OpenLibraryBookResult[]>([]);
+  const [papersRes, setPapersRes] = useState<OpenAlexWorkResult[]>([]);
 
   const runSearch = async (targetTab: ReferenceLookupTab, qText: string) => {
     const trimmed = qText.trim();
@@ -56,10 +60,14 @@ export const ReferenceLookupModal: React.FC<ReferenceLookupModalProps> = ({
         const res = await lookupDuckDuckGoInstant(trimmed);
         setDdgRes(res);
         if (!res) setError(`No instant summary returned for "${trimmed}".`);
-      } else {
+      } else if (targetTab === 'books') {
         const res = await searchOpenLibraryBooks(trimmed, 10);
         setBooksRes(res);
         if (res.length === 0) setError(`No books found on Open Library for "${trimmed}".`);
+      } else {
+        const res = await searchOpenAlexWorks(trimmed, 10);
+        setPapersRes(res);
+        if (res.length === 0) setError(`No research papers found on OpenAlex for "${trimmed}".`);
       }
     } catch (err: any) {
       setError(
@@ -145,7 +153,9 @@ export const ReferenceLookupModal: React.FC<ReferenceLookupModalProps> = ({
                     ? 'Enter an English word (e.g., recursion, ephemeral)...'
                     : tab === 'instant'
                     ? 'Enter a concept (e.g., websocket, dijkstra, ACID)...'
-                    : 'Search Open Library books, authors, ISBN (e.g., python, CLRS)...'
+                    : tab === 'books'
+                    ? 'Search Open Library books, authors, ISBN (e.g., python, CLRS)...'
+                    : 'Search OpenAlex papers & algorithms (e.g., operating systems scheduling)...'
                 }
                 className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 autoFocus
@@ -197,6 +207,18 @@ export const ReferenceLookupModal: React.FC<ReferenceLookupModalProps> = ({
             >
               <BookMarked className="w-3.5 h-3.5" />
               Open Library Books
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTabChange('research')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                tab === 'research'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              Research (OpenAlex)
             </button>
           </div>
         </div>
@@ -382,6 +404,41 @@ export const ReferenceLookupModal: React.FC<ReferenceLookupModalProps> = ({
                       {b.isbn && <span className="font-mono">ISBN {b.isbn}</span>}
                     </div>
                   </div>
+                </a>
+              ))}
+            </div>
+          )}
+
+          {/* OpenAlex Research Papers Tab */}
+          {!loading && !error && tab === 'research' && papersRes.length > 0 && (
+            <div className="space-y-3">
+              {papersRes.map((p) => (
+                <a
+                  key={p.id}
+                  href={p.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/70 hover:border-indigo-500/50 space-y-1.5 transition-colors group"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 group-hover:text-indigo-500">
+                      {p.title}
+                    </h4>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
+                    {p.authors.length > 0 && <span>{p.authors.join(', ')}</span>}
+                    {p.publicationYear && <span>• {p.publicationYear}</span>}
+                    {p.venue && <span>• {p.venue}</span>}
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-semibold">
+                      {p.citedByCount} citations
+                    </span>
+                  </div>
+                  {p.abstract && (
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
+                      {p.abstract}
+                    </p>
+                  )}
                 </a>
               ))}
             </div>

@@ -162,3 +162,269 @@ export async function lookupDuckDuckGoInstant(
     relatedTopics,
   };
 }
+
+// ─── OpenAlex API (REST) ────────────────────────────────────────────────────
+export interface OpenAlexWorkResult {
+  id: string;
+  title: string;
+  authors: string[];
+  publicationYear?: number;
+  citedByCount: number;
+  venue?: string;
+  abstract?: string;
+  url: string;
+}
+
+function reconstructOpenAlexAbstract(inv?: Record<string, number[]>): string | undefined {
+  if (!inv || typeof inv !== 'object') return undefined;
+  const words: string[] = [];
+  for (const [word, positions] of Object.entries(inv)) {
+    if (!Array.isArray(positions)) continue;
+    for (const pos of positions) {
+      words[pos] = word;
+    }
+  }
+  const joined = words.filter(Boolean).join(' ').trim();
+  return joined ? joined.slice(0, 420) : undefined;
+}
+
+/**
+ * OpenAlex API (REST):
+ * https://api.openalex.org/works?search=...
+ */
+export async function searchOpenAlexWorks(
+  query: string,
+  limit = 10
+): Promise<OpenAlexWorkResult[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const url = `https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=${limit}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`OpenAlex API error (${res.status})`);
+  const data = await res.json();
+  const results = Array.isArray(data?.results) ? data.results : [];
+  return results.map((w: any) => {
+    const authors = Array.isArray(w.authorships)
+      ? w.authorships
+          .slice(0, 3)
+          .map((a: any) => a?.author?.display_name)
+          .filter(Boolean)
+          .map(String)
+      : [];
+    const oaUrl =
+      w?.open_access?.oa_url ||
+      w?.primary_location?.landing_page_url ||
+      w?.doi ||
+      w?.id ||
+      `https://openalex.org/works?search=${encodeURIComponent(q)}`;
+    return {
+      id: String(w.id || Math.random().toString(36).slice(2)),
+      title: String(w.display_name || w.title || 'Untitled Paper'),
+      authors,
+      publicationYear: typeof w.publication_year === 'number' ? w.publication_year : undefined,
+      citedByCount: typeof w.cited_by_count === 'number' ? w.cited_by_count : 0,
+      venue: w?.primary_location?.source?.display_name
+        ? String(w.primary_location.source.display_name)
+        : undefined,
+      abstract: reconstructOpenAlexAbstract(w.abstract_inverted_index),
+      url: String(oaUrl),
+    };
+  });
+}
+
+// ─── Open Trivia DB API (REST) ──────────────────────────────────────────────
+function decodeHtmlEntities(str: string): string {
+  if (typeof document !== 'undefined') {
+    const txt = document.createElement('textarea');
+    txt.innerHTML = str;
+    return txt.value;
+  }
+  return str
+    .replace(/&quot;/g, '"')
+    .replace(/&#039;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+export interface FreeQuizQuestionItem {
+  id: string;
+  number: number;
+  type: 'MCQ';
+  marks: 1 | 2;
+  subject: string;
+  prompt: string;
+  options: { key: string; text: string }[];
+  correctAnswer: string;
+  explanation?: string;
+}
+
+/**
+ * Open Trivia DB API (REST):
+ * https://opentdb.com/api.php?amount=10&category=18
+ */
+export async function fetchOpenTriviaQuestions(
+  category: 18 | 19 = 18,
+  amount = 10
+): Promise<FreeQuizQuestionItem[]> {
+  const url = `https://opentdb.com/api.php?amount=${amount}&category=${category}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Open Trivia DB error (${res.status})`);
+  const data = await res.json();
+  const rows = Array.isArray(data?.results) ? data.results : [];
+  return rows.map((r: any, idx: number) => {
+    const correctText = decodeHtmlEntities(String(r.correct_answer || ''));
+    const incorrect = Array.isArray(r.incorrect_answers)
+      ? r.incorrect_answers.map((x: any) => decodeHtmlEntities(String(x)))
+      : [];
+    const all = [correctText, ...incorrect].sort((a, b) => a.localeCompare(b));
+    const keys = ['A', 'B', 'C', 'D'];
+    const options = all.slice(0, 4).map((text, i) => ({
+      key: keys[i] || String.fromCharCode(65 + i),
+      text,
+    }));
+    const correctKey = options.find((o) => o.text === correctText)?.key || 'A';
+    return {
+      id: `opentdb-${category}-${idx + 1}-${Date.now()}`,
+      number: idx + 1,
+      type: 'MCQ',
+      marks: 1,
+      subject: decodeHtmlEntities(String(r.category || (category === 18 ? 'Computer Science' : 'Mathematics'))),
+      prompt: decodeHtmlEntities(String(r.question || '')),
+      options,
+      correctAnswer: correctKey,
+      explanation: `Difficulty: ${String(r.difficulty || 'medium').toUpperCase()} · Correct Answer: (${correctKey}) ${correctText}`,
+    };
+  });
+}
+
+// ─── Hugging Face Open Exam & Math Datasets API (REST) ──────────────────────
+export type MmluConfig =
+  | 'college_computer_science'
+  | 'college_mathematics'
+  | 'machine_learning'
+  | 'abstract_algebra'
+  | 'electrical_engineering';
+
+/**
+ * Hugging Face Datasets Server API (REST):
+ * https://datasets-server.huggingface.co/rows?dataset=cais/mmlu&config=college_computer_science&split=test&offset=0&length=10
+ */
+export async function fetchHuggingFaceMmluQuestions(
+  config: MmluConfig = 'college_computer_science',
+  length = 10,
+  offset = 0
+): Promise<FreeQuizQuestionItem[]> {
+  const url = `https://datasets-server.huggingface.co/rows?dataset=cais/mmlu&config=${encodeURIComponent(
+    config
+  )}&split=test&offset=${offset}&length=${length}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Hugging Face Datasets error (${res.status})`);
+  const data = await res.json();
+  const rows = Array.isArray(data?.rows) ? data.rows : [];
+  const keys = ['A', 'B', 'C', 'D'];
+  return rows.map((entry: any, idx: number) => {
+    const row = entry?.row || {};
+    const choices: string[] = Array.isArray(row.choices) ? row.choices.map(String) : [];
+    const ansIdx = typeof row.answer === 'number' ? row.answer : 0;
+    const correctKey = keys[ansIdx] || 'A';
+    return {
+      id: `hf-mmlu-${config}-${offset + idx + 1}`,
+      number: idx + 1,
+      type: 'MCQ',
+      marks: 2,
+      subject: config.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      prompt: String(row.question || ''),
+      options: choices.slice(0, 4).map((text, i) => ({
+        key: keys[i] || String.fromCharCode(65 + i),
+        text,
+      })),
+      correctAnswer: correctKey,
+      explanation: `MMLU (${config}) · Correct Option: (${correctKey}) ${choices[ansIdx] || ''}`,
+    };
+  });
+}
+
+// ─── MFAPI.in Indian Mutual Funds API (REST) ────────────────────────────────
+export interface MutualFundSearchItem {
+  schemeCode: number;
+  schemeName: string;
+}
+
+export interface MutualFundNavPoint {
+  date: string;
+  nav: number;
+}
+
+export interface MutualFundDetails {
+  schemeCode: number;
+  schemeName: string;
+  fundHouse: string;
+  schemeCategory: string;
+  schemeType: string;
+  latestNav: number;
+  latestDate: string;
+  dayChangePct: number | null;
+  monthChangePct: number | null;
+  yearChangePct: number | null;
+  history: MutualFundNavPoint[];
+}
+
+export async function searchMutualFunds(query: string): Promise<MutualFundSearchItem[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const res = await fetch(`https://api.mfapi.in/mf/search?q=${encodeURIComponent(q)}`);
+  if (!res.ok) throw new Error(`MFAPI search error (${res.status})`);
+  const data = await res.json();
+  return Array.isArray(data)
+    ? data.slice(0, 20).map((item: any) => ({
+        schemeCode: Number(item.schemeCode),
+        schemeName: String(item.schemeName || ''),
+      }))
+    : [];
+}
+
+/**
+ * MFAPI.in (REST):
+ * https://api.mfapi.in/mf/119551
+ */
+export async function fetchMutualFundNav(schemeCode: string | number): Promise<MutualFundDetails> {
+  const res = await fetch(`https://api.mfapi.in/mf/${encodeURIComponent(String(schemeCode).trim())}`);
+  if (!res.ok) throw new Error(`MFAPI error (${res.status})`);
+  const json = await res.json();
+  const meta = json?.meta || {};
+  const rawData = Array.isArray(json?.data) ? json.data : [];
+  if (rawData.length === 0) {
+    throw new Error('No NAV history found for this scheme code.');
+  }
+
+  const parsed: MutualFundNavPoint[] = rawData
+    .slice(0, 365)
+    .map((pt: any) => ({
+      date: String(pt.date || ''),
+      nav: Number(pt.nav),
+    }))
+    .filter((pt: MutualFundNavPoint) => !Number.isNaN(pt.nav));
+
+  const latest = parsed[0];
+  const prevDay = parsed[1];
+  const monthAgo = parsed[Math.min(21, parsed.length - 1)];
+  const yearAgo = parsed[Math.min(250, parsed.length - 1)];
+
+  const pct = (base?: MutualFundNavPoint) =>
+    base && base.nav > 0 ? Number((((latest.nav - base.nav) / base.nav) * 100).toFixed(2)) : null;
+
+  return {
+    schemeCode: Number(meta.scheme_code || schemeCode),
+    schemeName: String(meta.scheme_name || `Scheme #${schemeCode}`),
+    fundHouse: String(meta.fund_house || 'N/A'),
+    schemeCategory: String(meta.scheme_category || 'N/A'),
+    schemeType: String(meta.scheme_type || 'N/A'),
+    latestNav: latest.nav,
+    latestDate: latest.date,
+    dayChangePct: prevDay ? pct(prevDay) : null,
+    monthChangePct: parsed.length > 15 ? pct(monthAgo) : null,
+    yearChangePct: parsed.length > 180 ? pct(yearAgo) : null,
+    history: parsed.slice(0, 60).reverse(),
+  };
+}

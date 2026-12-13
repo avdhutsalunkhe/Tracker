@@ -12,6 +12,11 @@ import { loadBookLibraryFromIdb } from '../lib/bookLibrary';
 import { loadPyqBank, syncPyqBankFromCloud } from '../lib/pyqBank';
 import { getCachedStudyDocuments, fetchStudyDocumentText } from '../lib/studyDocuments';
 import { generateAiGateCbtQuestions } from '../lib/summarizer';
+import {
+  fetchHuggingFaceMmluQuestions,
+  fetchOpenTriviaQuestions,
+  MmluConfig,
+} from '../lib/freeReferenceApis';
 import { parseMdQuestions } from '../utils/mdQuizParser';
 import {
   getSavedCbtTests,
@@ -90,6 +95,37 @@ export const CbtSetupPage: React.FC = () => {
   const [aiUsePyq, setAiUsePyq] = useState(true);
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState('');
+
+  const [freeBankLoading, setFreeBankLoading] = useState<string | null>(null);
+
+  const handleLaunchFreeBankTest = async (
+    kind: 'mmlu' | 'opentdb',
+    param: MmluConfig | 18 | 19,
+    label: string
+  ) => {
+    setFreeBankLoading(label);
+    setAiError('');
+    try {
+      const qs =
+        kind === 'mmlu'
+          ? await fetchHuggingFaceMmluQuestions(param as MmluConfig, 10, Math.floor(Math.random() * 40))
+          : await fetchOpenTriviaQuestions(param as 18 | 19, 10);
+      if (qs.length === 0) {
+        setAiError(`No questions returned for ${label}.`);
+        return;
+      }
+      const session: CbtSession = {
+        testTitle: `${label} (10 Qs)`,
+        questions: qs,
+        totalMinutes: computeRecommendedMinutes(qs),
+      };
+      navigate('/cbt/exam', { state: { session } });
+    } catch (err: any) {
+      setAiError(err?.message || `Failed to load ${label}.`);
+    } finally {
+      setFreeBankLoading(null);
+    }
+  };
 
   const handleGenerateAiMock = async () => {
     setAiError('');
@@ -489,6 +525,39 @@ export const CbtSetupPage: React.FC = () => {
             <span>{aiError}</span>
           </div>
         )}
+
+        {/* Free Keyless Practice Banks: Hugging Face MMLU & Open Trivia DB */}
+        <div className="pt-3 border-t border-indigo-500/15 space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Free Keyless Practice Banks (Hugging Face MMLU &amp; Open Trivia DB)
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { kind: 'mmlu', param: 'college_computer_science', label: 'MMLU College CS' },
+                { kind: 'mmlu', param: 'college_mathematics', label: 'MMLU College Math' },
+                { kind: 'mmlu', param: 'machine_learning', label: 'MMLU Machine Learning' },
+                { kind: 'opentdb', param: 18, label: 'OpenTrivia CS Drill' },
+                { kind: 'opentdb', param: 19, label: 'OpenTrivia Math Drill' },
+              ] as const
+            ).map((btn) => (
+              <button
+                key={btn.label}
+                type="button"
+                disabled={freeBankLoading !== null}
+                onClick={() => void handleLaunchFreeBankTest(btn.kind, btn.param, btn.label)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-indigo-500/60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors disabled:opacity-50"
+              >
+                {freeBankLoading === btn.label ? (
+                  <Loader2 className="w-3 h-3 animate-spin text-indigo-500" />
+                ) : (
+                  <PlayCircle className="w-3 h-3 text-indigo-500" />
+                )}
+                <span>{btn.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* ─── TEST SERIES LIST (PW-STYLE CARDS WITH START / REATTEMPT / SYLLABUS) ─── */}
