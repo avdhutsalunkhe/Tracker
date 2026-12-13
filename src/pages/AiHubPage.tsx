@@ -31,6 +31,7 @@ import {
 import { AiArchitectStudio } from '../components/ai/AiArchitectStudio';
 import { AlgoAndTransformerVisualizer } from '../components/ai/AlgoAndTransformerVisualizer';
 import { GeminiLiveStudio } from '../components/ai/GeminiLiveStudio';
+import { ServiceCodingSheetsPanel } from '../components/ai/ServiceCodingSheetsPanel';
 import {
   AiModelComparisonSuite,
   ComparisonSubTab,
@@ -39,7 +40,7 @@ import { useAuth } from '../context/AuthContext';
 import { pullCloudState, pushCloudState, subscribeCloudState } from '../lib/cloudSync';
 import { Briefcase, GitMerge, Mic } from 'lucide-react';
 
-type AiTab = 'live' | 'models' | 'tech' | 'architect' | 'visualizer' | 'dsa' | 'codeforces' | 'career';
+type AiTab = 'live' | 'models' | 'tech' | 'architect' | 'visualizer' | 'dsa' | 'service_sheet' | 'codeforces' | 'career';
 type ModelSort = 'arenaElo' | 'sweBench' | 'gpqaDiamond' | 'aime2025';
 
 interface OpenRouterFreeModel {
@@ -81,6 +82,7 @@ export const AiHubPage: React.FC = () => {
         saved === 'architect' ||
         saved === 'visualizer' ||
         saved === 'dsa' ||
+        saved === 'service_sheet' ||
         saved === 'codeforces' ||
         saved === 'career'
       ) {
@@ -407,6 +409,7 @@ export const AiHubPage: React.FC = () => {
             { id: 'architect' as AiTab, label: 'AI Architect & System Design', icon: Cpu },
             { id: 'visualizer' as AiTab, label: 'Algo & Transformer Visualizer', icon: GitMerge },
             { id: 'dsa' as AiTab, label: 'DSA Syllabus & LeetCode', icon: Code2 },
+            { id: 'service_sheet' as AiTab, label: 'Service-Based Sheets (49 + 133)', icon: Briefcase },
             { id: 'codeforces' as AiTab, label: 'Codeforces & Ladder', icon: Trophy },
             { id: 'career' as AiTab, label: 'SQL, Snippets & Jobs', icon: Briefcase },
           ].map((tab) => {
@@ -766,6 +769,8 @@ export const AiHubPage: React.FC = () => {
       )}
 
       {/* ================= TAB 3: DSA SYLLABUS & LEETCODE ================= */}
+      {activeTab === 'service_sheet' && <ServiceCodingSheetsPanel />}
+
       {activeTab === 'dsa' && (
         <div className="space-y-4">
           {/* Progress Overview */}
