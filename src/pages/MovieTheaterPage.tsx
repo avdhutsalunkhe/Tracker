@@ -30,6 +30,7 @@ import { useToast } from '../context/ToastContext';
 import { useTimer } from '../context/TimerContext';
 import { useAuth } from '../context/AuthContext';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { DropZone } from '../components/common/DropZone';
 import { pullCloudState, pushCloudState } from '../lib/cloudSync';
 import { loadExternalStorageConfig, uploadToCloudinary } from '../lib/externalStorage';
 
@@ -747,37 +748,51 @@ export const MovieTheaterPage: React.FC = () => {
           Watch in Theater
         </button>
 
-        <input
-          ref={fileInputRef}
-          type="file"
+        <DropZone
           accept="video/*"
-          onChange={handleLocalVideoPick}
-          className="hidden"
-        />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+          onFiles={(files) => handleLocalVideoPick({ target: { files } } as unknown as React.ChangeEvent<HTMLInputElement>)}
+          className="rounded-xl transition-all"
         >
-          <Upload className="w-3.5 h-3.5" />
-          Local Video
-        </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="video/*"
+            onChange={handleLocalVideoPick}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+            title="Click or drag & drop local video file"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Local / Drop Video
+          </button>
+        </DropZone>
 
-        <input
-          ref={subInputRef}
-          type="file"
+        <DropZone
           accept=".vtt,.srt"
-          onChange={handleSubtitlePick}
-          className="hidden"
-        />
-        <button
-          type="button"
-          onClick={() => subInputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+          onFiles={(files) => handleSubtitlePick({ target: { files } } as unknown as React.ChangeEvent<HTMLInputElement>)}
+          className="rounded-xl transition-all"
         >
-          <Subtitles className="w-3.5 h-3.5" />
-          Subtitles (.srt/.vtt)
-        </button>
+          <input
+            ref={subInputRef}
+            type="file"
+            accept=".vtt,.srt"
+            onChange={handleSubtitlePick}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => subInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-slate-600 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+            title="Click or drag & drop .srt / .vtt subtitles"
+          >
+            <Subtitles className="w-3.5 h-3.5" />
+            Subtitles (.srt/.vtt)
+          </button>
+        </DropZone>
       </div>
 
       {/* Cinema Screen Stage */}

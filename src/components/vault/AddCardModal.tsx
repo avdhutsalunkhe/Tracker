@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Modal } from '../common/Modal';
+import { DropZone } from '../common/DropZone';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
@@ -114,7 +115,11 @@ export const AddCardModal: React.FC<AddCardModalProps> = ({ isOpen, onClose, def
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <DropZone
+          accept="image/*"
+          onFiles={(files) => setImageFile(files[0] || null)}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl p-1 -m-1 transition-all"
+        >
           <input
             ref={imgInputRef}
             type="file"
@@ -125,10 +130,11 @@ export const AddCardModal: React.FC<AddCardModalProps> = ({ isOpen, onClose, def
           <button
             type="button"
             onClick={() => imgInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50"
+            title="Click or drag & drop formula image here"
           >
             <ImageIcon className="w-3.5 h-3.5" />
-            <span>{imageFile ? 'Change Image' : 'Upload Formula Image'}</span>
+            <span>{imageFile ? 'Change Image' : 'Upload / Drop Image'}</span>
           </button>
 
           {imageFile && (
@@ -139,7 +145,7 @@ export const AddCardModal: React.FC<AddCardModalProps> = ({ isOpen, onClose, def
               </button>
             </div>
           )}
-        </div>
+        </DropZone>
 
         <div className="pt-2 flex justify-end gap-2">
           <button

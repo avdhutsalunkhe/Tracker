@@ -6,6 +6,7 @@ import {
   Award, ArrowRight, Calendar, Sparkles, Loader2
 } from 'lucide-react';
 import { Modal } from '../components/common/Modal';
+import { DropZone } from '../components/common/DropZone';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { loadBookLibraryFromIdb } from '../lib/bookLibrary';
@@ -879,17 +880,28 @@ export const CbtSetupPage: React.FC = () => {
       <div className="bg-white dark:bg-slate-800/80 rounded-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
         <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Add Questions</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* Upload MD */}
-          <button
-            onClick={() => fileRef.current?.click()}
-            className="flex flex-col items-center gap-2 p-5 rounded-xl border-2 border-dashed border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors"
+          {/* Upload MD (Drag & Drop or Click) */}
+          <DropZone
+            accept=".md,.txt"
+            onFiles={(files) => {
+              if (files[0]) {
+                void handleFileUpload({ target: { files } } as unknown as React.ChangeEvent<HTMLInputElement>);
+              }
+            }}
+            className="rounded-xl"
           >
-            <Upload className="w-6 h-6 text-emerald-500" />
-            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 text-center">
-              Upload .md / .txt File
-            </span>
-            <span className="text-[10px] text-slate-400 text-center">Auto-parses MCQ, MSQ, NAT</span>
-          </button>
+            <button
+              onClick={() => fileRef.current?.click()}
+              className="w-full h-full flex flex-col items-center gap-2 p-5 rounded-xl border-2 border-dashed border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors"
+              title="Click or drag & drop .md / .txt file here"
+            >
+              <Upload className="w-6 h-6 text-emerald-500" />
+              <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 text-center">
+                Upload or Drop .md / .txt
+              </span>
+              <span className="text-[10px] text-slate-400 text-center">Auto-parses MCQ, MSQ, NAT</span>
+            </button>
+          </DropZone>
           <input
             ref={fileRef}
             type="file"

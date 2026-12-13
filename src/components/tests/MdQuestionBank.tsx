@@ -5,6 +5,7 @@ import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { DropZone } from '../common/DropZone';
 import { MdQuizRunner } from './MdQuizRunner';
 import { parseMdQuestions } from '../../utils/mdQuizParser';
 import {
@@ -305,7 +306,15 @@ export const MdQuestionBank: React.FC = () => {
           ))}
         </select>
 
-        <div>
+        <DropZone
+          accept=".md,.markdown,.txt,.pdf,.ppt,.pptx"
+          multiple
+          disabled={uploading}
+          onFiles={(files: FileList) => {
+            void handleUploadFiles({ target: { files } } as unknown as React.ChangeEvent<HTMLInputElement>);
+          }}
+          className="rounded-xl transition-all"
+        >
           <input
             ref={fileInputRef}
             type="file"
@@ -319,11 +328,12 @@ export const MdQuestionBank: React.FC = () => {
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
             className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-60"
+            title="Click or drag & drop files here"
           >
             {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-            <span>{uploading ? 'Uploading...' : `Upload to ${activeCategory === 'DPP' ? 'DPP' : activeCategory.split(' ')[0]}`}</span>
+            <span>{uploading ? 'Uploading...' : `Upload / Drop (${activeCategory === 'DPP' ? 'DPP' : activeCategory.split(' ')[0]})`}</span>
           </button>
-        </div>
+        </DropZone>
       </div>
 
       {/* Collapsible .md Quiz Format Guide */}

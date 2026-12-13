@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Modal } from '../common/Modal';
+import { DropZone } from '../common/DropZone';
 import { useData } from '../../context/DataContext';
 import { MistakeCategory } from '../../types';
 import { Plus, ImagePlus, X } from 'lucide-react';
@@ -199,15 +200,24 @@ export const AddMistakeModal: React.FC<AddMistakeModalProps> = ({ isOpen, onClos
           />
         </div>
 
-        {/* Screenshot Paste / Upload */}
+        {/* Screenshot Paste / Drag & Drop / Upload */}
+        <DropZone
+          accept="image/*"
+          onFiles={(files) => {
+            if (files[0]) {
+              handleImageUpload({ target: { files } } as unknown as React.ChangeEvent<HTMLInputElement>);
+            }
+          }}
+          className="rounded-xl p-1.5 -m-1.5 transition-all"
+        >
         <div onPaste={handlePaste} className="space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              PYQ Screenshot (Optional — Paste Ctrl+V or Upload)
+              PYQ Screenshot (Paste Ctrl+V, Drop, or Upload)
             </label>
-            <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
+            <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800">
               <ImagePlus className="w-3.5 h-3.5" />
-              <span>Upload Image</span>
+              <span>Upload / Drop Image</span>
               <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
             </label>
           </div>
@@ -228,6 +238,7 @@ export const AddMistakeModal: React.FC<AddMistakeModalProps> = ({ isOpen, onClos
             </div>
           )}
         </div>
+        </DropZone>
 
         <div className="pt-2 flex justify-end gap-2">
           <button

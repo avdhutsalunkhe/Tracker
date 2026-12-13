@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useMusic } from '../context/MusicContext';
+import { DropZone } from '../components/common/DropZone';
 import { connectLyriaMusic, LyriaController } from '../lib/geminiLive';
 import { Sparkles } from 'lucide-react';
 import {
@@ -283,7 +284,12 @@ export const MusicPage: React.FC = () => {
       </div>
 
       {/* Local MP3 Player */}
-      <div className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 sm:p-5 space-y-3 shadow-2xs">
+      <DropZone
+        accept="audio/*,.mp3,.wav,.ogg,.m4a"
+        multiple
+        onFiles={(files) => handleUploadLocalAudio({ target: { files } } as unknown as React.ChangeEvent<HTMLInputElement>)}
+        className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 sm:p-5 space-y-3 shadow-2xs transition-all"
+      >
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Music className="w-4 h-4 text-emerald-500" />
@@ -301,8 +307,9 @@ export const MusicPage: React.FC = () => {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+              title="Click or drag & drop audio files here"
             >
-              <Upload className="w-3.5 h-3.5" /> Add MP3
+              <Upload className="w-3.5 h-3.5" /> Add / Drop MP3
             </button>
           </div>
 
@@ -352,10 +359,10 @@ export const MusicPage: React.FC = () => {
             </div>
           ) : (
             <p className="text-xs text-slate-400">
-              Load your own `.mp3` files from your device for 100% offline, zero-ad playback.
+              Load or drag &amp; drop your own `.mp3` files from your device for 100% offline, zero-ad playback.
             </p>
           )}
-        </div>
+      </DropZone>
 
       {/* YouTube Playlist Section */}
       <div className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 sm:p-5 space-y-4 shadow-2xs">
