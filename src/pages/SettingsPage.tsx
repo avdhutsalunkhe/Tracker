@@ -6,6 +6,13 @@ import { useData } from '../../src/context/DataContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { useToast } from '../../src/context/ToastContext';
 import { ConfirmModal } from '../components/common/ConfirmModal';
+import { DropZone } from '../components/common/DropZone';
+import {
+  DeviceSession,
+  fetchDeviceSessions,
+  getOrCreateDeviceId,
+  revokeDeviceSession,
+} from '../lib/deviceSessions';
 import {
   isPushSupported,
   isIOSDevice,
@@ -50,6 +57,9 @@ import {
   Music,
   HardDrive,
   RefreshCw,
+  Monitor,
+  Tablet,
+  LogOut,
 } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
@@ -79,6 +89,27 @@ export const SettingsPage: React.FC = () => {
     }
   });
   const [approvingPair, setApprovingPair] = useState(false);
+  const [activeDevices, setActiveDevices] = useState<DeviceSession[]>([]);
+  const currentDeviceId = getOrCreateDeviceId();
+
+  useEffect(() => {
+    if (!user?.id) {
+      setActiveDevices([]);
+      return;
+    }
+    const loadDevices = () => {
+      fetchDeviceSessions(user.id)
+        .then((res) => setActiveDevices(res.devices))
+        .catch(() => {});
+    };
+    loadDevices();
+    window.addEventListener('avdhut-devices-updated', loadDevices);
+    window.addEventListener('avdhut-realtime-updated', loadDevices);
+    return () => {
+      window.removeEventListener('avdhut-devices-updated', loadDevices);
+      window.removeEventListener('avdhut-realtime-updated', loadDevices);
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     const qPair = new URLSearchParams(location.search).get('pair');
@@ -938,6 +969,15 @@ export const SettingsPage: React.FC = () => {
           className="hidden"
         />
 
+        <DropZone
+          accept="application/json,.json,.gz,.json.gz,application/gzip"
+          onFiles={(files) => {
+            if (files[0]) {
+              void handleFileSelect({ target: { files } } as unknown as React.ChangeEvent<HTMLInputElement>);
+            }
+          }}
+          className="rounded-xl p-1 -m-1 transition-all"
+        >
         <div className="flex items-center gap-3 flex-wrap">
           <button
             type="button"
@@ -961,10 +1001,11 @@ export const SettingsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 transition-colors shadow-2xs"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl border-2 border-dashed border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-100 transition-colors shadow-2xs"
+            title="Click or drag & drop .json / .json.gz backup file here"
           >
             <Upload className="w-4 h-4" />
-            <span>Import / Restore JSON</span>
+            <span>Import / Drop JSON</span>
           </button>
 
           <button
@@ -1011,6 +1052,7 @@ export const SettingsPage: React.FC = () => {
             <span>{resetting ? 'Resetting...' : 'Reset All Data'}</span>
           </button>
         </div>
+        </DropZone>
       </div>
 
       {/* 5. Supabase Auth & Cloud Status */}
@@ -1287,13 +1329,78 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         {user && (
-          <div className="pt-2 flex justify-end">
-            <button
-              onClick={signOut}
-              className="px-4 py-2 rounded-xl border border-rose-300 dark:border-rose-900 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
-            >
-              Sign Out of Tracker
-            </button>
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Signed-In Devices (Saved in Supabase DB)
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  See every device signed into your account and sign out any device remotely.
+                </div>
+              </div>
+              <button
+                onClick={signOut}
+                className="px-4 py-2 rounded-xl border border-rose-300 dark:border-rose-900 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors shrink-0"
+              >
+                Sign Out This Device
+              </button>
+            </div>
+
+            {activeDevices.length > 0 && (
+              <div className="space-y-2">
+                {activeDevices.map((dev) => {
+                  const isThis = dev.deviceId === currentDeviceId;
+                  const DevIcon =
+                    dev.kind === 'mobile' ? Smartphone : dev.kind === 'tablet' ? Tablet : Monitor;
+                  return (
+                    <div
+                      key={dev.deviceId}
+                      className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <DevIcon className="w-4 h-4 text-indigo-500 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
+                            <span className="truncate">{dev.name}</span>
+                            {isThis && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
+                                This Device
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Last active: {new Date(dev.lastActiveAt).toLocaleString('en-IN')}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (isThis) {
+                            await revokeDeviceSession(user.id, dev.deviceId);
+                            await signOut();
+                          } else {
+                            const updated = await revokeDeviceSession(user.id, dev.deviceId);
+                            setActiveDevices(updated.devices);
+                            showToast({
+                              type: 'info',
+                              title: 'Device Signed Out',
+                              message: `${dev.name} will be signed out automatically.`,
+                            });
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-[11px] font-bold shrink-0"
+                      >
+                        <LogOut className="w-3 h-3" />
+                        Sign Out
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

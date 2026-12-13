@@ -16,6 +16,7 @@ import { RevisionHistoryModal } from '../components/revisions/RevisionHistoryMod
 import { AddCardModal } from '../components/vault/AddCardModal';
 import { AddMistakeModal } from '../components/tests/AddMistakeModal';
 import { ConfirmModal } from '../components/common/ConfirmModal';
+import { DropZone } from '../components/common/DropZone';
 import { getSavedCbtTests, SavedCbtTest } from '../lib/cbtStorage';
 import {
   PyqBankItem,
@@ -954,7 +955,15 @@ export const NotesPage: React.FC = () => {
               <option value="Test Questions">Test Questions</option>
             </select>
           </div>
-          <div className="flex items-center gap-2">
+          <DropZone
+            accept=".md,.markdown,.txt,.pdf,.png,.jpg,.jpeg,.webp"
+            multiple
+            disabled={uploadingDoc || !activeTopic}
+            onFiles={(files) => {
+              void handleUploadFiles({ target: { files } } as unknown as React.ChangeEvent<HTMLInputElement>);
+            }}
+            className="flex items-center gap-2 rounded-lg p-0.5 transition-all"
+          >
             <input
               ref={fileInputRef}
               type="file"
@@ -968,9 +977,10 @@ export const NotesPage: React.FC = () => {
               disabled={uploadingDoc || !activeTopic}
               onClick={() => fileInputRef.current?.click()}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold"
+              title="Click or drag & drop files here"
             >
               {uploadingDoc ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-              {uploadingDoc ? 'Uploading...' : 'Choose Files'}
+              <span>{uploadingDoc ? 'Uploading...' : 'Select / Drop Files'}</span>
             </button>
             <button
               type="button"
@@ -979,7 +989,7 @@ export const NotesPage: React.FC = () => {
             >
               <X className="w-4 h-4" />
             </button>
-          </div>
+          </DropZone>
 
           <details className="w-full pt-2 border-t border-indigo-200/60 dark:border-slate-800">
             <summary className="cursor-pointer text-[11px] font-bold text-indigo-700 dark:text-indigo-300 select-none">

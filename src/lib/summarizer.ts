@@ -131,7 +131,7 @@ export async function summarizeForRevision(
   };
 }
 
-async function callGeminiOnly(
+export async function callGeminiOnly(
   systemPrompt: string,
   userPrompt: string,
   maxTokens = 900
@@ -201,7 +201,7 @@ async function callGeminiOnly(
   return null;
 }
 
-async function callFreeAi(
+export async function callFreeAi(
   systemPrompt: string,
   userPrompt: string,
   maxTokens = 650

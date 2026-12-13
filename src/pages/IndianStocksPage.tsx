@@ -16,7 +16,7 @@ import {
   PriceScaleType,
   CompareOverlayData,
 } from '../components/stocks/ProCandlestickChart';
-import { MutualFundsNavPanel } from '../components/stocks/MutualFundsNavPanel';
+import { AiFutureTrendPanel } from '../components/stocks/AiFutureTrendPanel';
 import {
   DrawingToolbar,
   DrawingToolId,
@@ -165,7 +165,15 @@ export const IndianStocksPage: React.FC = () => {
   const [searchInput, setSearchInput] = useState('');
   const [tfId, setTfId] = useState(() => searchParams.get('tf') || '5m');
   const [dataSource, setDataSource] = useState<'live' | 'mongodb'>('live');
-  const [stocksViewMode, setStocksViewMode] = useState<'terminal' | 'longterm' | 'dashboard' | 'mutualfunds'>('terminal');
+  const todayIstDate = useMemo(
+    () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+    []
+  );
+  const [selectedChartDate, setSelectedChartDate] = useState<string>(todayIstDate);
+  const [onlySelectedDate, setOnlySelectedDate] = useState<boolean>(true);
+  const [availableDates, setAvailableDates] = useState<string[]>([]);
+  const [stocksViewMode, setStocksViewMode] = useState<'terminal' | 'longterm' | 'dashboard'>('terminal');
+  const [forecastTrigger, setForecastTrigger] = useState(0);
   const [analysisStyle, setAnalysisStyle] = useState<'Intraday' | 'Swing' | 'Full Day'>('Intraday');
 
   // Chart Style, Indicators, Scales, Timezone, Multi-Chart Layout
@@ -295,18 +303,20 @@ export const IndianStocksPage: React.FC = () => {
         setAiAnalysis(null);
       }
       try {
-        if (dataSource === 'mongodb') {
+        if (dataSource === 'mongodb' || selectedChartDate !== todayIstDate) {
+          const dateParam = onlySelectedDate && selectedChartDate ? `&date=${encodeURIComponent(selectedChartDate)}` : '';
           const resp = await fetch(
             apiUrl(
               `/api/stock-journal?mode=candles&symbol=${encodeURIComponent(
                 targetSymbol
-              )}&interval=${encodeURIComponent(interval)}`
+              )}&interval=${encodeURIComponent(interval)}${dateParam}`
             )
           );
           const data = await resp.json().catch(() => null);
+          if (Array.isArray(data?.availableDates)) setAvailableDates(data.availableDates);
           if (!resp.ok || !data?.quote?.candles?.length) {
             throw new Error(
-              data?.error || `No stored MongoDB candles yet for ${targetSymbol} (${interval}). Switch to Live API once to record.`
+              data?.error || `No stored MongoDB candles for ${targetSymbol} on ${selectedChartDate} (${interval}).`
             );
           }
           setQuote(data.quote as StockQuoteResponse);
@@ -423,10 +433,17 @@ export const IndianStocksPage: React.FC = () => {
   }, [replayActive, replayPlaying, totalCandles]);
 
   const visibleCandles = useMemo(() => {
-    const raw = quote?.candles || [];
+    let raw = quote?.candles || [];
+    if (onlySelectedDate && selectedChartDate) {
+      raw = raw.filter(
+        (c) =>
+          new Date(c.ts * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) ===
+          selectedChartDate
+      );
+    }
     if (!replayActive || replayIndex <= 0) return raw;
     return raw.slice(0, Math.min(raw.length, replayIndex));
-  }, [quote, replayActive, replayIndex]);
+  }, [quote, onlySelectedDate, selectedChartDate, replayActive, replayIndex]);
 
   // Enrich visible candles for subcharts & instant signals
   const chartData = useMemo(() => {
@@ -715,7 +732,7 @@ Return ONLY valid JSON:
       if (typeof st.showFavoritesBar === 'boolean') setShowFavoritesBar(st.showFavoritesBar);
       if (st.analysisStyle) setAnalysisStyle(st.analysisStyle);
       if (st.dataSource === 'live' || st.dataSource === 'mongodb') setDataSource(st.dataSource);
-      if (st.stocksViewMode === 'terminal' || st.stocksViewMode === 'longterm' || st.stocksViewMode === 'dashboard' || st.stocksViewMode === 'mutualfunds') {
+      if (st.stocksViewMode === 'terminal' || st.stocksViewMode === 'longterm' || st.stocksViewMode === 'dashboard') {
         setStocksViewMode(st.stocksViewMode);
       }
       if (st.rightTab) setRightTab(st.rightTab);
@@ -994,7 +1011,6 @@ Return ONLY valid JSON:
                   ['terminal', 'Intraday Terminal'],
                   ['longterm', 'Long-Term Hold'],
                   ['dashboard', 'Live Market Dashboard'],
-                  ['mutualfunds', 'Mutual Funds (NAV)'],
                 ] as const
               ).map(([mId, mLabel]) => (
                 <button
@@ -1033,6 +1049,53 @@ Return ONLY valid JSON:
               >
                 MongoDB History
               </button>
+            </div>
+
+            <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden text-[11px] font-bold">
+              <input
+                type="date"
+                value={selectedChartDate}
+                max={todayIstDate}
+                onChange={(e) => {
+                  const next = e.target.value || todayIstDate;
+                  setSelectedChartDate(next);
+                  setOnlySelectedDate(true);
+                  if (next !== todayIstDate) setDataSource('mongodb');
+                }}
+                list="stocks-saved-dates"
+                className="px-2 py-1 bg-transparent text-slate-700 dark:text-slate-200 focus:outline-none"
+                title="View chart for a specific day (stored in MongoDB)"
+              />
+              {availableDates.length > 0 && (
+                <datalist id="stocks-saved-dates">
+                  {availableDates.map((d) => (
+                    <option key={d} value={d} />
+                  ))}
+                </datalist>
+              )}
+              <button
+                type="button"
+                onClick={() => setOnlySelectedDate((v) => !v)}
+                className={`px-2 py-1.5 border-l border-slate-200 dark:border-slate-700 ${
+                  onlySelectedDate ? 'bg-indigo-600 text-white' : 'text-slate-500'
+                }`}
+                title="Show only candles from the selected date"
+              >
+                {onlySelectedDate ? (selectedChartDate === todayIstDate ? 'Today Only' : 'Day Only') : 'All Days'}
+              </button>
+              {selectedChartDate !== todayIstDate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedChartDate(todayIstDate);
+                    setOnlySelectedDate(true);
+                    setDataSource('live');
+                  }}
+                  className="px-2 py-1.5 border-l border-slate-200 dark:border-slate-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-slate-800"
+                >
+                  Today
+                </button>
+              )}
             </div>
 
             <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
@@ -1305,6 +1368,19 @@ Return ONLY valid JSON:
               {analyzing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
               Run AI
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setForecastTrigger((c) => c + 1);
+                document.getElementById('ai-future-trend-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+              disabled={chartData.length < 5}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+              title="Predict future price trend graph and save to MongoDB"
+            >
+              <TrendingUp className="w-3.5 h-3.5" />
+              Predict Trend
+            </button>
           </div>
         </div>
 
@@ -1352,8 +1428,6 @@ Return ONLY valid JSON:
         <LongTermHoldPanel symbol={symbol} />
       ) : stocksViewMode === 'dashboard' ? (
         <LiveMarketDashboard />
-      ) : stocksViewMode === 'mutualfunds' ? (
-        <MutualFundsNavPanel />
       ) : (
         <>
 
@@ -1633,6 +1707,16 @@ Return ONLY valid JSON:
             savingMongo={savingMongo}
           />
         </div>
+      </div>
+
+      {/* ─── 2B. AI FUTURE TREND FORECAST GRAPH (STORED IN MONGODB) ────────── */}
+      <div id="ai-future-trend-panel">
+        <AiFutureTrendPanel
+          symbol={quote?.symbol || symbol}
+          interval={activeTf.interval}
+          candles={chartData}
+          externalTriggerCount={forecastTrigger}
+        />
       </div>
 
       {/* ─── 3. MONGODB ATLAS TRADING JOURNAL ──────────────────────────────── */}
