@@ -259,3 +259,163 @@ export async function generateStudioSpeech(
 
   throw lastErr instanceof Error ? lastErr : new Error('Studio TTS failed or daily quota (10 RPD) reached.');
 }
+
+// ─── Agentic Multimodal Runner (PDF text + Screenshots -> Docs + Actions) ───
+export interface AgentImagePart {
+  name: string;
+  mimeType: string;
+  dataBase64: string;
+}
+
+export type AgentActionType =
+  | 'add_task'
+  | 'add_habit'
+  | 'add_timetable_block'
+  | 'add_mistake'
+  | 'add_flashcard';
+
+export interface AgentActionItem {
+  id: string;
+  type: AgentActionType;
+  label: string;
+  payload: Record<string, any>;
+}
+
+export interface AgentPlanResult {
+  model: string;
+  agentReasoning: string[];
+  documentationMarkdown: string;
+  actions: AgentActionItem[];
+}
+
+export async function runGeminiMultimodalAgent(params: {
+  goal: string;
+  pdfTexts: Array<{ name: string; text: string }>;
+  images: AgentImagePart[];
+  subjectNames: string[];
+}): Promise<AgentPlanResult> {
+  const client = createGeminiClient();
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const pdfContext = params.pdfTexts
+    .map((p, i) => `### PDF ${i + 1}: ${p.name}\n${p.text.slice(0, 14000)}`)
+    .join('\n\n---\n\n')
+    .slice(0, 28000);
+
+  const systemInstruction =
+    'You are an autonomous Agentic AI Productivity & Study Assistant. ' +
+    'Analyze the user goal, any attached PDF text, and any attached screenshots/images. ' +
+    'Return ONLY valid JSON (no markdown fences) matching this exact schema:\n' +
+    '{\n' +
+    '  "agentReasoning": ["step 1 observation...", "step 2 plan..."],\n' +
+    '  "documentationMarkdown": "# Title\\n\\n## Overview\\n...\\n## Key Concepts & Formulas\\n...\\n## Action Plan\\n...",\n' +
+    '  "actions": [\n' +
+    '    {"type":"add_task","label":"Short label","payload":{"title":"[09:00] Task title","priority":"High|Medium|Low","date":"' +
+    todayIso +
+    '"}},\n' +
+    '    {"type":"add_habit","label":"Short label","payload":{"title":"Habit title","time_slot":"Morning|Afternoon|Evening|Anytime"}},\n' +
+    '    {"type":"add_timetable_block","label":"Short label","payload":{"title":"Block title","start_time":"09:00","end_time":"10:30","day_type":"All Days","category":"Fixed|Rest|Commute|Personal"}},\n' +
+    '    {"type":"add_mistake","label":"Short label","payload":{"title":"Mistake title","category":"Conceptual Gap|Silly / Calculation|Formula Forgotten|Time Pressure","fix_note":"Why it happened & fix","subjectName":"One of available subjects"}},\n' +
+    '    {"type":"add_flashcard","label":"Short label","payload":{"front_prompt":"Question/Term","back_answer":"Concise answer/formula","subjectName":"One of available subjects"}}\n' +
+    '  ]\n' +
+    '}\n' +
+    'Rules:\n' +
+    '1. Generate thorough, well-formatted Markdown documentation in `documentationMarkdown`.\n' +
+    '2. Only include `actions` that genuinely fulfill the user goal or extract concrete tasks, schedules, mistakes, or flashcards from the files.\n' +
+    `3. Available subjects: ${params.subjectNames.join(', ') || 'General'}.`;
+
+  const userPrompt = [
+    `User Goal: ${params.goal.trim() || 'Analyze the uploaded files, produce complete structured Markdown documentation, and automate relevant tasks/flashcards.'}`,
+    pdfContext ? `\nExtracted PDF Content (Local Only):\n${pdfContext}` : '',
+    params.images.length > 0
+      ? `\nAttached Screenshots (${params.images.length}): ${params.images.map((im) => im.name).join(', ')}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const parseResult = (rawText: string, model: string): AgentPlanResult | null => {
+    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+    const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return null;
+    try {
+      const parsed = JSON.parse(jsonMatch[0]);
+      const actions: AgentActionItem[] = Array.isArray(parsed.actions)
+        ? parsed.actions
+            .filter((a: any) => a && typeof a.type === 'string' && a.payload)
+            .map((a: any, idx: number) => ({
+              id: `act-${Date.now()}-${idx}`,
+              type: a.type as AgentActionType,
+              label: String(a.label || a.payload?.title || a.payload?.front_prompt || a.type),
+              payload: a.payload || {},
+            }))
+        : [];
+      return {
+        model,
+        agentReasoning: Array.isArray(parsed.agentReasoning)
+          ? parsed.agentReasoning.map(String)
+          : ['Analyzed uploaded local inputs and generated documentation & action plan.'],
+        documentationMarkdown:
+          typeof parsed.documentationMarkdown === 'string' && parsed.documentationMarkdown.trim()
+            ? parsed.documentationMarkdown.trim()
+            : cleaned,
+        actions,
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  let lastErr: unknown = null;
+
+  // 1. Prefer multimodal models.generateContent when images are attached (or as primary)
+  const contentModels = ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+  for (const model of contentModels) {
+    try {
+      const parts: any[] = [{ text: `${systemInstruction}\n\n${userPrompt}` }];
+      for (const img of params.images) {
+        parts.push({
+          inlineData: {
+            mimeType: img.mimeType,
+            data: img.dataBase64,
+          },
+        });
+      }
+      const resp = await client.models.generateContent({
+        model,
+        contents: [{ role: 'user', parts }],
+      });
+      const text = resp.text?.trim() || '';
+      if (text) {
+        const parsed = parseResult(text, model);
+        if (parsed) return parsed;
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  // 2. Text-only interactions fallback (when no images or if generateContent failed)
+  if (params.images.length === 0) {
+    for (const model of ['gemma-4-31b-it', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
+      try {
+        const interaction = await client.interactions.create({
+          model,
+          input: `${systemInstruction}\n\n${userPrompt}`,
+          store: false,
+        });
+        const text = interaction.output_text?.trim() || '';
+        if (text) {
+          const parsed = parseResult(text, model);
+          if (parsed) return parsed;
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+  }
+
+  throw lastErr instanceof Error
+    ? lastErr
+    : new Error('Gemini Agent could not process the files. Check your Gemini API key or quota.');
+}

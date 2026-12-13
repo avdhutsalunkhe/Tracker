@@ -13,6 +13,7 @@ import {
   Award,
   Bookmark,
   Sparkles,
+  Bot,
   Code2,
   TrendingUp,
   Newspaper,
@@ -157,6 +158,14 @@ export const APP_NAV_SECTIONS: NavSectionDef[] = [
         description: 'AI tutor & DSA problem sets',
         icon: Sparkles,
         tone: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300',
+      },
+      {
+        to: '/agent',
+        label: 'Agentic AI Docs',
+        shortLabel: 'Agent AI',
+        description: 'Local PDF/Image Agent (30s auto-delete)',
+        icon: Bot,
+        tone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
       },
       {
         to: '/compiler',
