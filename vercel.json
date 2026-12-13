@@ -29,10 +29,6 @@
     {
       "path": "/api/auto-runner?task=eod",
       "schedule": "5 10 * * 1-5"
-    },
-    {
-      "path": "/api/auto-runner?task=study-reminders",
-      "schedule": "0 1 * * *"
     }
   ],
   "rewrites": [
