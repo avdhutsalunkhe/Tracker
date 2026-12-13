@@ -6,7 +6,6 @@ import {
   Image as ImageIcon,
   Upload,
   Trash2,
-  Clock,
   ShieldCheck,
   Sparkles,
   Play,
@@ -41,7 +40,6 @@ interface LocalPdfItem {
   sizeBytes: number;
   pageCount: number;
   extractedText: string;
-  expiresAt: number;
 }
 
 interface LocalImageItem {
@@ -91,7 +89,6 @@ export const AgenticWorkspacePage: React.FC = () => {
 
   const [pdfs, setPdfs] = useState<LocalPdfItem[]>([]);
   const [images, setImages] = useState<LocalImageItem[]>([]);
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [goal, setGoal] = useState(PRESET_GOALS[0].prompt);
   const [autoExecute, setAutoExecute] = useState(true);
@@ -103,31 +100,22 @@ export const AgenticWorkspacePage: React.FC = () => {
   const [selectedActionIds, setSelectedActionIds] = useState<Record<string, boolean>>({});
   const [copiedDoc, setCopiedDoc] = useState(false);
 
-  // 1-second tick for 30s PDF auto-delete countdown & purge
-  useEffect(() => {
-    if (pdfs.length === 0) return;
-    const id = window.setInterval(() => {
-      const t = Date.now();
-      setNowMs(t);
-      setPdfs((prev) => {
-        const expired = prev.filter((p) => p.expiresAt <= t);
-        if (expired.length === 0) return prev;
-        showToast({
-          type: 'info',
-          title: 'PDF Auto-Deleted (30s Privacy Timer)',
-          message: `Purged ${expired.map((e) => e.name).join(', ')} from local memory.`,
-        });
-        return prev.filter((p) => p.expiresAt > t);
-      });
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [pdfs.length, showToast]);
-
-  // Cleanup image ObjectURLs on unmount
+  // Auto-clear all local PDFs & image ObjectURLs when the app/tab closes or unmounts
   const imagesRef = useRef(images);
   imagesRef.current = images;
   useEffect(() => {
+    const clearCacheOnClose = () => {
+      for (const img of imagesRef.current) {
+        URL.revokeObjectURL(img.previewUrl);
+      }
+      setPdfs([]);
+      setImages([]);
+    };
+    window.addEventListener('pagehide', clearCacheOnClose);
+    window.addEventListener('beforeunload', clearCacheOnClose);
     return () => {
+      window.removeEventListener('pagehide', clearCacheOnClose);
+      window.removeEventListener('beforeunload', clearCacheOnClose);
       for (const img of imagesRef.current) {
         URL.revokeObjectURL(img.previewUrl);
       }
@@ -147,10 +135,8 @@ export const AgenticWorkspacePage: React.FC = () => {
             sizeBytes: file.size,
             pageCount,
             extractedText: text,
-            expiresAt: Date.now() + 30_000, // Auto-delete in 30 seconds
           };
           setPdfs((prev) => [...prev, item]);
-          setNowMs(Date.now());
         } catch (err: any) {
           showToast({
             type: 'error',
@@ -322,58 +308,90 @@ export const AgenticWorkspacePage: React.FC = () => {
 
         <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
           <ShieldCheck className="w-4 h-4" />
-          <span>100% Local Files · PDFs Auto-Delete in 30s</span>
+          <span>100% Local Memory · Auto-Cleared on App Close</span>
         </div>
       </div>
 
-      {/* Upload DropZone (PDFs + Screenshots) */}
+      {/* Upload DropZone (Transforms into compact workspace bar after files are dropped) */}
       <div className="rounded-2xl bg-lightCard dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 sm:p-5 shadow-sm space-y-4">
-        <DropZone
+        <input
+          ref={fileInputRef}
+          type="file"
           accept=".pdf,image/*"
           multiple
-          onFiles={(fl) => void handleFilesAdded(fl)}
-          className="rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500/60 p-6 text-center cursor-pointer transition-colors bg-slate-50/60 dark:bg-slate-900/30"
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files) void handleFilesAdded(e.target.files);
+            e.target.value = '';
+          }}
+        />
+
+        {pdfs.length === 0 && images.length === 0 ? (
+          <DropZone
             accept=".pdf,image/*"
             multiple
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files) void handleFilesAdded(e.target.files);
-              e.target.value = '';
-            }}
-          />
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            className="flex flex-col items-center gap-2"
+            onFiles={(fl) => void handleFilesAdded(fl)}
+            className="rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500/60 p-7 text-center cursor-pointer transition-colors bg-slate-50/60 dark:bg-slate-900/30"
           >
-            <div className="w-11 h-11 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <Upload className="w-5 h-5" />
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="flex flex-col items-center gap-2"
+            >
+              <div className="w-11 h-11 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                <Upload className="w-5 h-5" />
+              </div>
+              <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                Drop PDFs or Screenshots here, click to browse, or press <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-[11px]">Ctrl+V</kbd>
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                Files stay strictly in local browser memory (never stored in Supabase/MongoDB) and are deleted when you close the app.
+              </div>
             </div>
-            <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
-              Drop PDFs or Screenshots here, click to browse, or press <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-[11px]">Ctrl+V</kbd>
+          </DropZone>
+        ) : (
+          <DropZone
+            accept=".pdf,image/*"
+            multiple
+            onFiles={(fl) => void handleFilesAdded(fl)}
+            className="rounded-2xl border border-indigo-500/30 bg-indigo-500/5 p-3.5 space-y-3 transition-all"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                <span>
+                  Ready in Local Memory ({pdfs.length} PDF{pdfs.length !== 1 ? 's' : ''}, {images.length} Image{images.length !== 1 ? 's' : ''})
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold"
+                >
+                  <Upload className="w-3 h-3" />
+                  Add More / Drop
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    for (const im of images) URL.revokeObjectURL(im.previewUrl);
+                    setPdfs([]);
+                    setImages([]);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-rose-500"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Clear All
+                </button>
+              </div>
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              Files stay strictly in local browser memory (never uploaded to Supabase/MongoDB). PDFs self-destruct in 30 seconds.
-            </div>
-          </div>
-        </DropZone>
 
-        {/* Active Local PDFs (with 30s countdown) */}
-        {pdfs.length > 0 && (
-          <div className="space-y-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Ephemeral PDFs in Memory ({pdfs.length})
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {pdfs.map((p) => {
-                const secsLeft = Math.max(0, Math.ceil((p.expiresAt - nowMs) / 1000));
-                return (
+            {pdfs.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {pdfs.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs"
+                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-lightCard dark:bg-darkCard border border-amber-500/30 text-xs shadow-2xs"
                   >
                     <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                     <div className="min-w-0">
@@ -381,61 +399,51 @@ export const AgenticWorkspacePage: React.FC = () => {
                         {p.name}
                       </div>
                       <div className="text-[10px] text-slate-500">
-                        {p.pageCount} pages · {(p.sizeBytes / 1024).toFixed(0)} KB
+                        {p.pageCount} pages · {(p.sizeBytes / 1024).toFixed(0)} KB · Local
                       </div>
                     </div>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 font-mono text-[11px] font-bold">
-                      <Clock className="w-3 h-3" />
-                      {secsLeft}s
-                    </span>
                     <button
                       type="button"
                       onClick={() => purgePdfNow(p.id)}
-                      title="Purge PDF now"
+                      title="Remove PDF"
                       className="p-1 rounded-lg hover:bg-rose-500/15 text-slate-400 hover:text-rose-500"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+                ))}
+              </div>
+            )}
 
-        {/* Active Local Screenshots */}
-        {images.length > 0 && (
-          <div className="space-y-2">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Local Screenshots ({images.length})
-            </div>
-            <div className="flex flex-wrap gap-2.5">
-              {images.map((im) => (
-                <div
-                  key={im.id}
-                  className="relative group rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 w-28 h-20"
-                >
-                  <img
-                    src={im.previewUrl}
-                    alt={im.name}
-                    className="w-full h-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeImage(im.id)}
-                    title="Remove screenshot"
-                    className="absolute top-1 right-1 p-1 rounded-md bg-black/70 text-white opacity-80 hover:opacity-100"
+            {images.length > 0 && (
+              <div className="flex flex-wrap gap-2.5">
+                {images.map((im) => (
+                  <div
+                    key={im.id}
+                    className="relative group rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 w-28 h-20"
                   >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                  <div className="absolute bottom-0 inset-x-0 px-1.5 py-0.5 bg-black/60 text-[9px] text-white truncate flex items-center gap-1">
-                    <ImageIcon className="w-2.5 h-2.5 shrink-0" />
-                    <span className="truncate">{im.name}</span>
+                    <img
+                      src={im.previewUrl}
+                      alt={im.name}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeImage(im.id)}
+                      title="Remove screenshot"
+                      className="absolute top-1 right-1 p-1 rounded-md bg-black/70 text-white opacity-80 hover:opacity-100"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                    <div className="absolute bottom-0 inset-x-0 px-1.5 py-0.5 bg-black/60 text-[9px] text-white truncate flex items-center gap-1">
+                      <ImageIcon className="w-2.5 h-2.5 shrink-0" />
+                      <span className="truncate">{im.name}</span>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          </div>
+                ))}
+              </div>
+            )}
+          </DropZone>
         )}
 
         {/* Goal Prompt & Agent Controls */}
