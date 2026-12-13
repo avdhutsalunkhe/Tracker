@@ -32,7 +32,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch, onOpenAuth }) => {
   const currentLoc = findNavLocation(location.pathname);
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-white/95 dark:bg-[#0B1120]/90 backdrop-blur-xl border-b border-lightBorder dark:border-darkBorder shadow-[0_1px_12px_rgba(15,23,42,0.04)] dark:shadow-[0_1px_12px_rgba(0,0,0,0.3)]">
+    <header className="sticky top-0 z-30 w-full bg-[#FCFBF8]/95 dark:bg-darkCard/95 backdrop-blur-xl border-b border-lightBorder dark:border-darkBorder shadow-[0_1px_8px_rgba(30,24,16,0.04)] dark:shadow-[0_1px_12px_rgba(0,0,0,0.3)]">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Mobile Brand Logo / Title */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">

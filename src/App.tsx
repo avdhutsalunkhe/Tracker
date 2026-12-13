@@ -269,7 +269,7 @@ const AppContent: React.FC = () => {
     }
 
     return (
-      <div className="min-h-screen flex flex-col bg-lightBg dark:bg-darkBg text-slate-900 dark:text-slate-100 transition-colors bg-[radial-gradient(ellipse_at_top,_rgba(249,115,22,0.06),_transparent_55%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(249,115,22,0.09),_transparent_50%)]">
+      <div className="min-h-screen flex flex-col bg-lightBg dark:bg-darkBg text-slate-800 dark:text-slate-100 transition-colors bg-[radial-gradient(ellipse_at_top,_rgba(194,94,26,0.035),_transparent_60%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(217,119,43,0.06),_transparent_55%)]">
       {/* Persistent App Header */}
       <Header
         onOpenSearch={() => setIsSearchOpen(true)}

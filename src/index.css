@@ -4,10 +4,10 @@
 
 @layer base {
   * {
-    border-color: theme('colors.slate.200');
+    border-color: #E5DED2;
   }
   .dark * {
-    border-color: #1F2A40;
+    border-color: #2C2E3B;
   }
   html {
     -webkit-font-smoothing: antialiased;
