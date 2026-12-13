@@ -1713,7 +1713,7 @@ Return ONLY valid JSON:
       <div id="ai-future-trend-panel">
         <AiFutureTrendPanel
           symbol={quote?.symbol || symbol}
-          interval={activeTf.interval}
+          interval={tfId}
           candles={chartData}
           externalTriggerCount={forecastTrigger}
         />

@@ -1,5 +1,3 @@
-import { apiUrl } from './apiBase';
-
 export interface OpenLibraryBookResult {
   key: string;
   title: string;
@@ -460,90 +458,6 @@ export async function fetchHuggingFaceMmluQuestions(
       explanation: `MMLU (${config}) · Correct Option: (${correctKey}) ${choices[ansIdx] || ''}`,
     };
   });
-}
-
-// ─── MFAPI.in Indian Mutual Funds API (REST) ────────────────────────────────
-export interface MutualFundSearchItem {
-  schemeCode: number;
-  schemeName: string;
-}
-
-export interface MutualFundNavPoint {
-  date: string;
-  nav: number;
-}
-
-export interface MutualFundDetails {
-  schemeCode: number;
-  schemeName: string;
-  fundHouse: string;
-  schemeCategory: string;
-  schemeType: string;
-  latestNav: number;
-  latestDate: string;
-  dayChangePct: number | null;
-  monthChangePct: number | null;
-  yearChangePct: number | null;
-  history: MutualFundNavPoint[];
-}
-
-export async function searchMutualFunds(query: string): Promise<MutualFundSearchItem[]> {
-  const q = query.trim();
-  if (!q) return [];
-  const res = await fetch(apiUrl(`/api/mf-nav?q=${encodeURIComponent(q)}`));
-  if (!res.ok) throw new Error(`MFAPI search error (${res.status})`);
-  const data = await res.json();
-  return Array.isArray(data)
-    ? data.slice(0, 20).map((item: any) => ({
-        schemeCode: Number(item.schemeCode),
-        schemeName: String(item.schemeName || ''),
-      }))
-    : [];
-}
-
-/**
- * MFAPI.in (REST via /api/mf-nav proxy to avoid browser CORS):
- * https://api.mfapi.in/mf/119551
- */
-export async function fetchMutualFundNav(schemeCode: string | number): Promise<MutualFundDetails> {
-  const res = await fetch(apiUrl(`/api/mf-nav?code=${encodeURIComponent(String(schemeCode).trim())}`));
-  if (!res.ok) throw new Error(`MFAPI error (${res.status})`);
-  const json = await res.json();
-  const meta = json?.meta || {};
-  const rawData = Array.isArray(json?.data) ? json.data : [];
-  if (rawData.length === 0) {
-    throw new Error('No NAV history found for this scheme code.');
-  }
-
-  const parsed: MutualFundNavPoint[] = rawData
-    .slice(0, 365)
-    .map((pt: any) => ({
-      date: String(pt.date || ''),
-      nav: Number(pt.nav),
-    }))
-    .filter((pt: MutualFundNavPoint) => !Number.isNaN(pt.nav));
-
-  const latest = parsed[0];
-  const prevDay = parsed[1];
-  const monthAgo = parsed[Math.min(21, parsed.length - 1)];
-  const yearAgo = parsed[Math.min(250, parsed.length - 1)];
-
-  const pct = (base?: MutualFundNavPoint) =>
-    base && base.nav > 0 ? Number((((latest.nav - base.nav) / base.nav) * 100).toFixed(2)) : null;
-
-  return {
-    schemeCode: Number(meta.scheme_code || schemeCode),
-    schemeName: String(meta.scheme_name || `Scheme #${schemeCode}`),
-    fundHouse: String(meta.fund_house || 'N/A'),
-    schemeCategory: String(meta.scheme_category || 'N/A'),
-    schemeType: String(meta.scheme_type || 'N/A'),
-    latestNav: latest.nav,
-    latestDate: latest.date,
-    dayChangePct: prevDay ? pct(prevDay) : null,
-    monthChangePct: parsed.length > 15 ? pct(monthAgo) : null,
-    yearChangePct: parsed.length > 180 ? pct(yearAgo) : null,
-    history: parsed.slice(0, 60).reverse(),
-  };
 }
 
 // ─── Wikibooks & Gutendex (100% Free Full-Text Books Worldwide / India) ──────
