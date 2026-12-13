@@ -214,7 +214,12 @@ export async function callFreeAi(
       ''
     ).trim();
     if (groqKey) {
-      for (const groqModel of ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b']) {
+      for (const groqModel of [
+        'llama-3.3-70b-versatile',
+        'qwen/qwen3.8-27b',
+        'openai/gpt-oss-120b',
+        'llama-3.1-8b-instant',
+      ]) {
         const resp = await fetchWithTimeout(
           'https://api.groq.com/openai/v1/chat/completions',
           {
@@ -285,6 +290,48 @@ export async function callFreeAi(
   }
 
   return null;
+}
+
+/**
+ * Processes uploaded .md or PDF-converted notes using Groq AI (VITE_GROQ_API_KEY):
+ * cleans OCR/formatting, structures headings, tables, LaTeX, callouts, and code blocks
+ * so they render cleanly in Notes & BookReader.
+ */
+export async function processUploadedNotesWithGroq(
+  rawMarkdown: string,
+  fileName: string,
+  topicName?: string
+): Promise<{ title: string; processedMarkdown: string; usedAi: boolean }> {
+  const cleanFallbackTitle = fileName.replace(/\.(md|markdown|txt|pdf)$/i, '').replace(/[_-]+/g, ' ').trim();
+  const clipped = rawMarkdown.trim().slice(0, 14000);
+  if (clipped.length < 40) {
+    return { title: cleanFallbackTitle, processedMarkdown: rawMarkdown, usedAi: false };
+  }
+
+  const sysPrompt =
+    'You are an expert GATE & Technical Notes formatter. Rewrite and structure the uploaded raw study notes into clean, publication-grade Markdown:\n' +
+    '- Start with a clear `# Title` on the first line.\n' +
+    '- Organize into logical `##` sections with crisp bullet points, comparison tables where helpful, and `> Key Takeaway:` callouts.\n' +
+    '- Preserve ALL technical facts, formulas (use proper `$...$` / `$$...$$` LaTeX), and code blocks (fix syntax/indentation if broken).\n' +
+    '- Do NOT invent unrelated content or drop important formulas/definitions.\n' +
+    'Return ONLY the clean Markdown document.';
+
+  const usrPrompt = `Topic: "${topicName || cleanFallbackTitle}"\nOriginal File: "${fileName}"\n\nRaw Notes:\n${clipped}`;
+
+  const aiRes = await callFreeAi(sysPrompt, usrPrompt, 3200);
+  if (!aiRes?.text || aiRes.text.trim().length < 50) {
+    return { title: cleanFallbackTitle, processedMarkdown: rawMarkdown, usedAi: false };
+  }
+
+  const processed = aiRes.text.trim();
+  const h1Match = processed.match(/^#\s+(.+)$/m);
+  const extractedTitle = h1Match ? h1Match[1].replace(/[*`]/g, '').trim() : cleanFallbackTitle;
+  const remainder = rawMarkdown.trim().slice(14000);
+  return {
+    title: extractedTitle || cleanFallbackTitle,
+    processedMarkdown: remainder ? `${processed}\n\n---\n\n${remainder}` : processed,
+    usedAi: true,
+  };
 }
 
 /**

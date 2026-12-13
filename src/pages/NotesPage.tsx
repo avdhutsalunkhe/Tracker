@@ -51,6 +51,7 @@ import {
   formatFileSize,
 } from '../lib/studyDocuments';
 import { MD_SAMPLE_NOTES, MD_SAMPLE_DPP, MD_SAMPLE_PYQ } from '../lib/mdSamples';
+import { processUploadedNotesWithGroq } from '../lib/summarizer';
 import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
 import {
   FileText,
@@ -730,15 +731,45 @@ export const NotesPage: React.FC = () => {
     try {
       const subj = subjectMap.get(activeTopic.subject_id);
       const paper = subj ? getSubjectPaper(subj.id, subj.name) : 'DA';
+      let aiProcessedCount = 0;
       for (const rawFile of files) {
         let fileToUpload = rawFile;
-        if (rawFile.name.toLowerCase().endsWith('.pdf')) {
+        const lowerName = rawFile.name.toLowerCase();
+        const isTextOrPdf =
+          lowerName.endsWith('.pdf') ||
+          lowerName.endsWith('.md') ||
+          lowerName.endsWith('.markdown') ||
+          lowerName.endsWith('.txt');
+
+        let rawText = '';
+        if (lowerName.endsWith('.pdf')) {
           const converted = await convertPdfToMarkdown(rawFile);
+          rawText = converted.markdown;
+        } else if (isTextOrPdf) {
+          rawText = await rawFile.text();
+        }
+
+        if (isTextOrPdf && rawText.trim() && uploadCategory === 'Notes') {
+          const processed = await processUploadedNotesWithGroq(
+            rawText,
+            rawFile.name,
+            activeTopic.topic_name
+          );
+          if (processed.usedAi) aiProcessedCount += 1;
+          const baseName = (processed.title || rawFile.name.replace(/\.[^.]+$/, ''))
+            .replace(/[^a-z0-9\s_-]+/gi, '')
+            .trim()
+            .slice(0, 60) || 'notes';
+          fileToUpload = new File([processed.processedMarkdown], `${baseName}.md`, {
+            type: 'text/markdown;charset=utf-8',
+          });
+        } else if (lowerName.endsWith('.pdf')) {
           const mdName = rawFile.name.replace(/\.pdf$/i, '.md');
-          fileToUpload = new File([converted.markdown], mdName, {
+          fileToUpload = new File([rawText], mdName, {
             type: 'text/markdown;charset=utf-8',
           });
         }
+
         const doc = await uploadStudyDocument({
           userId,
           file: fileToUpload,
@@ -755,8 +786,10 @@ export const NotesPage: React.FC = () => {
       }
       showToast({
         type: 'success',
-        title: 'Uploaded',
-        message: `Added ${files.length} ${uploadCategory} file${files.length === 1 ? '' : 's'} to ${activeTopic.topic_name}.`,
+        title: aiProcessedCount > 0 ? 'Processed with Groq AI & Uploaded' : 'Uploaded',
+        message: `Added ${files.length} ${uploadCategory} file${files.length === 1 ? '' : 's'} to ${activeTopic.topic_name}${
+          aiProcessedCount > 0 ? ` (${aiProcessedCount} structured by AI)` : ''
+        }.`,
       });
       setShowUploadBar(false);
     } catch (err: unknown) {
