@@ -80,6 +80,115 @@ export async function searchOpenLibraryBooks(
 }
 
 /**
+ * Fetches full text (from Internet Archive `_djvu.txt` when public) or Open Library
+ * work metadata/TOC/description and formats it as Markdown for BookReaderPage (`/reader`).
+ */
+export async function fetchOpenLibraryBookMarkdown(
+  book: OpenLibraryBookResult
+): Promise<{ markdown: string; isFullText: boolean }> {
+  const header = [
+    `# ${book.title}`,
+    book.authors.length > 0 ? `**Authors:** ${book.authors.join(', ')}` : '',
+    book.firstPublishYear ? `**First Published:** ${book.firstPublishYear}` : '',
+    book.isbn ? `**ISBN:** \`${book.isbn}\`` : '',
+    `> Source: [Open Library](${book.openLibraryUrl})${
+      book.iaId ? ` · [Internet Archive](https://archive.org/details/${book.iaId})` : ''
+    }`,
+    '',
+    '---',
+    '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  // 1. Try fetching public full text from Internet Archive metadata
+  if (book.iaId) {
+    try {
+      const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(book.iaId)}`);
+      if (metaRes.ok) {
+        const meta = await metaRes.json();
+        const files: Array<{ name?: string; format?: string }> = Array.isArray(meta?.files)
+          ? meta.files
+          : [];
+        const txtFile =
+          files.find((f) => typeof f.name === 'string' && f.name.endsWith('_djvu.txt')) ||
+          files.find((f) => typeof f.name === 'string' && f.name.endsWith('.txt'));
+
+        if (txtFile?.name) {
+          const txtRes = await fetch(
+            `https://archive.org/download/${encodeURIComponent(book.iaId)}/${encodeURIComponent(
+              txtFile.name
+            )}`
+          );
+          if (txtRes.ok) {
+            const rawText = await txtRes.text();
+            if (rawText && rawText.trim().length > 200) {
+              const cleaned = rawText
+                .replace(/\r\n/g, '\n')
+                .replace(/\f+/g, '\n\n---\n\n')
+                .replace(/\n{3,}/g, '\n\n')
+                .slice(0, 140_000);
+              return {
+                markdown: `${header}${cleaned}`,
+                isFullText: true,
+              };
+            }
+          }
+        }
+      }
+    } catch {
+      // fall through to Open Library Work metadata
+    }
+  }
+
+  // 2. Fallback: fetch Open Library Work details (description, subjects, excerpts)
+  let workBody = '';
+  if (book.key && book.key.startsWith('/works/')) {
+    try {
+      const workRes = await fetch(`https://openlibrary.org${book.key}.json`);
+      if (workRes.ok) {
+        const work = await workRes.json();
+        const desc =
+          typeof work?.description === 'string'
+            ? work.description
+            : typeof work?.description?.value === 'string'
+            ? work.description.value
+            : '';
+        const subjects: string[] = Array.isArray(work?.subjects)
+          ? work.subjects.slice(0, 15).map(String)
+          : [];
+
+        const parts: string[] = [];
+        if (desc.trim()) {
+          parts.push(`## Overview\n\n${desc.trim()}`);
+        }
+        if (subjects.length > 0) {
+          parts.push(`## Key Topics Covered\n\n${subjects.map((s) => `- ${s}`).join('\n')}`);
+        }
+        if (book.iaId) {
+          parts.push(
+            `## Full Book Access\n\nThis title is a borrow/protected edition on Internet Archive, so raw `.concat(
+              `text extraction is restricted by copyright. You can still read the scanned pages directly on `
+            ).concat(`[Internet Archive](https://archive.org/details/${book.iaId}) or use **AI Short Summary / Quiz** in this reader!`)
+          );
+        }
+        workBody = parts.join('\n\n');
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return {
+    markdown:
+      header +
+      (workBody ||
+        `## Book Notes\n\nOpen this book on [Open Library](${book.openLibraryUrl}) to read or borrow it.`),
+    isFullText: false,
+  };
+}
+
+/**
  * Free Dictionary API (REST):
  * https://api.dictionaryapi.dev/api/v2/entries/en/...
  */

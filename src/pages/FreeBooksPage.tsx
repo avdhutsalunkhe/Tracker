@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   BookMarked,
   BookOpen,
   Bookmark,
   ExternalLink,
+  FileText,
   Loader2,
   Maximize2,
   Minimize2,
@@ -12,7 +14,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { pullCloudState, pushCloudState } from '../lib/cloudSync';
-import { OpenLibraryBookResult, searchOpenLibraryBooks } from '../lib/freeReferenceApis';
+import {
+  OpenLibraryBookResult,
+  fetchOpenLibraryBookMarkdown,
+  searchOpenLibraryBooks,
+} from '../lib/freeReferenceApis';
 
 const QUICK_TOPICS = [
   'Python',
@@ -29,10 +35,12 @@ const QUICK_TOPICS = [
 const BOOKMARKS_KEY = 'avdhut_free_books_bookmarks_v1';
 
 export const FreeBooksPage: React.FC = () => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [query, setQuery] = useState('python');
   const [onlyReadable, setOnlyReadable] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [openingNotesKey, setOpeningNotesKey] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [books, setBooks] = useState<OpenLibraryBookResult[]>([]);
   const [activeBook, setActiveBook] = useState<OpenLibraryBookResult | null>(null);
@@ -97,6 +105,26 @@ export const FreeBooksPage: React.FC = () => {
     }
     if (user?.id) {
       pushCloudState(user.id, 'free_books_bookmarks', next, 300);
+    }
+  };
+
+  const handleOpenInNotesReader = async (book: OpenLibraryBookResult) => {
+    setOpeningNotesKey(book.key);
+    try {
+      const { markdown, isFullText } = await fetchOpenLibraryBookMarkdown(book);
+      navigate('/reader', {
+        state: {
+          title: book.title,
+          subtitle: isFullText
+            ? `${book.authors[0] || 'Open Library'} · Full Text`
+            : `${book.authors[0] || 'Open Library'} · Book Notes`,
+          markdown,
+          sourceUrl: book.openLibraryUrl,
+          fileType: 'md',
+        },
+      });
+    } finally {
+      setOpeningNotesKey(null);
     }
   };
 
@@ -207,7 +235,7 @@ export const FreeBooksPage: React.FC = () => {
       {activeBook && activeBook.iaId && (
         <div
           className={`rounded-2xl bg-white dark:bg-darkCard border border-indigo-500/40 shadow-xl overflow-hidden flex flex-col ${
-            fullscreen ? 'fixed inset-3 z-50' : 'h-[72vh] min-h-[460px]'
+            fullscreen ? 'fixed inset-2 sm:inset-3 z-[60]' : 'h-[72vh] min-h-[460px]'
           }`}
         >
           <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900">
@@ -220,6 +248,20 @@ export const FreeBooksPage: React.FC = () => {
               )}
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={openingNotesKey === activeBook.key}
+                onClick={() => void handleOpenInNotesReader(activeBook)}
+                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                title="Open in Book Reader (Notes, Summary, Mind Map & Audio)"
+              >
+                {openingNotesKey === activeBook.key ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <FileText className="w-3 h-3" />
+                )}
+                <span>Open in Notes Reader</span>
+              </button>
               <a
                 href={`https://archive.org/details/${activeBook.iaId}`}
                 target="_blank"
@@ -336,6 +378,20 @@ export const FreeBooksPage: React.FC = () => {
                       View Metadata
                     </a>
                   )}
+
+                  <button
+                    type="button"
+                    disabled={openingNotesKey === b.key}
+                    onClick={() => void handleOpenInNotesReader(b)}
+                    title="Open in Book Reader (Notes, Summary, Mind Map & Audio)"
+                    className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-indigo-600 hover:border-indigo-400 transition-colors disabled:opacity-50"
+                  >
+                    {openingNotesKey === b.key ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5" />
+                    )}
+                  </button>
 
                   <button
                     type="button"
