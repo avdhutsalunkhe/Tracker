@@ -587,22 +587,57 @@ export async function searchWikibooks(query: string, limit = 12): Promise<FreeFu
 }
 
 export async function fetchWikibooksMarkdown(title: string): Promise<string> {
-  const url = `https://en.wikibooks.org/w/api.php?action=query&prop=extracts&explaintext=1&titles=${encodeURIComponent(
-    title
-  )}&format=json&origin=*`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Wikibooks extract error (${res.status})`);
-  const data = await res.json();
-  const pages = data?.query?.pages || {};
-  const firstPage: any = Object.values(pages)[0];
-  const extract = String(firstPage?.extract || '').trim();
-  const formatted = extract
+  const fetchExtract = async (pageTitle: string): Promise<string> => {
+    const url = `https://en.wikibooks.org/w/api.php?action=query&prop=extracts&explaintext=1&titles=${encodeURIComponent(
+      pageTitle
+    )}&format=json&origin=*`;
+    const res = await fetch(url);
+    if (!res.ok) return '';
+    const data = await res.json();
+    const pages = data?.query?.pages || {};
+    const firstPage: any = Object.values(pages)[0];
+    return String(firstPage?.extract || '').trim();
+  };
+
+  let combined = await fetchExtract(title);
+
+  // If the root Wikibook page is just a short TOC/intro, pull the first 5 sub-chapters automatically
+  if (combined.length < 600) {
+    try {
+      const subUrl = `https://en.wikibooks.org/w/api.php?action=query&list=allpages&apprefix=${encodeURIComponent(
+        `${title}/`
+      )}&aplimit=6&format=json&origin=*`;
+      const subRes = await fetch(subUrl);
+      if (subRes.ok) {
+        const subData = await subRes.json();
+        const subPages: Array<{ title?: string }> = Array.isArray(subData?.query?.allpages)
+          ? subData.query.allpages
+          : [];
+        const chapters: string[] = [];
+        for (const sp of subPages.slice(0, 5)) {
+          if (!sp.title) continue;
+          const chText = await fetchExtract(sp.title);
+          if (chText.length > 80) {
+            const chName = sp.title.replace(`${title}/`, '');
+            chapters.push(`## ${chName}\n\n${chText}`);
+          }
+        }
+        if (chapters.length > 0) {
+          combined = `${combined ? `${combined}\n\n---\n\n` : ''}${chapters.join('\n\n---\n\n')}`;
+        }
+      }
+    } catch {
+      // ignore subpage fetch error
+    }
+  }
+
+  const formatted = combined
     .replace(/^===+\s*(.+?)\s*===+$/gm, '### $1')
     .replace(/^==\s*(.+?)\s*==$/gm, '## $1')
     .replace(/\n{3,}/g, '\n\n');
   return `# ${title}\n\n> Source: [Wikibooks Open Textbook](https://en.wikibooks.org/wiki/${encodeURIComponent(
     title.replace(/\s+/g, '_')
-  )})\n\n---\n\n${formatted || 'No text content returned for this chapter.'}`;
+  )})\n\n---\n\n${formatted || `Open the full textbook on [Wikibooks](https://en.wikibooks.org/wiki/${encodeURIComponent(title.replace(/\s+/g, '_'))}).`}`;
 }
 
 /**

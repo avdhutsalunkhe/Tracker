@@ -126,10 +126,15 @@ export const FreeBooksPage: React.FC = () => {
   const handleOpenFreeBookInReader = async (book: FreeFullBookResult) => {
     setOpeningNotesKey(book.id);
     try {
-      const markdown =
-        book.source === 'wikibooks'
-          ? await fetchWikibooksMarkdown(book.title)
-          : await fetchGutendexMarkdown(book);
+      let markdown = '';
+      try {
+        markdown =
+          book.source === 'wikibooks'
+            ? await fetchWikibooksMarkdown(book.title)
+            : await fetchGutendexMarkdown(book);
+      } catch {
+        markdown = `# ${book.title}\n\n> Source: [Open Book Link](${book.webUrl})\n\n${book.subtitle || ''}`;
+      }
       navigate('/reader', {
         state: {
           title: book.title,
@@ -150,7 +155,15 @@ export const FreeBooksPage: React.FC = () => {
   const handleOpenInNotesReader = async (book: OpenLibraryBookResult) => {
     setOpeningNotesKey(book.key);
     try {
-      const { markdown, isFullText } = await fetchOpenLibraryBookMarkdown(book);
+      let markdown = '';
+      let isFullText = false;
+      try {
+        const res = await fetchOpenLibraryBookMarkdown(book);
+        markdown = res.markdown;
+        isFullText = res.isFullText;
+      } catch {
+        markdown = `# ${book.title}\n\n> Source: [Open Library](${book.openLibraryUrl})`;
+      }
       navigate('/reader', {
         state: {
           title: book.title,
