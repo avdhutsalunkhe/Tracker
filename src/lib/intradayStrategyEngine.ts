@@ -12,7 +12,8 @@ export type IntradayStrategyId =
   | 'scalping'
   | 'reversal'
   | 'orb'
-  | 'ma_crossover';
+  | 'ma_crossover'
+  | 'first_hour_wick';
 
 export interface StrategyEvaluation {
   id: IntradayStrategyId;
@@ -380,7 +381,107 @@ export function evaluateIntradayStrategies(params: {
     resistances,
   };
 
-  const ranked = [momEval, brkEval, scalpEval, revEval, orbEval, maEval].sort(
+  // ── 7. FIRST-HOUR WICK REJECTION (9:15–10:15 AM ROOF / FLOOR) ─────────────
+  // Aggregate 9:15–10:15 IST candles into the first 1-hour candle
+  const istMinsOf = (tsSec: number) => {
+    const parts = new Date(tsSec * 1000)
+      .toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      .split(':');
+    return Number(parts[0] || 0) * 60 + Number(parts[1] || 0);
+  };
+  const fhCandles = candles.filter((c) => {
+    const m = istMinsOf(c.ts);
+    return m >= 555 && m < 615; // 09:15 (555) to 10:15 (615)
+  });
+  const firstHourSet = fhCandles.length > 0 ? fhCandles : candles.slice(0, Math.min(12, candles.length));
+  const fhOpen = firstHourSet[0].open;
+  const fhClose = firstHourSet[firstHourSet.length - 1].close;
+  const fhHigh = Math.max(...firstHourSet.map((c) => c.high));
+  const fhLow = Math.min(...firstHourSet.map((c) => c.low));
+  const fhBodyTop = Math.max(fhOpen, fhClose);
+  const fhBodyBottom = Math.min(fhOpen, fhClose);
+  const fhBody = fhBodyTop - fhBodyBottom;
+  const fhRange = Math.max(0.05, fhHigh - fhLow);
+  const upperWick = fhHigh - fhBodyTop;
+  const lowerWick = fhBodyBottom - fhLow;
+  const isDojiIndecision = fhBody < fhRange * 0.08 && upperWick > 0 && lowerWick > 0;
+  const roofValid = !isDojiIndecision && upperWick > fhRange * 0.05;
+  const floorValid = !isDojiIndecision && lowerWick > fhRange * 0.05;
+
+  let fhScore = 58;
+  let fhAction: 'BUY' | 'SELL' | 'HOLD' = 'HOLD';
+  let fhSub = '9:15–10:15 Roof & Floor Zone Watch';
+  let fhSetup = `Roof: ₹${fhBodyTop.toFixed(1)}–₹${fhHigh.toFixed(1)} | Floor: ₹${fhLow.toFixed(1)}–₹${fhBodyBottom.toFixed(1)}.`;
+  let fhEntry = `Roof ₹${fhBodyTop.toFixed(2)} / Floor ₹${fhBodyBottom.toFixed(2)}`;
+  let fhSl = `Outside zone (₹${fhHigh.toFixed(2)} / ₹${fhLow.toFixed(2)})`;
+  let fhT1 = '1:2 Risk-Reward';
+  let fhT2 = '1:2.5 Risk-Reward';
+
+  const prevIsRed = prev.close < prev.open;
+  const prevIsGreen = prev.close > prev.open;
+  const roofTouched = roofValid && prev.high >= fhBodyTop && prev.low <= fhHigh;
+  const floorTouched = floorValid && prev.low <= fhBodyBottom && prev.high >= fhLow;
+
+  if (isDojiIndecision) {
+    fhScore = 30;
+    fhSub = 'Indecision Doji (No Body) — Skip';
+    fhSetup = 'First-hour candle has negligible body with wicks on both sides; rules advise skipping.';
+  } else if (roofTouched && prevIsRed && last.close < prev.low) {
+    fhScore = 91;
+    fhAction = 'SELL';
+    fhSub = 'Roof Wick Rejection + Bearish Confirmation';
+    const slPrice = fhHigh + Math.max(0.5, fhRange * 0.05);
+    const risk = Math.max(0.5, slPrice - last.close);
+    fhEntry = `₹${last.close.toFixed(2)}`;
+    fhSl = `₹${slPrice.toFixed(2)}`;
+    fhT1 = `₹${(last.close - risk * 2).toFixed(2)}`;
+    fhT2 = `₹${(last.close - risk * 2.5).toFixed(2)}`;
+    fhSetup = `Red signal in Roof (₹${fhBodyTop.toFixed(1)}–₹${fhHigh.toFixed(1)}) confirmed below ₹${prev.low.toFixed(2)}.`;
+  } else if (floorTouched && prevIsGreen && last.close > prev.high) {
+    fhScore = 91;
+    fhAction = 'BUY';
+    fhSub = 'Floor Wick Rejection + Bullish Confirmation';
+    const slPrice = fhLow - Math.max(0.5, fhRange * 0.05);
+    const risk = Math.max(0.5, last.close - slPrice);
+    fhEntry = `₹${last.close.toFixed(2)}`;
+    fhSl = `₹${slPrice.toFixed(2)}`;
+    fhT1 = `₹${(last.close + risk * 2).toFixed(2)}`;
+    fhT2 = `₹${(last.close + risk * 2.5).toFixed(2)}`;
+    fhSetup = `Green signal in Floor (₹${fhLow.toFixed(1)}–₹${fhBodyBottom.toFixed(1)}) confirmed above ₹${prev.high.toFixed(2)}.`;
+  } else if ((roofValid && price >= fhBodyTop && price <= fhHigh) || (floorValid && price >= fhLow && price <= fhBodyBottom)) {
+    fhScore = 76;
+    fhSub = price >= fhBodyTop ? 'Price in Roof Zone — Wait for Red Confirmation' : 'Price in Floor Zone — Wait for Green Confirmation';
+  }
+
+  const fhEval: StrategyEvaluation = {
+    id: 'first_hour_wick',
+    strategyName: '1st-Hour Wick (9:15–10:15)',
+    subStrategy: fhSub,
+    fitScore: fhScore,
+    action: fhAction,
+    bias: fhAction === 'BUY' ? 'Bullish' : fhAction === 'SELL' ? 'Bearish' : 'Sideways',
+    confidence: fhScore >= 85 ? 'High' : fhScore >= 70 ? 'Medium' : 'Low',
+    entryZone: fhEntry,
+    stopLoss: fhSl,
+    target1: fhT1,
+    target2: fhT2,
+    riskReward: '1:2.0',
+    holdTime: '30 mins – 2 hrs',
+    winRateProfile: '40%+ WR profitable at 1:2 RR',
+    setupDetected: fhSetup,
+    executionRule:
+      'Mark 9:15–10:15 upper wick (Roof) & lower wick (Floor). On 5m, wait for big signal candle + next candle close beyond it; SL outside wick, Target ≥ 2x risk.',
+    caution: 'Skip if candle has no wick on that side or is an indecision doji; never skip the stop loss on trending days.',
+    supports: floorValid ? [`₹${fhLow.toFixed(1)}–₹${fhBodyBottom.toFixed(1)} (1H Floor)`, ...supports.slice(0, 1)] : supports,
+    resistances: roofValid ? [`₹${fhBodyTop.toFixed(1)}–₹${fhHigh.toFixed(1)} (1H Roof)`, ...resistances.slice(0, 1)] : resistances,
+  };
+
+  const ranked = [momEval, brkEval, scalpEval, revEval, orbEval, maEval, fhEval].sort(
     (a, b) => b.fitScore - a.fitScore
   );
 

@@ -10,7 +10,7 @@ import {
   ReferenceLine,
   CartesianGrid,
 } from 'recharts';
-import { Sparkles, Loader2, TrendingUp, TrendingDown, Minus, Database } from 'lucide-react';
+import { Sparkles, Loader2, TrendingUp, TrendingDown, Minus, Database, Newspaper, ExternalLink } from 'lucide-react';
 import { apiUrl } from '../../lib/apiBase';
 import { callGeminiOnly } from '../../lib/summarizer';
 
@@ -21,6 +21,12 @@ export interface ForecastChartPoint {
   range?: [number, number];
 }
 
+export interface ForecastNewsItem {
+  title: string;
+  publisher: string;
+  link: string;
+}
+
 export interface StoredAiForecast {
   _id?: string;
   symbol: string;
@@ -28,6 +34,8 @@ export interface StoredAiForecast {
   currentPrice: number;
   targetPrice: number;
   trend: 'Bullish' | 'Bearish' | 'Sideways';
+  tomorrowOutlook?: string;
+  newsUsed?: ForecastNewsItem[];
   confidence: number;
   reasoning: string;
   points: ForecastChartPoint[];
@@ -90,23 +98,50 @@ export const AiFutureTrendPanel: React.FC<AiFutureTrendPanelProps> = ({
       const avgRange =
         recent.reduce((acc, c) => acc + Math.max(0.05, c.high - c.low), 0) / recent.length;
 
+      // Fetch latest company & market news for Tomorrow Market Prediction
+      let newsUsed: ForecastNewsItem[] = [];
+      try {
+        const newsResp = await fetch(
+          apiUrl(`/api/stock-universe?mode=fundamentals&symbol=${encodeURIComponent(symbol)}`)
+        );
+        if (newsResp.ok) {
+          const newsJson = await newsResp.json();
+          if (Array.isArray(newsJson?.news)) {
+            newsUsed = newsJson.news.slice(0, 5).map((n: any) => ({
+              title: String(n.title || ''),
+              publisher: String(n.publisher || ''),
+              link: String(n.link || ''),
+            })).filter((n: ForecastNewsItem) => n.title);
+          }
+        }
+      } catch {
+        // non-fatal if news fetch fails
+      }
+
       const compactCloses = recent.map((c) => Number(c.close.toFixed(2)));
+      const newsSummary = newsUsed.length > 0
+        ? newsUsed.map((n, i) => `${i + 1}. ${n.title} (${n.publisher})`).join('\n')
+        : 'No breaking company news available; rely on price action & momentum.';
+
       const sysPrompt =
-        'You are a quantitative Indian stock market forecaster. Given recent closing prices for an NSE/BSE stock, ' +
-        'predict the next 12 steps. Return ONLY valid JSON (no markdown fences): ' +
-        '{"trend":"Bullish|Bearish|Sideways","confidence":78,"targetPrice":310.5,"reasoning":"concise 2-sentence technical reason","steps":[306.5,307.1,...12 numbers]}.';
+        'You are a quantitative Indian stock market forecaster. Given recent closing prices and latest news headlines for an NSE/BSE stock, ' +
+        'predict the next 12 steps AND tomorrow\'s market outlook. Return ONLY valid JSON (no markdown fences): ' +
+        '{"trend":"Bullish|Bearish|Sideways","confidence":78,"targetPrice":310.5,"tomorrowOutlook":"Gap-Up / Bullish or Gap-Down / Bearish or Range-Bound with key tomorrow levels & news impact","reasoning":"concise 2-sentence technical + news reason","steps":[306.5,307.1,...12 numbers]}.';
       const usrPrompt = `Symbol: ${symbol} | Interval: ${interval} | Last Price: ${lastPrice.toFixed(
         2
-      )} | Recent % Change: ${pctMove.toFixed(2)}% | Last 24 Closes: ${JSON.stringify(compactCloses)}`;
+      )} | Recent % Change: ${pctMove.toFixed(2)}% | Last 24 Closes: ${JSON.stringify(
+        compactCloses
+      )}\n\nLatest News Headlines:\n${newsSummary}`;
 
       let trend: 'Bullish' | 'Bearish' | 'Sideways' =
         pctMove > 0.35 ? 'Bullish' : pctMove < -0.35 ? 'Bearish' : 'Sideways';
       let confidence = 72;
+      let tomorrowOutlook = `${trend} bias expected for tomorrow's session around ₹${lastPrice.toFixed(2)} based on momentum & ${newsUsed.length} news headlines.`;
       let reasoning =
-        'Momentum & volatility projection computed from recent OHLCV price action and average true range.';
+        'Momentum, volatility & news sentiment projection computed from recent OHLCV price action and latest headlines.';
       let futurePrices: number[] = [];
 
-      const aiRes = await callGeminiOnly(sysPrompt, usrPrompt, 500);
+      const aiRes = await callGeminiOnly(sysPrompt, usrPrompt, 650);
       if (aiRes) {
         try {
           const m = aiRes.match(/\{[\s\S]*\}/);
@@ -117,6 +152,9 @@ export const AiFutureTrendPanel: React.FC<AiFutureTrendPanelProps> = ({
             }
             if (typeof parsed.confidence === 'number') {
               confidence = Math.min(95, Math.max(45, Math.round(parsed.confidence)));
+            }
+            if (typeof parsed.tomorrowOutlook === 'string' && parsed.tomorrowOutlook.trim()) {
+              tomorrowOutlook = parsed.tomorrowOutlook.trim();
             }
             if (typeof parsed.reasoning === 'string' && parsed.reasoning.trim()) {
               reasoning = parsed.reasoning.trim();
@@ -171,6 +209,8 @@ export const AiFutureTrendPanel: React.FC<AiFutureTrendPanelProps> = ({
         currentPrice: Number(lastPrice.toFixed(2)),
         targetPrice,
         trend,
+        tomorrowOutlook,
+        newsUsed,
         confidence,
         reasoning,
         points,
@@ -327,6 +367,37 @@ export const AiFutureTrendPanel: React.FC<AiFutureTrendPanelProps> = ({
           <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800">
             {forecast.reasoning}
           </p>
+
+          {/* Tomorrow Market Prediction & News Catalysts */}
+          {(forecast.tomorrowOutlook || (forecast.newsUsed && forecast.newsUsed.length > 0)) && (
+            <div className="p-3 rounded-xl bg-indigo-500/5 border border-indigo-500/20 space-y-2">
+              <div className="text-[11px] font-extrabold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+                <Newspaper className="w-3.5 h-3.5" />
+                Tomorrow&apos;s Market Prediction &amp; News Sentiment
+              </div>
+              {forecast.tomorrowOutlook && (
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  {forecast.tomorrowOutlook}
+                </p>
+              )}
+              {forecast.newsUsed && forecast.newsUsed.length > 0 && (
+                <div className="space-y-1 pt-1 border-t border-indigo-500/15">
+                  {forecast.newsUsed.map((n, ni) => (
+                    <a
+                      key={ni}
+                      href={n.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 hover:text-indigo-500 truncate"
+                    >
+                      <span className="truncate">• {n.title}</span>
+                      <ExternalLink className="w-3 h-3 shrink-0 opacity-60" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {history.length > 1 && (
             <div className="flex items-center gap-1.5 flex-wrap pt-1">
