@@ -2,6 +2,11 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { clearLegacyDemoStorage } from '../lib/storage';
+import {
+  getOrCreateDeviceId,
+  registerDeviceSession,
+  fetchDeviceSessions,
+} from '../lib/deviceSessions';
 import { useToast } from './ToastContext';
 
 interface AuthContextType {
@@ -57,6 +62,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY') {
         setIsPasswordRecovery(true);
+      }
+      if (event === 'SIGNED_IN' && session?.user?.id) {
+        void registerDeviceSession(session.user.id, { clearRevoked: true });
       }
       setSession(session);
       setUser(session?.user ?? null);
@@ -250,6 +258,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { error };
     }
   };
+
+  // Register current device in Supabase & watch for remote sign-out from another device
+  useEffect(() => {
+    if (!user?.id || !isSupabaseConfigured || !supabase) return;
+    const uid = user.id;
+    const myDeviceId = getOrCreateDeviceId();
+    let cancelled = false;
+
+    const checkDevices = async () => {
+      try {
+        const res = await fetchDeviceSessions(uid);
+        if (!cancelled && res.revokedIds.includes(myDeviceId)) {
+          await supabase?.auth.signOut().catch(() => {});
+          setUser(null);
+          setSession(null);
+          showToast({
+            type: 'info',
+            title: 'Signed Out Remotely',
+            message: 'This device was signed out from another session.',
+          });
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    void registerDeviceSession(uid);
+    const heartbeatId = window.setInterval(() => {
+      void registerDeviceSession(uid);
+      void checkDevices();
+    }, 60_000);
+
+    const onRealtime = () => {
+      void checkDevices();
+    };
+    window.addEventListener('avdhut-realtime-updated', onRealtime);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(heartbeatId);
+      window.removeEventListener('avdhut-realtime-updated', onRealtime);
+    };
+  }, [user?.id, showToast]);
 
   const signOut = async () => {
     if (isSupabaseConfigured && supabase) {
