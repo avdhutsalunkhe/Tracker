@@ -48,6 +48,7 @@ import { MusicPage } from './pages/MusicPage';
 import { NewsPage } from './pages/NewsPage';
 import { AiHubPage } from './pages/AiHubPage';
 import { MovieTheaterPage } from './pages/MovieTheaterPage';
+import { FreeBooksPage } from './pages/FreeBooksPage';
 import { MdReaderPage } from './pages/MdReaderPage';
 import { IndianStocksPage } from './pages/IndianStocksPage';
 
@@ -309,6 +310,7 @@ const AppContent: React.FC = () => {
             <Route path="/movie" element={<MovieTheaterPage />} />
             <Route path="/md-reader" element={<MdReaderPage />} />
             <Route path="/md" element={<MdReaderPage />} />
+            <Route path="/books" element={<FreeBooksPage />} />
             <Route path="/stocks" element={<IndianStocksPage />} />
             <Route path="/share-target" element={<ShareTargetRedirect />} />
             <Route path="*" element={<Navigate to="/" replace />} />

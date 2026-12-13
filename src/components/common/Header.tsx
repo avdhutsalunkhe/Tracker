@@ -3,7 +3,8 @@ import { useTheme } from '../../context/ThemeContext';
 import { useTimer } from '../../context/TimerContext';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { findNavLocation } from '../../lib/appNavigation';
 import {
   Sun,
   Moon,
@@ -27,6 +28,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch, onOpenAuth }) => {
   const { isRunning, formattedTime, mode, phase, startTimer, pauseTimer } = useTimer();
   const { user } = useAuth();
   const { syncStatus } = useData();
+  const location = useLocation();
+  const currentLoc = findNavLocation(location.pathname);
 
   return (
     <header className="sticky top-0 z-30 w-full bg-white/80 dark:bg-darkCard/80 backdrop-blur-md border-b border-lightBorder dark:border-darkBorder">
@@ -47,10 +50,17 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch, onOpenAuth }) => {
                 </span>
               </span>
               <span className="hidden sm:block text-[10px] font-medium text-slate-500 dark:text-slate-400 leading-tight">
-                Habits & Prep PWA
+                Habits &amp; Prep PWA
               </span>
             </div>
           </Link>
+          {currentLoc && (
+            <div className="hidden lg:flex items-center gap-1.5 pl-3 ml-1 border-l border-slate-200 dark:border-slate-700/80 text-xs">
+              <span className="text-slate-400 dark:text-slate-500 font-medium">{currentLoc.section}</span>
+              <span className="text-slate-300 dark:text-slate-600">/</span>
+              <span className="font-bold text-slate-800 dark:text-slate-100">{currentLoc.label}</span>
+            </div>
+          )}
         </div>
 
         {/* Center: Persistent Floating Mini-Timer Pill (shown if timer is running or active) */}

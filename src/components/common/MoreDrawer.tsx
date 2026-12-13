@@ -1,31 +1,15 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
-  RotateCcw,
-  BarChart3,
-  Settings,
   X,
   Download,
   LogIn,
   LogOut,
   Flame,
-  CalendarDays,
-  FileText,
-  CalendarClock,
-  MonitorPlay,
-  Music,
-  Newspaper,
-  Sparkles,
-  Film,
-  BookOpen,
-  Timer,
-  Code2,
-  Bookmark,
-  FileEdit,
-  TrendingUp,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
+import { APP_NAV_SECTIONS } from '../../lib/appNavigation';
 
 interface MoreDrawerProps {
   isOpen: boolean;
@@ -49,45 +33,7 @@ export const MoreDrawer: React.FC<MoreDrawerProps> = ({ isOpen, onClose, onOpenA
 
   if (!isOpen) return null;
 
-  const sections: DrawerSection[] = [
-    {
-      title: 'Study & GATE Prep',
-      items: [
-        { to: '/gate', label: 'GATE Study', icon: BookOpen, tone: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300' },
-        { to: '/timetable', label: 'Timetable', icon: CalendarClock, tone: 'bg-sky-500/15 text-sky-600 dark:text-sky-300' },
-        { to: '/cbt', label: 'CBT Exam', icon: MonitorPlay, tone: 'bg-rose-500/15 text-rose-600 dark:text-rose-300' },
-        { to: '/timer', label: 'Focus Timer', icon: Timer, tone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
-        { to: '/notes', label: 'Study Hub', icon: FileText, tone: 'bg-violet-500/15 text-violet-600 dark:text-violet-300' },
-        { to: '/md-reader', label: 'MD Reader', icon: FileEdit, tone: 'bg-teal-500/15 text-teal-600 dark:text-teal-300' },
-        { to: '/revisions', label: 'Revisions', icon: RotateCcw, tone: 'bg-amber-500/15 text-amber-600 dark:text-amber-300' },
-      ],
-    },
-    {
-      title: 'AI, Coding & Career',
-      items: [
-        { to: '/ai', label: 'AI & DSA', icon: Sparkles, tone: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300' },
-        { to: '/compiler', label: 'Compiler', icon: Code2, tone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
-        { to: '/news', label: 'AI News', icon: Newspaper, tone: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300' },
-        { to: '/stocks', label: 'Stocks AI', icon: TrendingUp, tone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
-      ],
-    },
-    {
-      title: 'Media & Reading',
-      items: [
-        { to: '/music', label: 'Focus Music', icon: Music, tone: 'bg-pink-500/15 text-pink-600 dark:text-pink-300' },
-        { to: '/movie', label: 'Theater', icon: Film, tone: 'bg-purple-500/15 text-purple-600 dark:text-purple-300' },
-        { to: '/reader', label: 'Book Reader', icon: Bookmark, tone: 'bg-amber-500/15 text-amber-600 dark:text-amber-300' },
-      ],
-    },
-    {
-      title: 'Analytics & System',
-      items: [
-        { to: '/calendar', label: 'Calendar', icon: CalendarDays, tone: 'bg-blue-500/15 text-blue-600 dark:text-blue-300' },
-        { to: '/analytics', label: 'Analytics', icon: BarChart3, tone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' },
-        { to: '/settings', label: 'Settings', icon: Settings, tone: 'bg-slate-500/15 text-slate-700 dark:text-slate-300' },
-      ],
-    },
-  ];
+  const sections = APP_NAV_SECTIONS;
 
   return (
     <div className="fixed inset-0 z-50 md:hidden">

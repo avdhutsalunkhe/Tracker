@@ -6,6 +6,8 @@ export interface OpenLibraryBookResult {
   isbn?: string;
   coverUrl?: string;
   editionCount?: number;
+  iaId?: string;
+  hasFulltext?: boolean;
   openLibraryUrl: string;
 }
 
@@ -60,6 +62,8 @@ export async function searchOpenLibraryBooks(
     const coverId = typeof d.cover_i === 'number' ? d.cover_i : null;
     const key = typeof d.key === 'string' ? d.key : '';
     const isbns = Array.isArray(d.isbn) ? d.isbn : [];
+    const iaList = Array.isArray(d.ia) ? d.ia : [];
+    const iaId = iaList[0] ? String(iaList[0]) : undefined;
     return {
       key: key || d.title || Math.random().toString(36).slice(2),
       title: String(d.title || 'Untitled'),
@@ -68,6 +72,8 @@ export async function searchOpenLibraryBooks(
       isbn: isbns[0] ? String(isbns[0]) : undefined,
       coverUrl: coverId ? `https://covers.openlibrary.org/b/id/${coverId}-M.jpg` : undefined,
       editionCount: typeof d.edition_count === 'number' ? d.edition_count : undefined,
+      iaId,
+      hasFulltext: Boolean(d.has_fulltext || iaId),
       openLibraryUrl: key ? `https://openlibrary.org${key}` : `https://openlibrary.org/search?q=${encodeURIComponent(q)}`,
     };
   });
