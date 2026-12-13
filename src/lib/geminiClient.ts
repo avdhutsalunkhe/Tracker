@@ -294,7 +294,7 @@ export async function runGeminiMultimodalAgent(params: {
   images: AgentImagePart[];
   subjectNames: string[];
 }): Promise<AgentPlanResult> {
-  const client = createGeminiClient();
+  const client = createGeminiClient('v1beta');
   const todayIso = new Date().toISOString().slice(0, 10);
 
   const pdfContext = params.pdfTexts
@@ -368,9 +368,9 @@ export async function runGeminiMultimodalAgent(params: {
 
   let lastErr: unknown = null;
 
-  // 1. Prefer multimodal models.generateContent when images are attached (or as primary)
-  const contentModels = ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
-  for (const model of contentModels) {
+  // 1. Try Gemini v1beta models.generateContent (supports both PDF text & inline screenshots)
+  const geminiModels = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash'];
+  for (const model of geminiModels) {
     try {
       const parts: any[] = [{ text: `${systemInstruction}\n\n${userPrompt}` }];
       for (const img of params.images) {
@@ -395,19 +395,77 @@ export async function runGeminiMultimodalAgent(params: {
     }
   }
 
-  // 2. Text-only interactions fallback (when no images or if generateContent failed)
-  if (params.images.length === 0) {
-    for (const model of ['gemma-4-31b-it', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
+  // 2. Try Gemini Interactions API (high-RPD Gemma 4 / Gemini Flash Lite)
+  for (const model of ['gemma-4-31b-it', 'gemma-4-26b-a4b-it', 'gemini-3.5-flash-lite']) {
+    try {
+      const inputPayload: any =
+        params.images.length > 0
+          ? [
+              { type: 'text', text: `${systemInstruction}\n\n${userPrompt}` },
+              ...params.images.map((img) => ({
+                type: 'image',
+                data: img.dataBase64,
+                mime_type: img.mimeType,
+              })),
+            ]
+          : `${systemInstruction}\n\n${userPrompt}`;
+
+      const interaction = await client.interactions.create({
+        model,
+        input: inputPayload,
+        store: false,
+      });
+      const text = interaction.output_text?.trim() || '';
+      if (text) {
+        const parsed = parseResult(text, model);
+        if (parsed) return parsed;
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  // 3. Groq automatic fallback if Gemini hits 429/503 rate limits
+  const groqKey = ((import.meta.env.VITE_GROQ_API_KEY as string | undefined) || '').trim();
+  if (groqKey) {
+    const groqModels =
+      params.images.length > 0
+        ? ['meta-llama/llama-4-scout-17b-16e-instruct']
+        : ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile'];
+
+    for (const gModel of groqModels) {
       try {
-        const interaction = await client.interactions.create({
-          model,
-          input: `${systemInstruction}\n\n${userPrompt}`,
-          store: false,
+        const contentPayload: any =
+          params.images.length > 0
+            ? [
+                { type: 'text', text: `${systemInstruction}\n\n${userPrompt}` },
+                ...params.images.map((img) => ({
+                  type: 'image_url',
+                  image_url: { url: `data:${img.mimeType};base64,${img.dataBase64}` },
+                })),
+              ]
+            : `${systemInstruction}\n\n${userPrompt}`;
+
+        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: JSON.stringify({
+            model: gModel,
+            messages: [{ role: 'user', content: contentPayload }],
+            temperature: 0.25,
+            max_tokens: 2200,
+          }),
         });
-        const text = interaction.output_text?.trim() || '';
-        if (text) {
-          const parsed = parseResult(text, model);
-          if (parsed) return parsed;
+        if (resp.ok) {
+          const data = await resp.json();
+          const text = String(data?.choices?.[0]?.message?.content || '').trim();
+          if (text) {
+            const parsed = parseResult(text, `groq:${gModel}`);
+            if (parsed) return parsed;
+          }
         }
       } catch (err) {
         lastErr = err;
@@ -417,5 +475,5 @@ export async function runGeminiMultimodalAgent(params: {
 
   throw lastErr instanceof Error
     ? lastErr
-    : new Error('Gemini Agent could not process the files. Check your Gemini API key or quota.');
+    : new Error('AI Agent could not process the files (429/503 quota). Please try again in a few seconds.');
 }
