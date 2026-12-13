@@ -3,10 +3,11 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { CbtQuestion, CbtSession, QuestionStatus } from './CbtSetupPage';
 import { GateCalculatorModal } from '../components/common/GateCalculatorModal';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
+import { useData } from '../context/DataContext';
 import {
   ChevronLeft, ChevronRight, Flag, RotateCcw, LogOut,
   Clock, AlertTriangle, CheckSquare, Hash, ZoomIn, ZoomOut,
-  Maximize, Minimize, Calculator
+  Maximize, Minimize, Calculator, CheckCircle2, XCircle, Eye, BookmarkPlus
 } from 'lucide-react';
 
 // ─── Scoring constants (GATE 2024 rules) ───────────────────────────────────
@@ -116,6 +117,7 @@ function renderPromptContent(text: string) {
 export const CbtExamPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { addMistake, subjects } = useData();
   const session: CbtSession | undefined = location.state?.session;
 
   // ── Guard ──
@@ -140,6 +142,11 @@ export const CbtExamPage: React.FC = () => {
   const [answers, setAnswers] = useState<Record<number, string>>({});           // idx -> answer string
   const [statuses, setStatuses] = useState<Record<number, QuestionStatus>>({}); // idx -> status
   const [timeLeft, setTimeLeft] = useState(totalMinutes * 60);
+  const [perQuestionLimit, setPerQuestionLimit] = useState<number>(120); // 120s default per question (0 = Off)
+  const [qTimeLeft, setQTimeLeft] = useState<number>(120);
+  const [checkedQuestions, setCheckedQuestions] = useState<Record<number, boolean>>({});
+  const [timedOutQuestions, setTimedOutQuestions] = useState<Record<number, boolean>>({});
+  const [loggedMistakeQs, setLoggedMistakeQs] = useState<Record<number, boolean>>({});
   const [showPalette, setShowPalette] = useState(true);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [showQuitModal, setShowQuitModal] = useState(false);
@@ -202,11 +209,46 @@ export const CbtExamPage: React.FC = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [submitted]);
 
-  // Auto-submit when timer hits 0
+  // Auto-submit overall exam when combined timer hits 0
   useEffect(() => {
     if (!submitted && timeLeft === 0) handleSubmit();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeLeft]);
+
+  // Reset per-question timer whenever question changes or limit changes (if not already checked/locked)
+  useEffect(() => {
+    if (perQuestionLimit <= 0) {
+      setQTimeLeft(0);
+      return;
+    }
+    if (!checkedQuestions[currentIdx]) {
+      setQTimeLeft(perQuestionLimit);
+    }
+  }, [currentIdx, perQuestionLimit, checkedQuestions]);
+
+  // Per-question countdown running simultaneously with overall timer
+  useEffect(() => {
+    if (submitted || perQuestionLimit <= 0 || checkedQuestions[currentIdx]) return;
+    const id = setInterval(() => {
+      setQTimeLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(id);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [submitted, perQuestionLimit, currentIdx, checkedQuestions]);
+
+  // When per-question timer hits 0 -> auto-submit & lock that question + reveal answer
+  useEffect(() => {
+    if (submitted || perQuestionLimit <= 0) return;
+    if (qTimeLeft === 0 && !checkedQuestions[currentIdx]) {
+      setTimedOutQuestions((prev) => ({ ...prev, [currentIdx]: true }));
+      setCheckedQuestions((prev) => ({ ...prev, [currentIdx]: true }));
+    }
+  }, [qTimeLeft, submitted, perQuestionLimit, currentIdx, checkedQuestions]);
 
   // Mark current as "not-answered" when first visited
   useEffect(() => {
@@ -220,6 +262,7 @@ export const CbtExamPage: React.FC = () => {
   const getAnswer = () => answers[currentIdx] ?? '';
 
   const setMcqAnswer = (opt: string) => {
+    if (checkedQuestions[currentIdx]) return;
     setAnswers(prev => ({ ...prev, [currentIdx]: opt }));
     setStatuses(prev => {
       const cur = prev[currentIdx];
@@ -229,6 +272,7 @@ export const CbtExamPage: React.FC = () => {
   };
 
   const toggleMsqOption = (opt: string) => {
+    if (checkedQuestions[currentIdx]) return;
     setAnswers(prev => {
       const cur = prev[currentIdx] ?? '';
       const parts = cur ? cur.split(',').map(s => s.trim()).filter(Boolean) : [];
@@ -246,6 +290,7 @@ export const CbtExamPage: React.FC = () => {
   };
 
   const setNatAnswer = (val: string) => {
+    if (checkedQuestions[currentIdx]) return;
     // Allow digits, decimal point, minus sign
     const cleaned = val.replace(/[^0-9.\-]/g, '');
     setAnswers(prev => ({ ...prev, [currentIdx]: cleaned }));
@@ -364,12 +409,45 @@ export const CbtExamPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Center Controls: Timer, Zoom, Fullscreen */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* Timer */}
-          <div className={`flex items-center gap-1.5 font-mono text-lg sm:text-xl font-black tabular-nums ${timerColor}`}>
-            <Clock className="w-4 h-4" />
+        {/* Center Controls: Dual Timers (Overall + Per-Question), Zoom, Fullscreen */}
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          {/* 1. Overall Combined Timer */}
+          <div
+            className={`flex items-center gap-1.5 font-mono text-sm sm:text-base font-black tabular-nums px-2.5 py-1 rounded-xl bg-slate-800/80 border border-slate-700 ${timerColor}`}
+            title="Overall Combined Exam Timer"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span className="text-[10px] font-sans font-bold uppercase opacity-70 hidden sm:inline">Total</span>
             {formatTime(timeLeft)}
+          </div>
+
+          {/* 2. Separate Per-Question Timer */}
+          <div
+            className={`flex items-center gap-1.5 font-mono text-sm sm:text-base font-black tabular-nums px-2.5 py-1 rounded-xl border ${
+              perQuestionLimit <= 0
+                ? 'bg-slate-800/60 border-slate-700 text-slate-400'
+                : qTimeLeft <= 15
+                ? 'bg-rose-950/60 border-rose-500/60 text-rose-400 animate-pulse'
+                : qTimeLeft <= 30
+                ? 'bg-amber-950/50 border-amber-500/50 text-amber-300'
+                : 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+            }`}
+            title="Per-Question Timer (resets on question change; auto-submits question at 00:00)"
+          >
+            <span className="text-[10px] font-sans font-bold uppercase opacity-80">Q{currentIdx + 1}</span>
+            <span>{perQuestionLimit > 0 ? formatTime(qTimeLeft) : 'Off'}</span>
+            <select
+              value={perQuestionLimit}
+              onChange={(e) => setPerQuestionLimit(Number(e.target.value))}
+              className="ml-1 bg-slate-900/90 border border-slate-700 rounded text-[10px] font-sans font-bold text-slate-200 px-1 py-0.5 focus:outline-none"
+              title="Set per-question time limit"
+            >
+              <option value={60}>1m</option>
+              <option value={90}>1.5m</option>
+              <option value={120}>2m</option>
+              <option value={180}>3m</option>
+              <option value={0}>Off</option>
+            </select>
           </div>
 
           {/* Zoom Controls */}
@@ -552,10 +630,11 @@ export const CbtExamPage: React.FC = () => {
                     ref={natInputRef}
                     type="text"
                     inputMode="decimal"
+                    disabled={Boolean(checkedQuestions[currentIdx])}
                     value={getAnswer()}
                     onChange={e => setNatAnswer(e.target.value)}
                     placeholder="Enter numeric answer…"
-                    className="w-64 max-w-full px-4 py-3 rounded-xl bg-slate-800 border-2 border-purple-600 text-purple-100 font-mono text-lg font-bold text-center focus:outline-none focus:border-purple-400 placeholder-slate-500"
+                    className="w-64 max-w-full px-4 py-3 rounded-xl bg-slate-800 border-2 border-purple-600 text-purple-100 font-mono text-lg font-bold text-center focus:outline-none focus:border-purple-400 placeholder-slate-500 disabled:opacity-60"
                   />
                   {getAnswer() && (
                     <span className="text-sm text-slate-400">
@@ -565,6 +644,99 @@ export const CbtExamPage: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {/* Instant Question-by-Question Answer & Mistake Check Card */}
+            {checkedQuestions[currentIdx] && (() => {
+              const userAns = (answers[currentIdx] || '').trim();
+              const isAttempted = userAns.length > 0;
+              const isCorrect =
+                isAttempted &&
+                (q.type === 'MCQ'
+                  ? isMcqCorrect(userAns, q.correctAnswer)
+                  : q.type === 'MSQ'
+                  ? isMsqCorrect(userAns, q.correctAnswer)
+                  : isNatCorrect(userAns, q.correctAnswer));
+              const wasTimedOut = Boolean(timedOutQuestions[currentIdx]);
+              const marksInfo = getMarks(q);
+
+              return (
+                <div
+                  className={`mt-5 p-4 rounded-2xl border space-y-2.5 text-xs ${
+                    isCorrect
+                      ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-100'
+                      : 'bg-rose-950/35 border-rose-500/40 text-rose-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 font-extrabold text-sm">
+                      {isCorrect ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          <span className="text-emerald-300">
+                            Correct! (+{marksInfo.correct} {marksInfo.correct === 1 ? 'mark' : 'marks'})
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <XCircle className="w-4 h-4 text-rose-400" />
+                          <span className="text-rose-300">
+                            {wasTimedOut && !isAttempted
+                              ? 'Time Expired — Question Auto-Submitted (0 marks)'
+                              : isAttempted
+                              ? `Incorrect (${marksInfo.negative < 0 ? `${marksInfo.negative.toFixed(2)}` : '0'} marks)`
+                              : 'Unattempted (0 marks)'}
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    {!isCorrect && (
+                      <button
+                        type="button"
+                        disabled={Boolean(loggedMistakeQs[currentIdx])}
+                        onClick={() => {
+                          const matchedSubj = subjects.find((s) =>
+                            (q.subject || '').toLowerCase().includes(s.name.toLowerCase())
+                          );
+                          void addMistake({
+                            subject_id: matchedSubj?.id || subjects[0]?.id || '',
+                            title: `CBT Mistake (Q${q.number}): ${q.prompt.slice(0, 70)}`,
+                            category: 'Concept Gap',
+                            fix_note: `Your answer: ${userAns || 'None'} | Official: ${q.correctAnswer}. ${q.explanation || ''}`.slice(0, 400),
+                            resolved: false,
+                          });
+                          setLoggedMistakeQs((prev) => ({ ...prev, [currentIdx]: true }));
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white text-[11px] font-bold"
+                      >
+                        <BookmarkPlus className="w-3.5 h-3.5" />
+                        {loggedMistakeQs[currentIdx] ? 'Saved to Mistakes' : 'Save to Mistake Notebook'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-4 text-[11px] pt-1">
+                    <div>
+                      <span className="opacity-70">Your Answer:</span>{' '}
+                      <strong className="font-mono">{userAns || 'Not Attempted'}</strong>
+                    </div>
+                    <div>
+                      <span className="opacity-70">Official Answer:</span>{' '}
+                      <strong className="font-mono text-emerald-300">{q.correctAnswer}</strong>
+                    </div>
+                  </div>
+
+                  {q.explanation && (
+                    <div className="pt-2 border-t border-white/10 text-slate-200 leading-relaxed">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                        Explanation
+                      </div>
+                      <MarkdownRenderer text={q.explanation} />
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             </div>
           </div>
 
@@ -609,6 +781,16 @@ export const CbtExamPage: React.FC = () => {
               >
                 <Flag className="w-3 h-3" />
                 Mark & Next
+              </button>
+              <button
+                type="button"
+                onClick={() => setCheckedQuestions((prev) => ({ ...prev, [currentIdx]: true }))}
+                disabled={Boolean(checkedQuestions[currentIdx])}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-xs font-bold text-white transition-colors"
+                title="Check this question's answer & explanation right now"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                {checkedQuestions[currentIdx] ? 'Checked' : 'Check Answer'}
               </button>
               {currentIdx < totalQ - 1 && (
                 <button
