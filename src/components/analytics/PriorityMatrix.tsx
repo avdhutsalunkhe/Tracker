@@ -1,13 +1,14 @@
 import React, { useMemo } from 'react';
 import { useData } from '../../context/DataContext';
-import { useTimer } from '../../context/TimerContext';
+import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, Play, Star, BookOpen, AlertTriangle } from 'lucide-react';
+import { AlertCircle, Play, Star } from 'lucide-react';
+import { openTopicDirect } from '../../lib/directTopicNav';
 
 export const PriorityMatrix: React.FC = () => {
   const navigate = useNavigate();
-  const { topics, subjects, mistakes } = useData();
-  const { setSelectedSubjectId, setSelectedTopicId, startTimer } = useTimer();
+  const { user } = useAuth();
+  const { topics, subjects } = useData();
 
   const subjectMap = useMemo(() => {
     const map = new Map<string, { name: string; color: string }>();
@@ -23,11 +24,31 @@ export const PriorityMatrix: React.FC = () => {
       .slice(0, 6);
   }, [topics]);
 
-  const handleFocusTopic = (topic: (typeof weakTopics)[0]) => {
-    setSelectedSubjectId(topic.subject_id);
-    setSelectedTopicId(topic.id);
-    startTimer();
-    navigate('/timer');
+  const handleOpenTopicNotes = (topic: (typeof weakTopics)[0]) => {
+    const subj = subjectMap.get(topic.subject_id);
+    void openTopicDirect({
+      navigate,
+      userId: user?.id,
+      topicId: topic.id,
+      subjectId: topic.subject_id,
+      topicName: topic.topic_name,
+      subjectName: subj?.name,
+      inlineNotes: topic.notes || '',
+    });
+  };
+
+  const handleDrillPyqs = (topic: (typeof weakTopics)[0]) => {
+    const subj = subjectMap.get(topic.subject_id);
+    void openTopicDirect({
+      navigate,
+      userId: user?.id,
+      topicId: topic.id,
+      subjectId: topic.subject_id,
+      topicName: topic.topic_name,
+      subjectName: subj?.name,
+      inlineNotes: topic.notes || '',
+      preferPyq: true,
+    });
   };
 
   return (
@@ -74,17 +95,23 @@ export const PriorityMatrix: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenTopicNotes(topic)}
+                    title="Open notes directly"
+                    className="text-left font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 truncate block w-full transition-colors"
+                  >
                     {topic.topic_name}
-                  </div>
+                  </button>
                   {topic.notes && (
                     <div className="text-[11px] text-slate-500 truncate mt-0.5">{topic.notes}</div>
                   )}
                 </div>
 
                 <button
-                  onClick={() => handleFocusTopic(topic)}
+                  onClick={() => handleDrillPyqs(topic)}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-2xs shrink-0 transition-colors"
+                  title="Open PYQ questions directly"
                 >
                   <Play className="w-3 h-3 fill-current" />
                   <span>Drill PYQs</span>

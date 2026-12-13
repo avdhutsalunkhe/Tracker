@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
 import { GateCalculatorModal } from '../components/common/GateCalculatorModal';
+import { ReferenceLookupModal, ReferenceLookupTab } from '../components/common/ReferenceLookupModal';
 import { ReaderBoardOverlay } from '../components/reader/ReaderBoardOverlay';
 import { useAuth } from '../context/AuthContext';
 import { useWakeLock } from '../hooks/useWakeLock';
@@ -88,6 +89,7 @@ import {
   Calculator,
   ShieldCheck,
   Award,
+  Globe,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -334,6 +336,9 @@ export const BookReaderPage: React.FC = () => {
 
   // Feature 2: Search Inside Book (Ctrl+F)
   const [showSearchBar, setShowSearchBar] = useState(false);
+  const [showRefLookup, setShowRefLookup] = useState(false);
+  const [refLookupQuery, setRefLookupQuery] = useState('');
+  const [refLookupTab, setRefLookupTab] = useState<ReferenceLookupTab>('dictionary');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchMatchIdx, setSearchMatchIdx] = useState(0);
   const [searchMatchCount, setSearchMatchCount] = useState(0);
@@ -1456,6 +1461,20 @@ export const BookReaderPage: React.FC = () => {
               <HelpCircle className="w-3.5 h-3.5" />
             </button>
 
+            {/* Free Reference Lookup (Dictionary / Instant Answer / Open Library) */}
+            <button
+              type="button"
+              onClick={() => {
+                setRefLookupQuery(selectedText || state.title || '');
+                setRefLookupTab(selectedText && selectedText.split(/\s+/).length === 1 ? 'dictionary' : 'instant');
+                setShowRefLookup(true);
+              }}
+              title="Reference Lookup (Dictionary · Instant Answer · Open Library Books)"
+              className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            >
+              <Globe className="w-3.5 h-3.5" />
+            </button>
+
             {/* Search Inside Book */}
             <button
               type="button"
@@ -1925,6 +1944,20 @@ export const BookReaderPage: React.FC = () => {
               >
                 <Sparkles className="w-3 h-3" />
                 {explainingText ? 'Explaining...' : 'Explain Simply'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const q = selectedText.trim();
+                  const singleWord = q.split(/\s+/).length === 1;
+                  setRefLookupQuery(q);
+                  setRefLookupTab(singleWord ? 'dictionary' : 'instant');
+                  setShowRefLookup(true);
+                }}
+                className="w-full py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 font-bold text-[11px] inline-flex items-center justify-center gap-1"
+              >
+                <Globe className="w-3 h-3" />
+                Lookup (Dict / DDG / Books)
               </button>
               {snippetExplanation && (
                 <div className="p-2 rounded-lg bg-slate-800/95 border border-emerald-500/40 text-[11px] leading-relaxed text-slate-100 max-h-40 overflow-y-auto">
@@ -3155,6 +3188,13 @@ export const BookReaderPage: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Free Reference Lookup Modal (Dictionary / DuckDuckGo / Open Library) */}
+      <ReferenceLookupModal
+        isOpen={showRefLookup}
+        onClose={() => setShowRefLookup(false)}
+        initialQuery={refLookupQuery}
+        initialTab={refLookupTab}
+      />
     </div>
   );
 };

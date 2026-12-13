@@ -1,7 +1,10 @@
 import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
 import { GateTopic } from '../../types';
 import { RevisionHistoryModal } from './RevisionHistoryModal';
+import { openTopicDirect } from '../../lib/directTopicNav';
 import { format, addDays, parseISO, isPast, isToday } from 'date-fns';
 import {
   RotateCcw,
@@ -16,6 +19,8 @@ import {
 } from 'lucide-react';
 
 export const SpacedRepetitionList: React.FC = () => {
+  const navigate = useNavigate();
+  const { user } = useAuth();
   const { topics, subjects, markTopicRevised } = useData();
 
   const [historyTopic, setHistoryTopic] = useState<GateTopic | null>(null);
@@ -116,9 +121,24 @@ export const SpacedRepetitionList: React.FC = () => {
             </span>
           </div>
 
-          <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+          <button
+            type="button"
+            onClick={() =>
+              void openTopicDirect({
+                navigate,
+                userId: user?.id,
+                topicId: topic.id,
+                subjectId: topic.subject_id,
+                topicName: topic.topic_name,
+                subjectName: subject?.name,
+                inlineNotes: topic.notes || '',
+              })
+            }
+            title="Open notes directly"
+            className="text-left text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 truncate block w-full transition-colors"
+          >
             {topic.topic_name}
-          </h3>
+          </button>
 
           <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
             <span className="flex items-center gap-1">
@@ -240,9 +260,24 @@ export const SpacedRepetitionList: React.FC = () => {
                     className="py-2.5 flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void openTopicDirect({
+                            navigate,
+                            userId: user?.id,
+                            topicId: topic.id,
+                            subjectId: topic.subject_id,
+                            topicName: topic.topic_name,
+                            subjectName: sub?.name,
+                            inlineNotes: topic.notes || '',
+                          })
+                        }
+                        title="Open notes directly"
+                        className="text-left font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 truncate block w-full transition-colors"
+                      >
                         {topic.topic_name}
-                      </div>
+                      </button>
                       <div className="text-[10px] text-slate-500 flex items-center gap-2 flex-wrap">
                         {sub && <span style={{ color: sub.color }}>{sub.name}</span>}
                         <span>• Rev #{topic.revision_count || 0}</span>

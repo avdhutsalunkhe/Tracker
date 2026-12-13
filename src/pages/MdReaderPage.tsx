@@ -8,6 +8,7 @@ import { useWakeLock } from '../hooks/useWakeLock';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { AuthModal } from '../components/auth/AuthModal';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
+import { ReferenceLookupModal } from '../components/common/ReferenceLookupModal';
 import { markdownToHtml, htmlToMarkdown } from '../utils/mdHtmlConverter';
 import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
 import { extractPyqQuestionsFromPaper, analyzeAndTitleMarkdownNote, MdNoteAnalysis, mergeTranscriptMissingPointsIntoNotes } from '../lib/summarizer';
@@ -78,6 +79,7 @@ import {
   ArrowLeft,
   Share2,
   QrCode,
+  Globe,
   Search,
   AlertTriangle,
 } from 'lucide-react';
@@ -254,6 +256,7 @@ export const MdReaderPage: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showRefLookup, setShowRefLookup] = useState(false);
 
   // Load shared markdown from URL (#share=... or ?doc=...)
   useEffect(() => {
@@ -742,6 +745,15 @@ export const MdReaderPage: React.FC = () => {
               Read formatted .md files, edit directly as rich text or raw Markdown, and save to your account.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowRefLookup(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs"
+            title="Search Open Library Books, Dictionary & DuckDuckGo Instant Answer"
+          >
+            <Globe className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Books &amp; Lookup</span>
+          </button>
         </div>
       )}
 
@@ -1685,6 +1697,14 @@ export const MdReaderPage: React.FC = () => {
         title={title || 'Markdown Document'}
         subtitle="Anyone with this link can read it directly (no login needed)"
         handoffUrl={shareUrl}
+      />
+
+      {/* Free Reference Lookup Modal */}
+      <ReferenceLookupModal
+        isOpen={showRefLookup}
+        onClose={() => setShowRefLookup(false)}
+        initialQuery={title || ''}
+        initialTab="books"
       />
     </div>
   );

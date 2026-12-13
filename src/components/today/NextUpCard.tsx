@@ -1,14 +1,17 @@
 import React, { useMemo } from 'react';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
 import { useTimer } from '../../context/TimerContext';
 import { useNavigate } from 'react-router-dom';
-import { Sparkles, Play } from 'lucide-react';
+import { Sparkles, Play, BookOpen } from 'lucide-react';
 import { format } from 'date-fns';
 import { computeTopicROIScore, getEffectiveConfidence, isConfidenceDecayed } from '../../utils/topicIntelligence';
+import { openTopicDirect } from '../../lib/directTopicNav';
 
 export const NextUpCard: React.FC = () => {
   const navigate = useNavigate();
-  const { topics, subjects, revisions, sessions } = useData();
+  const { user } = useAuth();
+  const { topics, subjects } = useData();
   const { setSelectedSubjectId, setSelectedTopicId, startTimer } = useTimer();
 
   const recommendation = useMemo(() => {
@@ -82,6 +85,20 @@ export const NextUpCard: React.FC = () => {
     }
   };
 
+  const handleOpenNotes = () => {
+    if (recommendation.topic) {
+      void openTopicDirect({
+        navigate,
+        userId: user?.id,
+        topicId: recommendation.topic.id,
+        subjectId: recommendation.topic.subject_id,
+        topicName: recommendation.topic.topic_name,
+        subjectName: recommendation.subject?.name,
+        inlineNotes: recommendation.topic.notes || '',
+      });
+    }
+  };
+
   return (
     <div
       className={`relative overflow-hidden rounded-2xl bg-white dark:bg-darkCard border ${recommendation.borderColor} p-4 sm:p-5 shadow-sm transition-all hover:shadow-md`}
@@ -101,9 +118,14 @@ export const NextUpCard: React.FC = () => {
           </div>
 
           <div className="flex items-baseline gap-2 flex-wrap">
-            <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
+            <button
+              type="button"
+              onClick={handleOpenNotes}
+              title="Open notes directly"
+              className="text-left text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 truncate transition-colors"
+            >
               {recommendation.topic.topic_name}
-            </h3>
+            </button>
             {recommendation.subject && (
               <span
                 className="text-xs font-semibold px-2 py-0.5 rounded-md"
@@ -124,6 +146,15 @@ export const NextUpCard: React.FC = () => {
 
         {/* Right: 1-Click Action */}
         <div className="flex items-center gap-2 self-stretch sm:self-auto shrink-0">
+          <button
+            type="button"
+            onClick={handleOpenNotes}
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors"
+            title="Open Notes directly"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Notes</span>
+          </button>
           <button
             onClick={handleStartFocus}
             className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-sm hover:scale-[1.02]"

@@ -1,12 +1,15 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
 import { useTimer } from '../../context/TimerContext';
 import { CalendarClock, Play, Sparkles, ArrowRight, Check } from 'lucide-react';
+import { openTopicDirect } from '../../lib/directTopicNav';
 
 export const TodayScheduleWidget: React.FC = () => {
   const navigate = useNavigate();
-  const { selectedDate, allottedSlots, autoPlanDay, toggleSlotCompleted } = useData();
+  const { user } = useAuth();
+  const { selectedDate, allottedSlots, autoPlanDay, toggleSlotCompleted, subjects, topics } = useData();
   const { setSelectedSubjectId, setSelectedTopicId, startTimer } = useTimer();
 
   const todaySlots = allottedSlots
@@ -71,14 +74,33 @@ export const TodayScheduleWidget: React.FC = () => {
                 >
                   {slot.completed && <Check className="w-3 h-3 stroke-[3]" />}
                 </button>
-                <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const subj = subjects.find((s) => s.id === slot.subject_id);
+                    const topicObj = topics.find((t) => t.id === slot.topic_id);
+                    const isPyq = slot.slot_type === 'PYQ' || /\bpyq\b/i.test(slot.title);
+                    void openTopicDirect({
+                      navigate,
+                      userId: user?.id,
+                      topicId: slot.topic_id || undefined,
+                      subjectId: slot.subject_id || undefined,
+                      topicName: topicObj?.topic_name || slot.title,
+                      subjectName: subj?.name,
+                      inlineNotes: topicObj?.notes || '',
+                      preferPyq: isPyq,
+                    });
+                  }}
+                  title="Open notes or PYQ directly"
+                  className="min-w-0 text-left group/slot"
+                >
                   <div className="font-mono text-[10px] font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
                     {slot.start_time}–{slot.end_time}
                   </div>
-                  <div className={`font-semibold truncate ${slot.completed ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'}`}>
+                  <div className={`font-semibold truncate group-hover/slot:text-indigo-600 dark:group-hover/slot:text-indigo-400 transition-colors ${slot.completed ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'}`}>
                     {slot.title}
                   </div>
-                </div>
+                </button>
               </div>
 
               {!slot.completed && (

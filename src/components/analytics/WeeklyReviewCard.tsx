@@ -1,11 +1,16 @@
 import React, { useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
 import { format, subDays } from 'date-fns';
-import { ClipboardCheck, TrendingUp, AlertCircle } from 'lucide-react';
+import { ClipboardCheck, TrendingUp, AlertCircle, ExternalLink } from 'lucide-react';
 import { getEffectiveConfidence } from '../../utils/topicIntelligence';
+import { openTopicDirect } from '../../lib/directTopicNav';
 
 export const WeeklyReviewCard: React.FC = () => {
-  const { sessions, settings, revisions, mockTests, topics } = useData();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { sessions, settings, revisions, mockTests, topics, subjects } = useData();
 
   const summary = useMemo(() => {
     const today = new Date();
@@ -85,14 +90,33 @@ export const WeeklyReviewCard: React.FC = () => {
             Top 3 Weakest Topics for Next Week
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {summary.weakestTopics.map((t) => (
-              <span
-                key={t.id}
-                className="text-xs font-medium px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 tabular-nums"
-              >
-                {t.topic_name} ({getEffectiveConfidence(t)}/5)
-              </span>
-            ))}
+            {summary.weakestTopics.map((t) => {
+              const subj = subjects.find((s) => s.id === t.subject_id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() =>
+                    void openTopicDirect({
+                      navigate,
+                      userId: user?.id,
+                      topicId: t.id,
+                      subjectId: t.subject_id,
+                      topicName: t.topic_name,
+                      subjectName: subj?.name,
+                      inlineNotes: t.notes || '',
+                    })
+                  }
+                  title="Open notes directly"
+                  className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/20 tabular-nums transition-colors cursor-pointer"
+                >
+                  <span>
+                    {t.topic_name} ({getEffectiveConfidence(t)}/5)
+                  </span>
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
