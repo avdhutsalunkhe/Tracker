@@ -1,3 +1,5 @@
+import { apiUrl } from './apiBase';
+
 export interface OpenLibraryBookResult {
   key: string;
   title: string;
@@ -488,7 +490,7 @@ export interface MutualFundDetails {
 export async function searchMutualFunds(query: string): Promise<MutualFundSearchItem[]> {
   const q = query.trim();
   if (!q) return [];
-  const res = await fetch(`https://api.mfapi.in/mf/search?q=${encodeURIComponent(q)}`);
+  const res = await fetch(apiUrl(`/api/mf-nav?q=${encodeURIComponent(q)}`));
   if (!res.ok) throw new Error(`MFAPI search error (${res.status})`);
   const data = await res.json();
   return Array.isArray(data)
@@ -500,11 +502,11 @@ export async function searchMutualFunds(query: string): Promise<MutualFundSearch
 }
 
 /**
- * MFAPI.in (REST):
+ * MFAPI.in (REST via /api/mf-nav proxy to avoid browser CORS):
  * https://api.mfapi.in/mf/119551
  */
 export async function fetchMutualFundNav(schemeCode: string | number): Promise<MutualFundDetails> {
-  const res = await fetch(`https://api.mfapi.in/mf/${encodeURIComponent(String(schemeCode).trim())}`);
+  const res = await fetch(apiUrl(`/api/mf-nav?code=${encodeURIComponent(String(schemeCode).trim())}`));
   if (!res.ok) throw new Error(`MFAPI error (${res.status})`);
   const json = await res.json();
   const meta = json?.meta || {};
