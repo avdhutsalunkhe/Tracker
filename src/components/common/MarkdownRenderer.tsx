@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { MathText } from './MathText';
 import { getStudyDocumentUrl } from '../../lib/studyDocuments';
 import { executeCode, CodeRunResult, SupportedLanguage } from '../../lib/codeRunner';
-import { Play, Copy, Check, Loader2, Terminal, X } from 'lucide-react';
+import { Play, Copy, Check, Loader2, Terminal, X, Info, Lightbulb, AlertTriangle } from 'lucide-react';
 
 function dedentCode(raw: string): string {
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
@@ -94,11 +94,18 @@ const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
   };
 
   return (
-    <div className="my-2 rounded-xl overflow-hidden border border-slate-800 bg-slate-950 text-slate-100">
-      <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2">
-        <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-          {lang}
-        </span>
+    <div className="my-4 rounded-xl overflow-hidden border border-slate-800/90 bg-[#0d1117] text-slate-100 shadow-sm">
+      <div className="px-3.5 py-2 bg-[#161b22] border-b border-slate-800 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <span className="flex items-center gap-1.5" aria-hidden="true">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80" />
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
+          </span>
+          <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-300 px-2 py-0.5 rounded-md bg-white/[0.06]">
+            {lang}
+          </span>
+        </div>
         <div className="flex items-center gap-1.5">
           {runnableLang && (
             <>
@@ -159,10 +166,10 @@ const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
           onChange={(e) => setCode(e.target.value)}
           rows={Math.min(18, Math.max(4, code.split('\n').length + 1))}
           spellCheck={false}
-          className="w-full p-3 bg-slate-950 text-slate-100 text-[11px] leading-relaxed font-mono focus:outline-none resize-y"
+          className="w-full p-4 bg-[#0d1117] text-slate-100 text-[12.5px] sm:text-[13px] leading-relaxed font-mono focus:outline-none resize-y"
         />
       ) : (
-        <pre className="p-3 overflow-x-auto text-[11px] leading-relaxed font-mono">
+        <pre className="p-4 overflow-x-auto text-[12.5px] sm:text-[13px] leading-relaxed font-mono text-slate-100">
           <code>{code}</code>
         </pre>
       )}
@@ -314,7 +321,7 @@ function renderInline(line: string): React.ReactNode[] {
       return (
         <code
           key={i}
-          className="px-1.5 py-0.5 mx-0.5 rounded bg-slate-100 dark:bg-slate-800 text-rose-600 dark:text-rose-300 font-mono text-[11px] border border-slate-200/80 dark:border-slate-700"
+          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-slate-200/75 dark:bg-white/[0.09] text-slate-900 dark:text-amber-200 font-mono text-[0.86em] font-medium"
         >
           {tok.slice(1, -1)}
         </code>
@@ -461,7 +468,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
 
     // Horizontal rule
     if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
-      blocks.push(<hr key={`hr-${i}`} className="my-2.5 border-slate-200 dark:border-slate-800" />);
+      blocks.push(<hr key={`hr-${i}`} className="my-5 border-slate-200/80 dark:border-slate-800" />);
       i++;
       continue;
     }
@@ -471,18 +478,49 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
     if (headingMatch) {
       const level = headingMatch[1].length;
       const content = headingMatch[2];
-      const cls =
-        level === 1
-          ? 'text-sm font-extrabold text-slate-900 dark:text-slate-100 mt-3 mb-1 pb-1 border-b border-slate-200 dark:border-slate-800'
-          : level === 2
-            ? 'text-[13px] font-bold text-slate-900 dark:text-slate-100 mt-2.5 mb-1'
-            : 'text-xs font-bold text-slate-800 dark:text-slate-200 mt-2 mb-0.5';
       const headingTextPlain = content.replace(/[*`]/g, '').trim();
-      blocks.push(
-        <div key={`h-${i}`} data-md-heading={headingTextPlain} className={cls}>
-          {renderInline(content)}
-        </div>
-      );
+      if (level === 1) {
+        blocks.push(
+          <h1
+            key={`h-${i}`}
+            data-md-heading={headingTextPlain}
+            className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50 mt-6 mb-3 pb-2 border-b border-slate-200 dark:border-slate-800"
+          >
+            {renderInline(content)}
+          </h1>
+        );
+      } else if (level === 2) {
+        blocks.push(
+          <h2
+            key={`h-${i}`}
+            data-md-heading={headingTextPlain}
+            className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-6 mb-2.5 flex items-center gap-2.5"
+          >
+            <span className="w-1 h-5 rounded-full bg-indigo-500 shrink-0" aria-hidden="true" />
+            <span>{renderInline(content)}</span>
+          </h2>
+        );
+      } else if (level === 3) {
+        blocks.push(
+          <h3
+            key={`h-${i}`}
+            data-md-heading={headingTextPlain}
+            className="text-[15px] sm:text-base font-bold text-slate-800 dark:text-slate-100 mt-4 mb-1.5"
+          >
+            {renderInline(content)}
+          </h3>
+        );
+      } else {
+        blocks.push(
+          <h4
+            key={`h-${i}`}
+            data-md-heading={headingTextPlain}
+            className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mt-3 mb-1"
+          >
+            {renderInline(content)}
+          </h4>
+        );
+      }
       i++;
       continue;
     }
@@ -503,12 +541,12 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
         i++;
       }
       blocks.push(
-        <div key={`tbl-${i}`} className="my-2 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-left border-collapse text-[11px]">
-            <thead className="bg-slate-100 dark:bg-slate-800/80">
+        <div key={`tbl-${i}`} className="my-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+          <table className="w-full text-left border-collapse text-[13px]">
+            <thead className="bg-slate-100/90 dark:bg-white/[0.04]">
               <tr>
                 {headers.map((h, hi) => (
-                  <th key={hi} className="px-2.5 py-1.5 font-bold text-slate-800 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700">
+                  <th key={hi} className="px-4 py-2.5 font-bold text-slate-900 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800">
                     {renderInline(h)}
                   </th>
                 ))}
@@ -516,9 +554,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
             </thead>
             <tbody>
               {rows.map((row, ri) => (
-                <tr key={ri} className="border-t border-slate-200/70 dark:border-slate-800">
+                <tr key={ri} className="border-t border-slate-200/70 dark:border-slate-800/80 hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition-colors">
                   {row.map((cell, ci) => (
-                    <td key={ci} className="px-2.5 py-1.5 text-slate-700 dark:text-slate-300">
+                    <td key={ci} className="px-4 py-2.5 text-slate-700 dark:text-slate-300 leading-relaxed">
                       {renderInline(cell)}
                     </td>
                   ))}
@@ -531,38 +569,81 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
       continue;
     }
 
-    // Blockquote
+    // Blockquote / Smart Callout Card
     if (line.trim().startsWith('>')) {
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith('>')) {
         quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
         i++;
       }
+      const firstLine = quoteLines[0] || '';
+      const isWarn = /^(?:\*\*)?(?:warning|caution|trap|pitfall)(?:\*\*)?:/i.test(firstLine);
+      const isTip = /^(?:\*\*)?(?:tip|key|takeaway|important|formula)(?:\*\*)?:/i.test(firstLine);
+      const isNote = /^(?:\*\*)?(?:note|info|source|remember)(?:\*\*)?:/i.test(firstLine);
+
+      const boxTone = isWarn
+        ? 'border-rose-500 bg-rose-500/10 text-rose-900 dark:text-rose-200'
+        : isTip
+        ? 'border-amber-500 bg-amber-500/10 text-amber-950 dark:text-amber-100'
+        : 'border-indigo-500 bg-indigo-500/[0.07] text-slate-700 dark:text-slate-200';
+
+      const CalloutIcon = isWarn ? AlertTriangle : isTip ? Lightbulb : Info;
+
       blocks.push(
         <blockquote
           key={`bq-${i}`}
-          className="my-1.5 pl-3 border-l-3 border-indigo-400 dark:border-indigo-500 text-slate-600 dark:text-slate-300 italic text-xs"
+          className={`my-3.5 px-4 py-3 rounded-r-xl border-l-4 text-[13.5px] sm:text-[14px] leading-relaxed flex items-start gap-2.5 ${boxTone}`}
         >
-          {quoteLines.map((ql, qi) => (
-            <p key={qi}>{renderInline(ql)}</p>
-          ))}
+          {(isWarn || isTip || isNote) && (
+            <CalloutIcon className="w-4 h-4 shrink-0 mt-1 opacity-85" />
+          )}
+          <div className="space-y-1 min-w-0 flex-1">
+            {quoteLines.map((ql, qi) => (
+              <p key={qi}>{renderInline(ql)}</p>
+            ))}
+          </div>
         </blockquote>
       );
       continue;
     }
 
-    // Unordered list (* or -)
-    if (/^\s*[-*]\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*[-*]\s+/, ''));
+    // Unordered list (* or -), supporting nested sub-items & task checkboxes
+    if (/^\s*[-*•]\s+/.test(line)) {
+      const items: Array<{ text: string; nested: boolean; checked?: boolean }> = [];
+      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+        const raw = lines[i];
+        const indentMatch = raw.match(/^(\s*)/);
+        const nested = (indentMatch?.[1]?.length || 0) >= 2;
+        let body = raw.replace(/^\s*[-*•]\s+/, '');
+        let checked: boolean | undefined;
+        if (/^\[x\]\s+/i.test(body)) {
+          checked = true;
+          body = body.replace(/^\[x\]\s+/i, '');
+        } else if (/^\[\s\]\s+/.test(body)) {
+          checked = false;
+          body = body.replace(/^\[\s\]\s+/, '');
+        }
+        items.push({ text: body, nested, checked });
         i++;
       }
       blocks.push(
-        <ul key={`ul-${i}`} className="my-1.5 pl-4 list-disc space-y-1 text-xs text-slate-700 dark:text-slate-300">
+        <ul key={`ul-${i}`} className="my-3 pl-5 list-disc space-y-2 text-[14.5px] sm:text-[15px] text-slate-700 dark:text-slate-300">
           {items.map((item, ii) => (
-            <li key={ii} className="leading-relaxed">
-              {renderInline(item)}
+            <li
+              key={ii}
+              className={`leading-[1.75] ${
+                item.nested ? 'ml-5 list-[circle]' : ''
+              } ${item.checked !== undefined ? 'list-none -ml-4 flex items-start gap-2' : ''}`}
+            >
+              {item.checked !== undefined && (
+                <input
+                  type="checkbox"
+                  checked={item.checked}
+                  readOnly
+                  className="mt-1.5 accent-indigo-600 rounded"
+                />
+              )}
+              <span>{renderInline(item.text)}</span>
             </li>
           ))}
         </ul>
@@ -578,9 +659,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
         i++;
       }
       blocks.push(
-        <ol key={`ol-${i}`} className="my-1.5 pl-4 list-decimal space-y-1 text-xs text-slate-700 dark:text-slate-300">
+        <ol key={`ol-${i}`} className="my-3 pl-5 list-decimal space-y-2 text-[14.5px] sm:text-[15px] text-slate-700 dark:text-slate-300">
           {items.map((item, ii) => (
-            <li key={ii} className="leading-relaxed">
+            <li key={ii} className="leading-[1.75] pl-1">
               {renderInline(item)}
             </li>
           ))}
@@ -597,12 +678,12 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
 
     // Paragraph
     blocks.push(
-      <p key={`p-${i}`} className="my-1 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+      <p key={`p-${i}`} className="my-2 text-[14.5px] sm:text-[15px] text-slate-700 dark:text-slate-300 leading-[1.75]">
         {renderInline(line)}
       </p>
     );
     i++;
   }
 
-  return <div className={`space-y-0.5 ${className}`}>{blocks}</div>;
+  return <div className={`space-y-1 ${className}`}>{blocks}</div>;
 };
