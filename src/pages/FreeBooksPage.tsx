@@ -16,8 +16,13 @@ import { useAuth } from '../context/AuthContext';
 import { pullCloudState, pushCloudState } from '../lib/cloudSync';
 import {
   OpenLibraryBookResult,
+  FreeFullBookResult,
   fetchOpenLibraryBookMarkdown,
   searchOpenLibraryBooks,
+  searchWikibooks,
+  fetchWikibooksMarkdown,
+  searchGutendexBooks,
+  fetchGutendexMarkdown,
 } from '../lib/freeReferenceApis';
 
 const QUICK_TOPICS = [
@@ -37,12 +42,14 @@ const BOOKMARKS_KEY = 'avdhut_free_books_bookmarks_v1';
 export const FreeBooksPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [query, setQuery] = useState('python');
+  const [bookSource, setBookSource] = useState<'wikibooks' | 'gutendex' | 'openlibrary'>('wikibooks');
+  const [query, setQuery] = useState('Python');
   const [onlyReadable, setOnlyReadable] = useState(true);
   const [loading, setLoading] = useState(false);
   const [openingNotesKey, setOpeningNotesKey] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [books, setBooks] = useState<OpenLibraryBookResult[]>([]);
+  const [freeBooks, setFreeBooks] = useState<FreeFullBookResult[]>([]);
   const [activeBook, setActiveBook] = useState<OpenLibraryBookResult | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
 
@@ -72,26 +79,34 @@ export const FreeBooksPage: React.FC = () => {
       .catch(() => {});
   }, [user?.id]);
 
-  const runSearch = async (qText: string) => {
+  const runSearch = async (qText: string, src = bookSource) => {
     const trimmed = qText.trim();
     if (!trimmed) return;
     setLoading(true);
     setError('');
     try {
-      const res = await searchOpenLibraryBooks(trimmed, 24);
-      setBooks(res);
-      if (res.length === 0) {
-        setError(`No books found on Open Library for "${trimmed}".`);
+      if (src === 'wikibooks') {
+        const res = await searchWikibooks(trimmed, 15);
+        setFreeBooks(res);
+        if (res.length === 0) setError(`No Wikibooks textbooks found for "${trimmed}".`);
+      } else if (src === 'gutendex') {
+        const res = await searchGutendexBooks(trimmed);
+        setFreeBooks(res);
+        if (res.length === 0) setError(`No Project Gutenberg books found for "${trimmed}".`);
+      } else {
+        const res = await searchOpenLibraryBooks(trimmed, 24);
+        setBooks(res);
+        if (res.length === 0) setError(`No books found on Open Library for "${trimmed}".`);
       }
     } catch (err: any) {
-      setError(err?.message || 'Failed to search Open Library.');
+      setError(err?.message || 'Failed to search books.');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    void runSearch('python');
+    void runSearch('Python', 'wikibooks');
   }, []);
 
   const toggleBookmark = (book: OpenLibraryBookResult) => {
@@ -105,6 +120,30 @@ export const FreeBooksPage: React.FC = () => {
     }
     if (user?.id) {
       pushCloudState(user.id, 'free_books_bookmarks', next, 300);
+    }
+  };
+
+  const handleOpenFreeBookInReader = async (book: FreeFullBookResult) => {
+    setOpeningNotesKey(book.id);
+    try {
+      const markdown =
+        book.source === 'wikibooks'
+          ? await fetchWikibooksMarkdown(book.title)
+          : await fetchGutendexMarkdown(book);
+      navigate('/reader', {
+        state: {
+          title: book.title,
+          subtitle:
+            book.source === 'wikibooks'
+              ? 'Wikibooks · Free Textbook'
+              : `${book.authors[0] || 'Project Gutenberg'} · Free Book`,
+          markdown,
+          sourceUrl: book.webUrl,
+          fileType: 'md',
+        },
+      });
+    } finally {
+      setOpeningNotesKey(null);
     }
   };
 
@@ -147,15 +186,45 @@ export const FreeBooksPage: React.FC = () => {
             </p>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-            <input
-              type="checkbox"
-              checked={onlyReadable}
-              onChange={(e) => setOnlyReadable(e.target.checked)}
-              className="accent-indigo-600"
-            />
-            <span>Readable Online Only</span>
-          </label>
+          {bookSource === 'openlibrary' && (
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer select-none px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              <input
+                type="checkbox"
+                checked={onlyReadable}
+                onChange={(e) => setOnlyReadable(e.target.checked)}
+                className="accent-indigo-600"
+              />
+              <span>Readable Online Only</span>
+            </label>
+          )}
+        </div>
+
+        {/* Source Switcher: Wikibooks (100% Free in India) | Gutendex (70k+ Free) | Open Library */}
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { id: 'wikibooks', label: 'Wikibooks (Free CS/Math Textbooks)' },
+              { id: 'gutendex', label: 'Project Gutenberg (70k+ Free Books)' },
+              { id: 'openlibrary', label: 'Open Library / Archive.org' },
+            ] as const
+          ).map((src) => (
+            <button
+              key={src.id}
+              type="button"
+              onClick={() => {
+                setBookSource(src.id);
+                setActiveBook(null);
+                void runSearch(query, src.id);
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                bookSource === src.id
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+              }`}
+            >
+              {src.label}
+            </button>
+          ))}
         </div>
 
         <form
@@ -310,6 +379,68 @@ export const FreeBooksPage: React.FC = () => {
       ) : error ? (
         <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300">
           {error}
+        </div>
+      ) : bookSource !== 'openlibrary' ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {freeBooks.map((fb) => (
+            <div
+              key={fb.id}
+              className="rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 shadow-sm flex flex-col justify-between gap-3 hover:border-indigo-500/40 transition-colors"
+            >
+              <div className="flex items-start gap-3">
+                {fb.coverUrl ? (
+                  <img
+                    src={fb.coverUrl}
+                    alt={fb.title}
+                    className="w-16 h-24 rounded-lg object-cover bg-slate-200 dark:bg-slate-800 shrink-0 shadow-xs"
+                  />
+                ) : (
+                  <div className="w-16 h-24 rounded-lg bg-indigo-500/10 flex items-center justify-center shrink-0 text-indigo-500">
+                    <BookMarked className="w-6 h-6" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <span className="inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
+                    {fb.source === 'wikibooks' ? 'Wikibooks · Open Access' : 'Gutenberg · Free Full Text'}
+                  </span>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug">
+                    {fb.title}
+                  </h3>
+                  {fb.authors.length > 0 && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {fb.authors.join(', ')}
+                    </p>
+                  )}
+                  <p className="text-[11px] text-slate-500 line-clamp-2">{fb.subtitle}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  disabled={openingNotesKey === fb.id}
+                  onClick={() => void handleOpenFreeBookInReader(fb)}
+                  className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  {openingNotesKey === fb.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <BookOpen className="w-3.5 h-3.5" />
+                  )}
+                  Read in Notes Reader
+                </button>
+                <a
+                  href={fb.webUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Open on Web"
+                  className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-indigo-600"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+          ))}
         </div>
       ) : visibleBooks.length === 0 ? (
         <div className="p-6 rounded-2xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder text-center text-xs text-slate-500">

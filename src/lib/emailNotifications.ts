@@ -3,6 +3,7 @@ import { GateTopic, MistakeLog, Flashcard, DailyTask, GateSubject, AllottedSlot 
 import { getRevisionStage } from './constants';
 import { apiUrl } from './apiBase';
 import { supabase, isSupabaseConfigured } from './supabase';
+import { pushCloudState } from './cloudSync';
 
 const EMAIL_PREFS_KEY = 'avdhut_smtp_email_prefs_v1';
 const LAST_AUTO_EMAIL_KEY = 'avdhut_last_auto_email_date_v1';
@@ -135,11 +136,26 @@ export function loadEmailPrefs(defaultEmail = ''): EmailNotificationPrefs {
   };
 }
 
-export function saveEmailPrefs(prefs: EmailNotificationPrefs): void {
+export function saveEmailPrefs(prefs: EmailNotificationPrefs, userId?: string): void {
   try {
     localStorage.setItem(EMAIL_PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // ignore
+  }
+  if (userId) {
+    // Sync safe prefs (without password) to Supabase cloud_state so server cron sends emails even when UI is closed
+    pushCloudState(
+      userId,
+      'smtp_email_prefs',
+      {
+        enabled: prefs.enabled,
+        recipientEmail: prefs.recipientEmail,
+        includeRevisions: prefs.includeRevisions,
+        includeTasks: prefs.includeTasks,
+        includeMistakesAndFormulas: prefs.includeMistakesAndFormulas,
+      },
+      300
+    );
   }
 }
 

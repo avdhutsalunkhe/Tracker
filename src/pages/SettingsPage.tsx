@@ -191,9 +191,11 @@ export const SettingsPage: React.FC = () => {
     if (user?.email && !emailPrefs.recipientEmail.trim()) {
       const next = { ...emailPrefs, recipientEmail: user.email };
       setEmailPrefs(next);
-      saveEmailPrefs(next);
+      saveEmailPrefs(next, user.id);
+    } else if (user?.id && emailPrefs.recipientEmail.trim()) {
+      saveEmailPrefs(emailPrefs, user.id);
     }
-  }, [user?.email]);
+  }, [user?.email, user?.id]);
   const [saving, setSaving] = useState(false);
 
   const [notifPerm, setNotifPerm] = useState<string>(
@@ -552,7 +554,7 @@ export const SettingsPage: React.FC = () => {
               onChange={(e) => {
                 const next = { ...emailPrefs, enabled: e.target.checked };
                 setEmailPrefs(next);
-                saveEmailPrefs(next);
+                saveEmailPrefs(next, user?.id);
               }}
               className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
             />
@@ -571,7 +573,7 @@ export const SettingsPage: React.FC = () => {
               onChange={(e) => {
                 const next = { ...emailPrefs, recipientEmail: e.target.value };
                 setEmailPrefs(next);
-                saveEmailPrefs(next);
+                saveEmailPrefs(next, user?.id);
               }}
               placeholder="you@gmail.com"
               className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-slate-100"
@@ -586,7 +588,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => {
                   const next = { ...emailPrefs, includeRevisions: e.target.checked };
                   setEmailPrefs(next);
-                  saveEmailPrefs(next);
+                  saveEmailPrefs(next, user?.id);
                 }}
               />
               Revisions
@@ -598,7 +600,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => {
                   const next = { ...emailPrefs, includeTasks: e.target.checked };
                   setEmailPrefs(next);
-                  saveEmailPrefs(next);
+                  saveEmailPrefs(next, user?.id);
                 }}
               />
               Pending Tasks
@@ -610,7 +612,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => {
                   const next = { ...emailPrefs, includeMistakesAndFormulas: e.target.checked };
                   setEmailPrefs(next);
-                  saveEmailPrefs(next);
+                  saveEmailPrefs(next, user?.id);
                 }}
               />
               Mistakes & Formulas
@@ -636,7 +638,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => {
                   const next = { ...emailPrefs, smtpHost: e.target.value };
                   setEmailPrefs(next);
-                  saveEmailPrefs(next);
+                  saveEmailPrefs(next, user?.id);
                 }}
                 className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
               />
@@ -647,7 +649,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => {
                   const next = { ...emailPrefs, smtpPort: Number(e.target.value) };
                   setEmailPrefs(next);
-                  saveEmailPrefs(next);
+                  saveEmailPrefs(next, user?.id);
                 }}
                 className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
               />
@@ -658,7 +660,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => {
                   const next = { ...emailPrefs, smtpUser: e.target.value };
                   setEmailPrefs(next);
-                  saveEmailPrefs(next);
+                  saveEmailPrefs(next, user?.id);
                 }}
                 className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
               />
@@ -669,7 +671,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => {
                   const next = { ...emailPrefs, smtpPass: e.target.value };
                   setEmailPrefs(next);
-                  saveEmailPrefs(next);
+                  saveEmailPrefs(next, user?.id);
                 }}
                 className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
               />

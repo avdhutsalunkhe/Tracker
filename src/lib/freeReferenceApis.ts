@@ -543,3 +543,119 @@ export async function fetchMutualFundNav(schemeCode: string | number): Promise<M
     history: parsed.slice(0, 60).reverse(),
   };
 }
+
+// ─── Wikibooks & Gutendex (100% Free Full-Text Books Worldwide / India) ──────
+export interface FreeFullBookResult {
+  id: string;
+  source: 'wikibooks' | 'gutendex';
+  title: string;
+  subtitle: string;
+  authors: string[];
+  coverUrl?: string;
+  textUrl?: string;
+  webUrl: string;
+  pageId?: number;
+}
+
+/**
+ * Wikibooks Open Textbooks API (REST, CORS-friendly, works worldwide incl. India):
+ * https://en.wikibooks.org/w/api.php?action=query&list=search&srsearch=...&format=json&origin=*
+ */
+export async function searchWikibooks(query: string, limit = 12): Promise<FreeFullBookResult[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const url = `https://en.wikibooks.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+    q
+  )}&srlimit=${limit}&format=json&origin=*`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Wikibooks API error (${res.status})`);
+  const data = await res.json();
+  const list = Array.isArray(data?.query?.search) ? data.query.search : [];
+  return list.map((item: any) => {
+    const title = String(item.title || 'Wikibook');
+    const snippet = String(item.snippet || '').replace(/<[^>]+>/g, '');
+    return {
+      id: `wb-${item.pageid}`,
+      source: 'wikibooks',
+      title,
+      subtitle: snippet || 'Open-access Wikibooks textbook',
+      authors: ['Wikibooks Contributors'],
+      pageId: Number(item.pageid),
+      webUrl: `https://en.wikibooks.org/wiki/${encodeURIComponent(title.replace(/\s+/g, '_'))}`,
+    };
+  });
+}
+
+export async function fetchWikibooksMarkdown(title: string): Promise<string> {
+  const url = `https://en.wikibooks.org/w/api.php?action=query&prop=extracts&explaintext=1&titles=${encodeURIComponent(
+    title
+  )}&format=json&origin=*`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Wikibooks extract error (${res.status})`);
+  const data = await res.json();
+  const pages = data?.query?.pages || {};
+  const firstPage: any = Object.values(pages)[0];
+  const extract = String(firstPage?.extract || '').trim();
+  const formatted = extract
+    .replace(/^===+\s*(.+?)\s*===+$/gm, '### $1')
+    .replace(/^==\s*(.+?)\s*==$/gm, '## $1')
+    .replace(/\n{3,}/g, '\n\n');
+  return `# ${title}\n\n> Source: [Wikibooks Open Textbook](https://en.wikibooks.org/wiki/${encodeURIComponent(
+    title.replace(/\s+/g, '_')
+  )})\n\n---\n\n${formatted || 'No text content returned for this chapter.'}`;
+}
+
+/**
+ * Gutendex API (Project Gutenberg 70,000+ DRM-free full-text books):
+ * https://gutendex.com/books/?search=...
+ */
+export async function searchGutendexBooks(query: string): Promise<FreeFullBookResult[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const res = await fetch(`https://gutendex.com/books/?search=${encodeURIComponent(q)}`);
+  if (!res.ok) throw new Error(`Gutendex API error (${res.status})`);
+  const data = await res.json();
+  const results = Array.isArray(data?.results) ? data.results : [];
+  return results.slice(0, 18).map((b: any) => {
+    const formats = b?.formats || {};
+    const textUrl =
+      formats['text/plain; charset=utf-8'] ||
+      formats['text/plain; charset=us-ascii'] ||
+      formats['text/plain'] ||
+      undefined;
+    const coverUrl = formats['image/jpeg'] || undefined;
+    const authors = Array.isArray(b?.authors)
+      ? b.authors.map((a: any) => String(a?.name || '')).filter(Boolean)
+      : [];
+    const subjects = Array.isArray(b?.subjects) ? b.subjects.slice(0, 2).join(' · ') : '';
+    return {
+      id: `gut-${b.id}`,
+      source: 'gutendex',
+      title: String(b.title || 'Untitled'),
+      subtitle: subjects || 'Project Gutenberg Free Full Text',
+      authors,
+      coverUrl,
+      textUrl,
+      webUrl: `https://www.gutenberg.org/ebooks/${b.id}`,
+    };
+  });
+}
+
+export async function fetchGutendexMarkdown(book: FreeFullBookResult): Promise<string> {
+  const header = `# ${book.title}\n\n${
+    book.authors.length > 0 ? `**Authors:** ${book.authors.join(', ')}\n\n` : ''
+  }> Source: [Project Gutenberg](${book.webUrl})\n\n---\n\n`;
+  if (!book.textUrl) {
+    return `${header}Plain text URL unavailable; open directly on [Project Gutenberg](${book.webUrl}).`;
+  }
+  try {
+    const res = await fetch(book.textUrl);
+    if (res.ok) {
+      const txt = await res.text();
+      return `${header}${txt.replace(/\r\n/g, '\n').slice(0, 140_000)}`;
+    }
+  } catch {
+    // ignore CORS if Gutenberg mirror blocks browser fetch
+  }
+  return `${header}Open full book directly on [Project Gutenberg](${book.webUrl}) (mirror blocked direct browser text fetch).`;
+}

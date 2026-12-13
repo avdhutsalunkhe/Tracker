@@ -1,5 +1,6 @@
 import { MongoClient } from 'mongodb';
 import nodemailer from 'nodemailer';
+import { createClient } from '@supabase/supabase-js';
 import { fetchAngelQuote, isAngelConfigured } from './_angelSmartApi.js';
 
 const BROWSER_UA =
@@ -111,6 +112,143 @@ async function sendAutomationEmail(to: string, subject: string, html: string, te
   return { sent: true, messageId: info.messageId };
 }
 
+async function runSupabaseStudyReminders() {
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const supabaseKey = (
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+
+  if (!supabaseUrl || !supabaseKey) {
+    return { ok: false, reason: 'SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY missing.' };
+  }
+
+  const sb = createClient(supabaseUrl, supabaseKey);
+
+  // Current IST date & minutes
+  const now = new Date();
+  const istString = now.toLocaleString('en-CA', { timeZone: 'Asia/Kolkata', hour12: false });
+  // en-CA yields YYYY-MM-DD, HH:mm:ss
+  const [datePart, timePart = '00:00:00'] = istString.split(',').map((s) => s.trim());
+  const todayStr = datePart;
+  const [nowH, nowM] = timePart.split(':').map(Number);
+  const nowMins = (nowH || 0) * 60 + (nowM || 0);
+
+  // 1. Load users who enabled SMTP email preferences in cloud_state
+  const { data: prefsRows, error: prefsErr } = await sb
+    .from('cloud_state')
+    .select('user_id, value')
+    .eq('key', 'smtp_email_prefs');
+
+  if (prefsErr) {
+    return { ok: false, reason: prefsErr.message };
+  }
+
+  const usersToCheck = (prefsRows || [])
+    .map((r: any) => ({
+      userId: String(r.user_id),
+      prefs: r.value || {},
+    }))
+    .filter((u) => u.prefs?.enabled && typeof u.prefs?.recipientEmail === 'string' && u.prefs.recipientEmail.includes('@'));
+
+  let sentCount = 0;
+  const sentDetails: string[] = [];
+
+  for (const u of usersToCheck) {
+    const recipient = String(u.prefs.recipientEmail).trim();
+
+    // Check timed daily_tasks ([HH:mm])
+    const { data: tasks } = await sb
+      .from('daily_tasks')
+      .select('id, title, task_date, completed')
+      .eq('user_id', u.userId)
+      .eq('task_date', todayStr)
+      .eq('completed', false);
+
+    for (const task of tasks || []) {
+      const m = String(task.title || '').match(/^\[(\d{1,2}):(\d{2})\]\s*(.*)$/);
+      if (!m) continue;
+      const schedMins = Number(m[1]) * 60 + Number(m[2]);
+      const diff = nowMins - schedMins;
+      if (diff < -5 || diff > 20) continue;
+
+      const timeStr = `${m[1].padStart(2, '0')}:${m[2]}`;
+      const cleanTitle = (m[3] || task.title).trim();
+      const dedupKey = `task_${task.id}_${todayStr}_${timeStr}`;
+
+      const { error: lockErr } = await sb.from('sent_email_logs').insert({
+        user_id: u.userId,
+        dedup_key: dedupKey,
+        email_type: 'task_reminder',
+        task_id: String(task.id),
+        sent_date: todayStr,
+      });
+      if (lockErr) continue;
+
+      const subject = `⏰ Task Reminder (${timeStr}): ${cleanTitle}`;
+      const html = `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:auto;color:#1e293b">
+        <h2 style="color:#c25e1a;margin-bottom:6px">Scheduled Task Reminder</h2>
+        <p style="font-size:14px"><b>${cleanTitle}</b></p>
+        <p style="font-size:12px;color:#64748b">Scheduled for <b>${timeStr} IST</b> (${todayStr}) · Sent automatically from Supabase DB</p>
+      </div>`;
+      const text = `Task Reminder (${timeStr} IST): ${cleanTitle}`;
+
+      const res = await sendAutomationEmail(recipient, subject, html, text);
+      if (res.sent) {
+        sentCount += 1;
+        sentDetails.push(`task:${cleanTitle}`);
+      } else {
+        await sb.from('sent_email_logs').delete().eq('user_id', u.userId).eq('dedup_key', dedupKey);
+      }
+    }
+
+    // Check allotted_slots for today
+    const { data: slots } = await sb
+      .from('allotted_slots')
+      .select('id, title, start_time, end_time, slot_type, completed')
+      .eq('user_id', u.userId)
+      .eq('slot_date', todayStr)
+      .eq('completed', false);
+
+    for (const slot of slots || []) {
+      const [sh, sm] = String(slot.start_time || '').split(':').map(Number);
+      if (Number.isNaN(sh) || Number.isNaN(sm)) continue;
+      const schedMins = sh * 60 + sm;
+      const diff = nowMins - schedMins;
+      if (diff < -5 || diff > 20) continue;
+
+      const dedupKey = `slot_${slot.id}_${todayStr}_${slot.start_time}`;
+      const { error: lockErr } = await sb.from('sent_email_logs').insert({
+        user_id: u.userId,
+        dedup_key: dedupKey,
+        email_type: 'task_reminder',
+        task_id: String(slot.id),
+        sent_date: todayStr,
+      });
+      if (lockErr) continue;
+
+      const subject = `📚 Study Block Starting (${slot.start_time}): ${slot.title}`;
+      const html = `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:auto;color:#1e293b">
+        <h2 style="color:#c25e1a;margin-bottom:6px">Timetable Block Reminder</h2>
+        <p style="font-size:14px"><b>${slot.title}</b> (${slot.slot_type})</p>
+        <p style="font-size:12px;color:#64748b">${slot.start_time} – ${slot.end_time} IST · Sent automatically from Supabase DB</p>
+      </div>`;
+      const text = `Study Block (${slot.start_time}–${slot.end_time} IST): ${slot.title}`;
+
+      const res = await sendAutomationEmail(recipient, subject, html, text);
+      if (res.sent) {
+        sentCount += 1;
+        sentDetails.push(`slot:${slot.title}`);
+      } else {
+        await sb.from('sent_email_logs').delete().eq('user_id', u.userId).eq('dedup_key', dedupKey);
+      }
+    }
+  }
+
+  return { ok: true, checkedUsers: usersToCheck.length, sentCount, sentDetails, istTime: `${todayStr} ${timePart}` };
+}
+
 export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
@@ -119,6 +257,17 @@ export default async function handler(req: any, res: any) {
 
   if (req.method === 'OPTIONS') {
     res.status(204).end();
+    return;
+  }
+
+  const requestedTask = String(req.query?.task || req.body?.task || '').trim();
+  if (requestedTask === 'study-reminders') {
+    try {
+      const result = await runSupabaseStudyReminders();
+      res.status(result.ok ? 200 : 500).json(result);
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Study reminder runner failed.' });
+    }
     return;
   }
 
