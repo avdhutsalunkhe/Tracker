@@ -15,7 +15,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
 
   return (
     <aside
-      className={`hidden md:flex flex-col justify-between border-r border-lightBorder dark:border-darkBorder bg-white/95 dark:bg-[#0D1424]/95 transition-all duration-300 ease-in-out shrink-0 select-none z-20 md:sticky md:top-16 md:h-[calc(100vh-4rem)] overflow-y-auto ${
+      className={`hidden md:flex flex-col justify-between border-r border-lightBorder dark:border-darkBorder bg-white dark:bg-[#0D1424]/95 transition-all duration-300 ease-in-out shrink-0 select-none z-20 md:sticky md:top-16 md:h-[calc(100vh-4rem)] overflow-y-auto ${
         collapsed ? 'w-20' : 'w-64'
       }`}
     >
