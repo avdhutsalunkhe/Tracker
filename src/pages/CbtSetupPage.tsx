@@ -214,7 +214,7 @@ export const CbtSetupPage: React.FC = () => {
       }));
 
       if (cbtQuestions.length === 0) {
-        setAiError('Could not generate questions yet. Check your Groq/Gemini key in .env / Vercel or upload a PYQ paper / MD note first.');
+        setAiError('Could not generate questions yet. Check your Gemini key in .env / Vercel or upload a PYQ paper / MD note first.');
         return;
       }
 

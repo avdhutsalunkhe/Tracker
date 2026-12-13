@@ -425,55 +425,7 @@ export async function runGeminiMultimodalAgent(params: {
     }
   }
 
-  // 3. Groq automatic fallback if Gemini hits 429/503 rate limits
-  const groqKey = ((import.meta.env.VITE_GROQ_API_KEY as string | undefined) || '').trim();
-  if (groqKey) {
-    const groqModels =
-      params.images.length > 0
-        ? ['meta-llama/llama-4-scout-17b-16e-instruct']
-        : ['qwen/qwen3.8-27b', 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile'];
-
-    for (const gModel of groqModels) {
-      try {
-        const contentPayload: any =
-          params.images.length > 0
-            ? [
-                { type: 'text', text: `${systemInstruction}\n\n${userPrompt}` },
-                ...params.images.map((img) => ({
-                  type: 'image_url',
-                  image_url: { url: `data:${img.mimeType};base64,${img.dataBase64}` },
-                })),
-              ]
-            : `${systemInstruction}\n\n${userPrompt}`;
-
-        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${groqKey}`,
-          },
-          body: JSON.stringify({
-            model: gModel,
-            messages: [{ role: 'user', content: contentPayload }],
-            temperature: 0.25,
-            max_tokens: 2200,
-          }),
-        });
-        if (resp.ok) {
-          const data = await resp.json();
-          const text = String(data?.choices?.[0]?.message?.content || '').trim();
-          if (text) {
-            const parsed = parseResult(text, `groq:${gModel}`);
-            if (parsed) return parsed;
-          }
-        }
-      } catch (err) {
-        lastErr = err;
-      }
-    }
-  }
-
   throw lastErr instanceof Error
     ? lastErr
-    : new Error('AI Agent could not process the files (429/503 quota). Please try again in a few seconds.');
+    : new Error('Gemini AI could not process the files (429/503 quota). Please try again in a few seconds.');
 }

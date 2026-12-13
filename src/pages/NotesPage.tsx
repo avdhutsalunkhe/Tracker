@@ -51,7 +51,7 @@ import {
   formatFileSize,
 } from '../lib/studyDocuments';
 import { MD_SAMPLE_NOTES, MD_SAMPLE_DPP, MD_SAMPLE_PYQ } from '../lib/mdSamples';
-import { processUploadedNotesWithGroq } from '../lib/summarizer';
+import { processUploadedNotesWithGemini } from '../lib/summarizer';
 import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
 import {
   FileText,
@@ -750,7 +750,7 @@ export const NotesPage: React.FC = () => {
         }
 
         if (isTextOrPdf && rawText.trim() && uploadCategory === 'Notes') {
-          const processed = await processUploadedNotesWithGroq(
+          const processed = await processUploadedNotesWithGemini(
             rawText,
             rawFile.name,
             activeTopic.topic_name
@@ -786,7 +786,7 @@ export const NotesPage: React.FC = () => {
       }
       showToast({
         type: 'success',
-        title: aiProcessedCount > 0 ? 'Processed with Groq AI & Uploaded' : 'Uploaded',
+        title: aiProcessedCount > 0 ? 'Processed with Gemini AI & Uploaded' : 'Uploaded',
         message: `Added ${files.length} ${uploadCategory} file${files.length === 1 ? '' : 's'} to ${activeTopic.topic_name}${
           aiProcessedCount > 0 ? ` (${aiProcessedCount} structured by AI)` : ''
         }.`,

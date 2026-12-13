@@ -206,52 +206,7 @@ export async function callFreeAi(
   userPrompt: string,
   maxTokens = 650
 ): Promise<{ text: string; source: 'openrouter' | 'groq' | 'gemini' } | null> {
-  // 1. Groq Free Tier (via .env VITE_GROQ_API_KEY or saved localStorage key)
-  try {
-    const groqKey = (
-      (import.meta.env.VITE_GROQ_API_KEY as string | undefined) ||
-      localStorage.getItem('avdhut_groq_key_v1') ||
-      ''
-    ).trim();
-    if (groqKey) {
-      for (const groqModel of [
-        'llama-3.3-70b-versatile',
-        'qwen/qwen3.8-27b',
-        'openai/gpt-oss-120b',
-        'llama-3.1-8b-instant',
-      ]) {
-        const resp = await fetchWithTimeout(
-          'https://api.groq.com/openai/v1/chat/completions',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${groqKey}`,
-            },
-            body: JSON.stringify({
-              model: groqModel,
-              messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt },
-              ],
-              temperature: 0.3,
-              max_tokens: maxTokens,
-            }),
-          },
-          20000
-        );
-        if (resp.ok) {
-          const json = await resp.json();
-          const text = json?.choices?.[0]?.message?.content?.trim();
-          if (text) return { text, source: 'groq' };
-        }
-      }
-    }
-  } catch {
-    // fall through
-  }
-
-  // 2. Google Gemini Free Tier (via .env VITE_GEMINI_API_KEY or saved localStorage key)
+  // 1. Google Gemini Free Tier (via .env VITE_GEMINI_API_KEY or saved localStorage key)
   const geminiText = await callGeminiOnly(systemPrompt, userPrompt, maxTokens);
   if (geminiText) return { text: geminiText, source: 'gemini' };
 
@@ -293,11 +248,11 @@ export async function callFreeAi(
 }
 
 /**
- * Processes uploaded .md or PDF-converted notes using Groq AI (VITE_GROQ_API_KEY):
+ * Processes uploaded .md or PDF-converted notes using Gemini AI (VITE_GEMINI_API_KEY):
  * cleans OCR/formatting, structures headings, tables, LaTeX, callouts, and code blocks
  * so they render cleanly in Notes & BookReader.
  */
-export async function processUploadedNotesWithGroq(
+export async function processUploadedNotesWithGemini(
   rawMarkdown: string,
   fileName: string,
   topicName?: string
@@ -318,12 +273,13 @@ export async function processUploadedNotesWithGroq(
 
   const usrPrompt = `Topic: "${topicName || cleanFallbackTitle}"\nOriginal File: "${fileName}"\n\nRaw Notes:\n${clipped}`;
 
-  const aiRes = await callFreeAi(sysPrompt, usrPrompt, 3200);
-  if (!aiRes?.text || aiRes.text.trim().length < 50) {
+  const geminiOut = await callGeminiOnly(sysPrompt, usrPrompt, 3200);
+  const aiText = geminiOut || (await callFreeAi(sysPrompt, usrPrompt, 3200))?.text;
+  if (!aiText || aiText.trim().length < 50) {
     return { title: cleanFallbackTitle, processedMarkdown: rawMarkdown, usedAi: false };
   }
 
-  const processed = aiRes.text.trim();
+  const processed = aiText.trim();
   const h1Match = processed.match(/^#\s+(.+)$/m);
   const extractedTitle = h1Match ? h1Match[1].replace(/[*`]/g, '').trim() : cleanFallbackTitle;
   const remainder = rawMarkdown.trim().slice(14000);
