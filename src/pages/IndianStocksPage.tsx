@@ -314,6 +314,13 @@ export const IndianStocksPage: React.FC = () => {
           );
           const data = await resp.json().catch(() => null);
           if (Array.isArray(data?.availableDates)) setAvailableDates(data.availableDates);
+          if ((!resp.ok || !data?.quote?.candles?.length) && Array.isArray(data?.availableDates) && data.availableDates.length > 0) {
+            const latestDate = data.availableDates[data.availableDates.length - 1];
+            if (latestDate && latestDate !== selectedChartDate) {
+              setSelectedChartDate(latestDate);
+              return;
+            }
+          }
           if (!resp.ok || !data?.quote?.candles?.length) {
             throw new Error(
               data?.error || `No stored MongoDB candles for ${targetSymbol} on ${selectedChartDate} (${interval}).`
@@ -434,12 +441,26 @@ export const IndianStocksPage: React.FC = () => {
 
   const visibleCandles = useMemo(() => {
     let raw = quote?.candles || [];
-    if (onlySelectedDate && selectedChartDate) {
-      raw = raw.filter(
+    if (onlySelectedDate && selectedChartDate && raw.length > 0) {
+      const filtered = raw.filter(
         (c) =>
           new Date(c.ts * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) ===
           selectedChartDate
       );
+      if (filtered.length > 1) {
+        raw = filtered;
+      } else {
+        // On weekends/holidays when selected date has 0 or 1 flat candle, show latest trading day in raw
+        const latestDay = new Date(raw[raw.length - 1].ts * 1000).toLocaleDateString('en-CA', {
+          timeZone: 'Asia/Kolkata',
+        });
+        const latestFiltered = raw.filter(
+          (c) =>
+            new Date(c.ts * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) ===
+            latestDay
+        );
+        if (latestFiltered.length > 0) raw = latestFiltered;
+      }
     }
     if (!replayActive || replayIndex <= 0) return raw;
     return raw.slice(0, Math.min(raw.length, replayIndex));
