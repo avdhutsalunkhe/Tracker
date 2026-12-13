@@ -1,9 +1,23 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { execSync } from 'node:child_process'
+
+function getBuildCommitSha(): string {
+  const vercelSha = (process.env.VERCEL_GIT_COMMIT_SHA || '').trim();
+  if (vercelSha) return vercelSha.slice(0, 7);
+  try {
+    return execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim();
+  } catch {
+    return 'dev';
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
+  define: {
+    __APP_COMMIT_SHA__: JSON.stringify(getBuildCommitSha()),
+  },
   plugins: [
     react(),
     VitePWA({

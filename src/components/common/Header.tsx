@@ -5,6 +5,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useData } from '../../context/DataContext';
 import { Link, useLocation } from 'react-router-dom';
 import { findNavLocation } from '../../lib/appNavigation';
+
+declare const __APP_COMMIT_SHA__: string;
 import {
   Sun,
   Moon,
@@ -151,6 +153,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch, onOpenAuth }) => {
               {user?.email?.split('@')[0] || 'Account'}
             </span>
           </button>
+
+          {/* Dynamic Build / Deployment Commit SHA */}
+          <span
+            className="hidden sm:inline-flex items-center px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700/80 text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300 select-all"
+            title="Active Deployment Commit SHA"
+          >
+            {typeof __APP_COMMIT_SHA__ !== 'undefined' ? __APP_COMMIT_SHA__ : 'dev'}
+          </span>
         </div>
       </div>
     </header>
