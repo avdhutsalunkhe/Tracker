@@ -44,6 +44,14 @@ export function loadPyqBank(): PyqBankItem[] {
   }
 }
 
+function emitPyqBankUpdated() {
+  try {
+    window.dispatchEvent(new CustomEvent('avdhut-pyq-bank-updated'));
+  } catch {
+    // ignore
+  }
+}
+
 export function savePyqItemsToBank(items: PyqBankItem[], userId?: string): PyqBankItem[] {
   const existing = loadPyqBank();
   const seen = new Set(existing.map((q) => q.question.trim().toLowerCase()));
@@ -54,6 +62,7 @@ export function savePyqItemsToBank(items: PyqBankItem[], userId?: string): PyqBa
   } catch {
     // ignore quota
   }
+  emitPyqBankUpdated();
   if (userId) {
     pushCloudState(userId, 'pyq_question_bank', next, 400);
   }
@@ -67,6 +76,7 @@ export function deletePyqFromBank(id: string, userId?: string): PyqBankItem[] {
   } catch {
     // ignore
   }
+  emitPyqBankUpdated();
   if (userId) {
     pushCloudState(userId, 'pyq_question_bank', next, 400);
   }
@@ -94,6 +104,7 @@ export async function syncPyqBankFromCloud(userId?: string): Promise<PyqBankItem
   } catch {
     // ignore
   }
+  emitPyqBankUpdated();
   if (merged.length > remote.length) {
     pushCloudState(userId, 'pyq_question_bank', merged, 500);
   }

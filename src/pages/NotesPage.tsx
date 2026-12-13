@@ -17,6 +17,12 @@ import { AddCardModal } from '../components/vault/AddCardModal';
 import { AddMistakeModal } from '../components/tests/AddMistakeModal';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { getSavedCbtTests, SavedCbtTest } from '../lib/cbtStorage';
+import {
+  PyqBankItem,
+  loadPyqBank,
+  syncPyqBankFromCloud,
+  matchPyqsToNotes,
+} from '../lib/pyqBank';
 import { parseMdQuestions } from '../utils/mdQuizParser';
 import {
   parseSubtopics,
@@ -273,6 +279,21 @@ export const NotesPage: React.FC = () => {
 
   // Saved CBT tests
   const [savedCbtTests, setSavedCbtTests] = useState<SavedCbtTest[]>(() => getSavedCbtTests());
+  const [pyqBank, setPyqBank] = useState<PyqBankItem[]>(() => loadPyqBank());
+  const [revealedPyqIds, setRevealedPyqIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const refreshBank = () => setPyqBank(loadPyqBank());
+    window.addEventListener('avdhut-pyq-bank-updated', refreshBank);
+    window.addEventListener('avdhut-realtime-updated', refreshBank);
+    if (user?.id) {
+      syncPyqBankFromCloud(user.id).then((merged) => setPyqBank(merged));
+    }
+    return () => {
+      window.removeEventListener('avdhut-pyq-bank-updated', refreshBank);
+      window.removeEventListener('avdhut-realtime-updated', refreshBank);
+    };
+  }, [user?.id]);
   const [syllabusModalTest, setSyllabusModalTest] = useState<SavedCbtTest | null>(null);
 
   // Revision history, formula/mistake modals & delete confirm
@@ -497,6 +518,24 @@ export const NotesPage: React.FC = () => {
     });
   }, [mistakes, activeTopic, searchQuery]);
 
+  const chapterPyqs = useMemo(() => {
+    if (!activeTopic) return [];
+    const matched = matchPyqsToNotes(
+      pyqBank,
+      activeTopic.topic_name,
+      activeTopic.notes || '',
+      activeSubject?.name
+    );
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return matched;
+    return matched.filter(
+      (p) =>
+        p.topic.toLowerCase().includes(q) ||
+        p.question.toLowerCase().includes(q) ||
+        p.year.toLowerCase().includes(q)
+    );
+  }, [pyqBank, activeTopic, activeSubject?.name, searchQuery]);
+
   // Counts for tab badges
   const tabCounts = useMemo(() => {
     const notesCount =
@@ -505,7 +544,8 @@ export const NotesPage: React.FC = () => {
     const testsCount =
       chapterDocs.filter((d) => d.category === 'Test Questions').length + chapterCbtTests.length;
     const dppCount = chapterDocs.filter((d) => d.category === 'DPP').length;
-    const practiceCount = chapterDocs.filter((d) => d.category === 'Practice Questions').length;
+    const practiceCount =
+      chapterDocs.filter((d) => d.category === 'Practice Questions').length + chapterPyqs.length;
     const formulasCount = chapterFormulas.length;
     const mistakesCount = chapterMistakes.length;
     const allCount = notesCount + testsCount + dppCount + practiceCount;
@@ -2365,9 +2405,100 @@ export const NotesPage: React.FC = () => {
                   );
                 })}
 
+                {/* Matched PYQs from Uploaded PYQ Bank (.md / papers) */}
+                {(activeTab === 'All' || activeTab === 'Practice') && chapterPyqs.length > 0 && (
+                  <div className="p-4 rounded-2xl border border-amber-500/35 bg-amber-500/5 space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="text-xs font-extrabold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+                        <Award className="w-4 h-4" />
+                        <span>
+                          GATE PYQs Asked on "{activeTopic.topic_name}" ({chapterPyqs.length})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const session: CbtSession = {
+                            testTitle: `PYQs: ${activeTopic.topic_name} (${chapterPyqs.length} Qs)`,
+                            totalMinutes: Math.max(5, chapterPyqs.length * 3),
+                            questions: chapterPyqs.map((p, idx) => ({
+                              id: p.id,
+                              number: idx + 1,
+                              type: p.options.length > 0 ? 'MCQ' : 'NAT',
+                              marks: idx % 2 === 0 ? 1 : 2,
+                              subject: p.subject || activeSubject?.name,
+                              prompt: `[${/^gate\b/i.test(p.year) ? p.year : `GATE ${p.year}`}] ${p.question}`,
+                              options: p.options.slice(0, 4).map((o, oi) => ({
+                                key: ['A', 'B', 'C', 'D'][oi] || String(oi + 1),
+                                text: o.replace(/^\(?[A-D][.)]\s*/i, ''),
+                              })),
+                              correctAnswer: p.correctAnswer,
+                              explanation: p.explanation,
+                            })),
+                          };
+                          navigate('/cbt/exam', { state: { session } });
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
+                      >
+                        Practice as CBT
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {chapterPyqs.map((p, idx) => {
+                        const open = !!revealedPyqIds[p.id];
+                        const yrLabel = /^gate\b/i.test(p.year) ? p.year : `GATE ${p.year}`;
+                        return (
+                          <div
+                            key={p.id}
+                            className="p-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 space-y-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                                {yrLabel} {p.paper && p.paper !== 'BOTH' ? `(${p.paper})` : ''} · {p.topic}
+                              </span>
+                              <span className="text-[10px] text-slate-400">Q{idx + 1}</span>
+                            </div>
+                            <p className="font-semibold text-slate-900 dark:text-slate-100 leading-relaxed whitespace-pre-wrap">
+                              {p.question}
+                            </p>
+                            {p.options.length > 0 && (
+                              <ul className="space-y-1 pl-1 text-[11px] text-slate-600 dark:text-slate-300">
+                                {p.options.map((opt, oi) => (
+                                  <li key={oi}>{opt}</li>
+                                ))}
+                              </ul>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRevealedPyqIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                              }
+                              className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                            >
+                              {open ? 'Hide Answer & Explanation' : 'Show Official Answer & Explanation'}
+                            </button>
+                            {open && (
+                              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-1 text-[11px]">
+                                <div className="font-bold text-emerald-700 dark:text-emerald-300">
+                                  Answer: {p.correctAnswer}
+                                </div>
+                                <div className="text-slate-700 dark:text-slate-200 leading-relaxed">
+                                  {p.explanation}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {visibleDocs.length === 0 &&
                   !(activeTab === 'All' || activeTab === 'Notes') &&
-                  !(activeTab === 'Tests' && chapterCbtTests.length > 0) && (
+                  !(activeTab === 'Tests' && chapterCbtTests.length > 0) &&
+                  !(activeTab === 'Practice' && chapterPyqs.length > 0) && (
                     <div className="py-12 text-center text-xs text-slate-400">
                       No {activeTab} uploaded for "{activeTopic.topic_name}" yet. Click{' '}
                       <strong className="text-indigo-500">+ Upload</strong> to add one.

@@ -579,6 +579,83 @@ export async function verifyNotesAccuracy(
 /**
  * Extracts structured GATE PYQ questions + answers + explanations from an uploaded PYQ paper.
  */
+function parseStructuredMarkdownPyqs(
+  paperText: string,
+  sourceTitle: string,
+  detectedDomain: PyqPaperDomain
+): PyqBankItem[] {
+  // Split on headings like: ### 1. GATE 2024 | Q.14 (1 Mark | MCQ)
+  const headingRegex = /(?:^|\r?\n)(#{2,4}\s+(?:\d+\.\s*)?GATE\s+\d{4}[^\n]*)/gi;
+  const matches = Array.from(paperText.matchAll(headingRegex));
+  if (matches.length === 0) return [];
+
+  const now = new Date().toISOString();
+  const items: PyqBankItem[] = [];
+
+  for (let i = 0; i < matches.length; i++) {
+    const start = matches[i].index ?? 0;
+    const end = i + 1 < matches.length ? (matches[i + 1].index ?? paperText.length) : paperText.length;
+    const block = paperText.slice(start, end).trim();
+    const headerLine = matches[i][1].replace(/^#+\s*/, '').trim();
+
+    const yearMatch = headerLine.match(/GATE\s+(\d{4})(?:\s*\|\s*(Q\.?\s*\d+))?/i);
+    const yearLabel = yearMatch
+      ? `GATE ${yearMatch[1]}${yearMatch[2] ? ` · ${yearMatch[2].replace(/\s+/g, '')}` : ''}`
+      : headerLine.slice(0, 28);
+
+    const topicMatch = block.match(/\*\*Topic:\*\*\s*([^\n]+)/i);
+    const topic = topicMatch ? topicMatch[1].trim() : sourceTitle;
+    const subjectPart = topic.includes('—')
+      ? topic.split('—')[0].trim()
+      : topic.includes('-')
+      ? topic.split('-')[0].trim()
+      : sourceTitle;
+
+    const qMatch = block.match(/\*\*Question:\*\*\s*([\s\S]*?)(?=\n\*\*\s*(?:Official\s+)?Answer\s*:|\n\*\*\s*Explanation\s*:|$)/i);
+    let qRaw = qMatch ? qMatch[1].trim() : '';
+
+    // Extract options like "* (A) ..." or "- (A) ..." or "(A) ..."
+    const options: string[] = [];
+    const qLines = qRaw.split(/\r?\n/);
+    const promptLines: string[] = [];
+    for (const ln of qLines) {
+      const optM = ln.trim().match(/^(?:[-*+]\s*)?(\([A-D]\)\s*.+)$/i);
+      if (optM) {
+        options.push(optM[1].trim());
+      } else {
+        promptLines.push(ln);
+      }
+    }
+    const questionText = promptLines.join('\n').trim();
+    if (questionText.length < 8) continue;
+
+    const ansMatch = block.match(/\*\*(?:Official\s+)?Answer:\*\*\s*([^\n]+)/i);
+    const rawAns = ansMatch ? ansMatch[1].replace(/\*/g, '').trim() : 'A';
+    const cleanAns = rawAns.replace(/\(([A-D])\)/g, '$1').trim();
+
+    const expMatch = block.match(/\*\*Explanation:\*\*\s*([\s\S]*?)(?=\n---|\n##\s+PART|$)/i);
+    const explanation = expMatch ? expMatch[1].trim() : 'Refer to standard GATE concepts.';
+
+    const blockDomain = inferPaperDomain(`${sourceTitle} ${headerLine} ${topic} ${questionText}`);
+
+    items.push({
+      id: `pyq-md-${yearMatch?.[1] || 'gate'}-${i + 1}-${questionText.slice(0, 20).replace(/[^a-z0-9]/gi, '')}`,
+      year: yearLabel,
+      paper: blockDomain !== 'BOTH' ? blockDomain : detectedDomain,
+      subject: subjectPart || sourceTitle,
+      topic,
+      question: questionText,
+      options,
+      correctAnswer: cleanAns,
+      explanation,
+      sourceTitle,
+      createdAt: now,
+    });
+  }
+
+  return items;
+}
+
 export async function extractPyqQuestionsFromPaper(
   paperText: string,
   sourceTitle: string,
@@ -586,11 +663,18 @@ export async function extractPyqQuestionsFromPaper(
 ): Promise<{ items: PyqBankItem[]; source: SummarySource }> {
   const detectedDomain: PyqPaperDomain =
     paperDomain || inferPaperDomain(`${sourceTitle} ${paperText.slice(0, 1200)}`);
-  const clipped = paperText.trim().slice(0, 11000);
+
+  // 1. Parse ALL structured Markdown PYQs directly if formatted with GATE YYYY headings
+  const structuredItems = parseStructuredMarkdownPyqs(paperText, sourceTitle, detectedDomain);
+  if (structuredItems.length > 0) {
+    return { items: structuredItems, source: 'local' };
+  }
+
+  const clipped = paperText.trim().slice(0, 14000);
   const res = await callFreeAi(
-    'You are a GATE CS/DA PYQ extractor. Return ONLY valid JSON (no markdown fences) matching: [{"year":"2023","paper":"CS or DA","subject":"Algorithms","topic":"Dynamic Programming","question":"...","options":["(A) ...","(B) ...","(C) ...","(D) ..."],"correctAnswer":"A","explanation":"Step-by-step solution..."}]. Extract up to 15 clear questions with accurate answers & explanations.',
+    'You are a GATE CS/DA PYQ extractor. Return ONLY valid JSON (no markdown fences) matching: [{"year":"GATE 2024 · Q.14","paper":"CS or DA","subject":"Algorithms","topic":"Dynamic Programming","question":"...","options":["(A) ...","(B) ...","(C) ...","(D) ..."],"correctAnswer":"A","explanation":"Step-by-step solution..."}]. Extract all clear questions with accurate year, topic, answers & explanations.',
     `Extract GATE (${detectedDomain}) PYQs from "${sourceTitle}":\n\n${clipped}`,
-    1600
+    2200
   );
 
   const now = new Date().toISOString();
@@ -1020,4 +1104,64 @@ export async function fixAndEnrichCodeInNotes(
     updatedMarkdown: fixedCount > 0 ? out : markdown,
     fixedCount,
   };
+}
+
+export interface AiPyqNoteMatch {
+  id: string;
+  matchedHeading: string;
+}
+
+/**
+ * Uses AI to semantically map uploaded PYQ Bank items to the currently opened
+ * notes & its specific section headings (no hardcoding).
+ */
+export async function matchPyqsToNotesWithAi(
+  notesMarkdown: string,
+  noteTitle: string,
+  pyqBank: PyqBankItem[]
+): Promise<AiPyqNoteMatch[]> {
+  if (!notesMarkdown.trim() || pyqBank.length === 0) return [];
+
+  const headings = notesMarkdown
+    .split(/\r?\n/)
+    .filter((l) => /^#{1,4}\s+/.test(l.trim()))
+    .map((l) => l.replace(/^#+\s+/, '').replace(/[*`]/g, '').trim())
+    .slice(0, 35);
+
+  const compactBank = pyqBank.slice(0, 80).map((p) => ({
+    id: p.id,
+    year: p.year,
+    topic: p.topic,
+    q: p.question.slice(0, 110),
+  }));
+
+  const sysPrompt =
+    'You are a GATE CS/DA exam mapper. Given a student note title, its headings/excerpt, and a JSON list of uploaded PYQs, ' +
+    'return ONLY a JSON array (no markdown fences) of PYQs that are directly relevant to these notes: ' +
+    '[{"id":"<pyq id>","matchedHeading":"<exact heading from note or empty string>"}]. ' +
+    'Return at most 15 most relevant matches, or [] if none match.';
+
+  const usrPrompt = `Note Title: "${noteTitle}"\nHeadings: ${JSON.stringify(
+    headings
+  )}\nNote Excerpt:\n${notesMarkdown.slice(0, 3200)}\n\nUploaded PYQ Bank:\n${JSON.stringify(
+    compactBank
+  )}`;
+
+  const aiRes = await callFreeAi(sysPrompt, usrPrompt, 900);
+  if (!aiRes?.text) return [];
+  try {
+    const raw = aiRes.text.trim();
+    const m = raw.match(/\[[\s\S]*\]/);
+    if (!m) return [];
+    const arr = JSON.parse(m[0]);
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((x) => x && typeof x.id === 'string')
+      .map((x) => ({
+        id: String(x.id),
+        matchedHeading: typeof x.matchedHeading === 'string' ? x.matchedHeading.trim() : '',
+      }));
+  } catch {
+    return [];
+  }
 }

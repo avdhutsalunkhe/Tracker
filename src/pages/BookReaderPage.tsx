@@ -24,6 +24,8 @@ import {
   generateMistakeTrapQuiz,
   verifyNotesAccuracy,
   fixAndEnrichCodeInNotes,
+  matchPyqsToNotesWithAi,
+  AiPyqNoteMatch,
 } from '../lib/summarizer';
 import { saveLastReadingSession, updateBookMarkdownInLibrary } from '../lib/bookLibrary';
 import { generateStudioSpeech } from '../lib/geminiClient';
@@ -366,12 +368,21 @@ export const BookReaderPage: React.FC = () => {
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditResult, setAuditResult] = useState<SummaryResult | null>(null);
   const [pyqBank, setPyqBank] = useState<PyqBankItem[]>(() => loadPyqBank());
+  const [aiPyqMatches, setAiPyqMatches] = useState<AiPyqNoteMatch[]>([]);
   const [showPyqModal, setShowPyqModal] = useState(false);
   const [revealedPyqIds, setRevealedPyqIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (!user?.id) return;
-    syncPyqBankFromCloud(user.id).then((merged) => setPyqBank(merged));
+    const refreshBank = () => setPyqBank(loadPyqBank());
+    window.addEventListener('avdhut-pyq-bank-updated', refreshBank);
+    window.addEventListener('avdhut-realtime-updated', refreshBank);
+    if (user?.id) {
+      syncPyqBankFromCloud(user.id).then((merged) => setPyqBank(merged));
+    }
+    return () => {
+      window.removeEventListener('avdhut-pyq-bank-updated', refreshBank);
+      window.removeEventListener('avdhut-realtime-updated', refreshBank);
+    };
   }, [user?.id]);
 
   const handleVerifyNotes = async (forceRefresh = false) => {
@@ -628,10 +639,65 @@ export const BookReaderPage: React.FC = () => {
     return secs;
   }, [markdown, state.title]);
 
-  const matchedPyqs = useMemo(
-    () => matchPyqsToNotes(pyqBank, state.title || matchedTopic?.topic_name, markdown, state.subtitle),
-    [pyqBank, state.title, matchedTopic, markdown, state.subtitle]
-  );
+  // Run AI semantic PYQ-to-Notes mapper automatically (cached per note + bank size)
+  useEffect(() => {
+    if (loading || !markdown.trim() || pyqBank.length === 0) {
+      setAiPyqMatches([]);
+      return;
+    }
+    const cacheKey = `avdhut_ai_pyq_map_v1_${(state.title || matchedTopic?.topic_name || 'note').slice(0, 40)}_${pyqBank.length}`;
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          setAiPyqMatches(parsed);
+          return;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    let cancelled = false;
+    matchPyqsToNotesWithAi(markdown, state.title || matchedTopic?.topic_name || '', pyqBank)
+      .then((matches) => {
+        if (cancelled) return;
+        setAiPyqMatches(matches);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify(matches));
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, markdown, state.title, matchedTopic?.topic_name, pyqBank]);
+
+  const aiHeadingByPyqId = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const item of aiPyqMatches) {
+      if (item.matchedHeading) m.set(item.id, item.matchedHeading);
+    }
+    return m;
+  }, [aiPyqMatches]);
+
+  const matchedPyqs = useMemo(() => {
+    const kwMatched = matchPyqsToNotes(
+      pyqBank,
+      state.title || matchedTopic?.topic_name,
+      markdown,
+      state.subtitle
+    );
+    const byId = new Map<string, PyqBankItem>();
+    for (const p of kwMatched) byId.set(p.id, p);
+    for (const aiM of aiPyqMatches) {
+      const found = pyqBank.find((p) => p.id === aiM.id);
+      if (found && !byId.has(found.id)) byId.set(found.id, found);
+    }
+    return Array.from(byId.values()).slice(0, 25);
+  }, [pyqBank, aiPyqMatches, state.title, matchedTopic, markdown, state.subtitle]);
 
   // Automatically highlight sections in the notes where matched PYQs were asked (zero clicks needed)
   useEffect(() => {
@@ -659,20 +725,29 @@ export const BookReaderPage: React.FC = () => {
       }
 
       let highlightedCount = 0;
-      for (const pyq of matchedPyqs.slice(0, 8)) {
+      for (const pyq of matchedPyqs.slice(0, 12)) {
+        const aiHeading = aiHeadingByPyqId.get(pyq.id)?.toLowerCase();
         const keywords = getPyqMatchKeywords(pyq);
-        if (keywords.length === 0) continue;
+        if (!aiHeading && keywords.length === 0) continue;
 
-        const target = nodes.find((el) => {
-          if (el.getAttribute('data-pyq-hit')) return false;
-          const txt = (el.textContent || '').toLowerCase();
-          return keywords.some((kw) => txt.includes(kw));
-        });
+        const target =
+          (aiHeading &&
+            nodes.find((el) => {
+              if (el.getAttribute('data-pyq-hit')) return false;
+              const txt = (el.textContent || '').toLowerCase();
+              return txt.includes(aiHeading);
+            })) ||
+          nodes.find((el) => {
+            if (el.getAttribute('data-pyq-hit')) return false;
+            const txt = (el.textContent || '').toLowerCase();
+            return keywords.some((kw) => txt.includes(kw));
+          });
 
         if (target) {
           highlightedCount++;
+          const yrLabel = /^gate\b/i.test(pyq.year) ? pyq.year : `GATE ${pyq.year}`;
           target.setAttribute('data-pyq-hit', pyq.id);
-          target.title = `Asked in GATE ${pyq.year}: ${pyq.topic}`;
+          target.title = `Asked in ${yrLabel}: ${pyq.topic}`;
           target.classList.add(
             'bg-amber-500/10',
             'border-l-2',
@@ -681,12 +756,12 @@ export const BookReaderPage: React.FC = () => {
             'py-0.5',
             'rounded-r'
           );
-          if (highlightedCount <= 6) {
+          if (highlightedCount <= 10) {
             const badge = document.createElement('span');
             badge.setAttribute('data-pyq-inline-badge', 'true');
-            badge.textContent = `GATE ${pyq.year} PYQ`;
+            badge.textContent = `Asked in ${yrLabel}`;
             badge.className =
-              'ml-2 inline-block align-middle px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300 text-[10px] font-extrabold not-italic';
+              'ml-2 inline-block align-middle px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-extrabold not-italic';
             target.appendChild(badge);
           }
         }
@@ -2124,7 +2199,7 @@ export const BookReaderPage: React.FC = () => {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
-                          GATE {p.year} {p.paper && p.paper !== 'BOTH' ? `(${p.paper})` : ''} · {p.topic}
+                          {/^gate\b/i.test(p.year) ? p.year : `GATE ${p.year}`} {p.paper && p.paper !== 'BOTH' ? `(${p.paper})` : ''} · {p.topic}
                         </span>
                         <span className="text-[10px] opacity-60">Q{idx + 1}</span>
                       </div>

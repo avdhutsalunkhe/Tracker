@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from 'react';
+import { syncPyqBankFromCloud } from '../lib/pyqBank';
+import { syncBookLibraryFromCloud } from '../lib/bookLibrary';
 import {
   UserSettings,
   DailyHabit,
@@ -286,7 +288,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               () => {
                 if (rtTimer) window.clearTimeout(rtTimer);
                 rtTimer = window.setTimeout(() => {
-                  if (!cancelled) hydrateAndRevalidate();
+                  if (!cancelled) {
+                    hydrateAndRevalidate();
+                    void syncPyqBankFromCloud(currentUserId);
+                    void syncBookLibraryFromCloud(currentUserId);
+                    try {
+                      window.dispatchEvent(new CustomEvent('avdhut-realtime-updated'));
+                    } catch {
+                      // ignore
+                    }
+                  }
                 }, 400);
               }
             )
