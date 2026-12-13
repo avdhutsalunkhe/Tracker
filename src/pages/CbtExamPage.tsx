@@ -703,7 +703,6 @@ export const CbtExamPage: React.FC = () => {
                             title: `CBT Mistake (Q${q.number}): ${q.prompt.slice(0, 70)}`,
                             category: 'Conceptual Gap',
                             fix_note: `Your answer: ${userAns || 'None'} | Official: ${q.correctAnswer}. ${q.explanation || ''}`.slice(0, 400),
-                            resolved: false,
                           });
                           setLoggedMistakeQs((prev) => ({ ...prev, [currentIdx]: true }));
                         }}
