@@ -7,7 +7,12 @@
     border-color: theme('colors.slate.200');
   }
   .dark * {
-    border-color: theme('colors.slate.800');
+    border-color: #1F2A40;
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 }
 

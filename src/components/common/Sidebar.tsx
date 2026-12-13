@@ -15,7 +15,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
 
   return (
     <aside
-      className={`hidden md:flex flex-col justify-between border-r border-lightBorder dark:border-slate-800 bg-white dark:bg-[#0F172A] transition-all duration-300 ease-in-out shrink-0 select-none z-20 md:sticky md:top-16 md:h-[calc(100vh-4rem)] overflow-y-auto ${
+      className={`hidden md:flex flex-col justify-between border-r border-lightBorder dark:border-darkBorder bg-white/95 dark:bg-[#0D1424]/95 transition-all duration-300 ease-in-out shrink-0 select-none z-20 md:sticky md:top-16 md:h-[calc(100vh-4rem)] overflow-y-auto ${
         collapsed ? 'w-20' : 'w-64'
       }`}
     >
@@ -42,8 +42,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, setCollapsed }) => 
                     className={({ isActive }) =>
                       `flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition-all ${
                         isActive
-                          ? 'bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-[#F1F5F9] font-semibold shadow-sm'
-                          : 'text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F1F5F9] hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
+                          ? 'bg-gradient-to-r from-indigo-500/15 to-indigo-500/5 text-indigo-700 dark:text-indigo-200 border border-indigo-500/20 font-semibold shadow-2xs'
+                          : 'text-slate-600 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#F1F5F9] hover:bg-slate-100/80 dark:hover:bg-slate-800/60 border border-transparent'
                       } ${collapsed ? 'justify-center px-0' : ''}`
                     }
                     title={collapsed ? `${item.label} — ${item.description}` : item.description}

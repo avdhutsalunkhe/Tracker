@@ -32,7 +32,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch, onOpenAuth }) => {
   const currentLoc = findNavLocation(location.pathname);
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-white/80 dark:bg-darkCard/80 backdrop-blur-md border-b border-lightBorder dark:border-darkBorder">
+    <header className="sticky top-0 z-30 w-full bg-white/85 dark:bg-[#0B1120]/85 backdrop-blur-xl border-b border-lightBorder dark:border-darkBorder shadow-[0_1px_12px_rgba(15,23,42,0.04)] dark:shadow-[0_1px_12px_rgba(0,0,0,0.3)]">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Mobile Brand Logo / Title */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -55,10 +55,12 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch, onOpenAuth }) => {
             </div>
           </Link>
           {currentLoc && (
-            <div className="hidden lg:flex items-center gap-1.5 pl-3 ml-1 border-l border-slate-200 dark:border-slate-700/80 text-xs">
+            <div className="hidden lg:flex items-center gap-1.5 pl-3 ml-1 border-l border-slate-200 dark:border-darkBorder text-xs">
               <span className="text-slate-400 dark:text-slate-500 font-medium">{currentLoc.section}</span>
               <span className="text-slate-300 dark:text-slate-600">/</span>
-              <span className="font-bold text-slate-800 dark:text-slate-100">{currentLoc.label}</span>
+              <span className="font-bold px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
+                {currentLoc.label}
+              </span>
             </div>
           )}
         </div>

@@ -8,11 +8,11 @@ export default {
   theme: {
     extend: {
       colors: {
-        darkBg: '#0B1120',
-        darkCard: '#111827',
-        darkSurface: '#1E293B',
-        darkBorder: '#334155',
-        lightBg: '#F8FAFC',
+        darkBg: '#090E1A',
+        darkCard: '#121A2B',
+        darkSurface: '#1A2438',
+        darkBorder: '#1F2A40',
+        lightBg: '#F4F6FB',
         lightCard: '#FFFFFF',
         lightBorder: '#E2E8F0',
         primaryIndigo: {
