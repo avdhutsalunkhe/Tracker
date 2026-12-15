@@ -3,6 +3,7 @@ import {
   CheckSquare,
   CalendarDays,
   CalendarClock,
+  Fingerprint,
   Timer,
   BookOpen,
   FileText,
@@ -58,6 +59,14 @@ export const APP_NAV_SECTIONS: NavSectionDef[] = [
         description: 'Time blocks & auto-planned slots',
         icon: CalendarClock,
         tone: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
+      },
+      {
+        to: '/attendance',
+        label: 'Work & Attendance',
+        shortLabel: 'Attendance',
+        description: '4-punch, holidays & extra work',
+        icon: Fingerprint,
+        tone: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
       },
       {
         to: '/calendar',

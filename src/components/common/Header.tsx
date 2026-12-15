@@ -17,7 +17,8 @@ import {
   CheckCircle2,
   Cloud,
   RefreshCw,
-  CloudOff
+  CloudOff,
+  CalendarDays,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -128,6 +129,15 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch, onOpenAuth }) => {
           >
             <Search className="w-4 h-4" />
           </button>
+
+          <Link
+            to="/attendance"
+            className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-all"
+            aria-label="Attendance, Punches & Holiday Calendar"
+            title="Attendance, 4-Punch & Holiday Tracker"
+          >
+            <CalendarDays className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+          </Link>
 
           {/* Day / Night Mode Toggle */}
           <button

@@ -50,6 +50,7 @@ import { AiHubPage } from './pages/AiHubPage';
 import { MovieTheaterPage } from './pages/MovieTheaterPage';
 import { FreeBooksPage } from './pages/FreeBooksPage';
 import { AgenticWorkspacePage } from './pages/AgenticWorkspacePage';
+import { AttendancePage } from './pages/AttendancePage';
 import { MdReaderPage } from './pages/MdReaderPage';
 import { IndianStocksPage } from './pages/IndianStocksPage';
 
@@ -287,6 +288,7 @@ const AppContent: React.FC = () => {
           <Routes>
             <Route path="/" element={<TodayPage />} />
             <Route path="/calendar" element={<CalendarPage />} />
+            <Route path="/attendance" element={<AttendancePage />} />
             <Route path="/timetable" element={<TimetablePage />} />
             <Route path="/gate" element={<GatePage />} />
             <Route path="/gate/subject/:subjectId" element={<SubjectDetailPage />} />
