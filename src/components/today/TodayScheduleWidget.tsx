@@ -38,7 +38,7 @@ export const TodayScheduleWidget: React.FC = () => {
             </button>
           )}
           <Link
-            to="/timetable"
+            to="/attendance?tab=timetable"
             className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
           >
             <span>Timetable</span>

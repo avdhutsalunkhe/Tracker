@@ -53,42 +53,6 @@ export default async function handler(req: any, res: any) {
     const col = db.collection('trading_analyses');
     const uiCol = db.collection('trading_ui_state');
     const candleCol = db.collection('trading_chart_snapshots');
-    const forecastCol = db.collection('trading_ai_forecasts');
-
-    // ── AI Future Trend Forecasts (read/store predicted chart series in MongoDB) ──
-    if (String(req.query?.mode || '') === 'forecast') {
-      if (req.method === 'GET') {
-        const symbol = String(req.query?.symbol || '').trim().toUpperCase();
-        const limit = Math.min(Number(req.query?.limit || 10), 30);
-        const filter = symbol ? { symbol } : {};
-        const items = await forecastCol.find(filter).sort({ createdAt: -1 }).limit(limit).toArray();
-        res.status(200).json({ ok: true, items });
-        return;
-      }
-
-      if (req.method === 'POST') {
-        const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
-        const symbol = String(body.symbol || '').trim().toUpperCase();
-        if (!symbol) {
-          res.status(400).json({ error: 'symbol is required' });
-          return;
-        }
-        const doc = {
-          symbol,
-          interval: String(body.interval || '5m'),
-          currentPrice: Number(body.currentPrice || 0),
-          targetPrice: Number(body.targetPrice || 0),
-          trend: String(body.trend || 'Sideways'),
-          confidence: Number(body.confidence || 70),
-          reasoning: String(body.reasoning || '').slice(0, 600),
-          points: Array.isArray(body.points) ? body.points.slice(0, 40) : [],
-          createdAt: new Date().toISOString(),
-        };
-        const result = await forecastCol.insertOne(doc);
-        res.status(201).json({ ok: true, item: { ...doc, _id: result.insertedId } });
-        return;
-      }
-    }
 
     // ── Chart Candle History Sync (read/store OHLCV candles in MongoDB Atlas) ──
     if (String(req.query?.mode || '') === 'candles') {

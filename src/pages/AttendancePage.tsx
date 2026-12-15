@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   Calendar as CalendarIcon,
   CalendarClock,
   CalendarDays,
   CheckCircle2,
   Clock,
-  Coffee,
   Fingerprint,
   LogIn,
   LogOut,
+  Coffee,
   PlusCircle,
   Sparkles,
   Sun,
@@ -23,6 +23,9 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { pullCloudState, pushCloudState, subscribeCloudState } from '../lib/cloudSync';
 import { EasyTimeField, type EasyTimePreset, format12Hour } from '../components/common/EasyTimeField';
+import { TimetableSection } from '../components/attendance/TimetableSection';
+import { ConsistencyHeatmap } from '../components/calendar/ConsistencyHeatmap';
+import { MonthlyCalendar } from '../components/calendar/MonthlyCalendar';
 
 type VisibleAttendanceStatus = 'present' | 'holiday' | 'late' | 'extra_work';
 export type AttendanceStatus = VisibleAttendanceStatus | 'half_day';
@@ -141,6 +144,17 @@ function makeEmptyRecord(date: string): AttendanceDayRecord {
 export const AttendancePage: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab');
+  const activeTab: 'attendance' | 'timetable' | 'calendar' =
+    rawTab === 'timetable' || rawTab === 'calendar' ? rawTab : 'attendance';
+  const setActiveTab = (tab: 'attendance' | 'timetable' | 'calendar') => {
+    if (tab === 'attendance') {
+      setSearchParams({});
+    } else {
+      setSearchParams({ tab });
+    }
+  };
 
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   const [selectedDate, setSelectedDate] = useState(todayStr);
@@ -301,23 +315,55 @@ export const AttendancePage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to="/calendar"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-xs font-bold text-slate-700 dark:text-slate-200"
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-900/70 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => setActiveTab('attendance')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              activeTab === 'attendance'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+            }`}
           >
-            <CalendarDays className="w-3.5 h-3.5 text-indigo-500" />
-            Calendar
-          </Link>
-          <Link
-            to="/timetable"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-xs font-bold text-slate-700 dark:text-slate-200"
+            <Fingerprint className="w-3.5 h-3.5" />
+            Attendance &amp; 4-Punch
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('timetable')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              activeTab === 'timetable'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+            }`}
           >
-            <CalendarClock className="w-3.5 h-3.5 text-indigo-500" />
-            Timetable
-          </Link>
+            <CalendarClock className="w-3.5 h-3.5" />
+            Daily Timetable
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('calendar')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              activeTab === 'calendar'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+            }`}
+          >
+            <CalendarDays className="w-3.5 h-3.5" />
+            Study Calendar
+          </button>
         </div>
       </div>
+
+      {activeTab === 'timetable' ? (
+        <TimetableSection />
+      ) : activeTab === 'calendar' ? (
+        <div className="space-y-5 animate-in fade-in duration-200">
+          <ConsistencyHeatmap />
+          <MonthlyCalendar />
+        </div>
+      ) : (
+      <>
 
       {/* Simple Visual Summary Cards (Easy to read at a glance) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -875,6 +921,8 @@ export const AttendancePage: React.FC = () => {
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };

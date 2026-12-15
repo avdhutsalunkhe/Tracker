@@ -1,20 +1,20 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useData } from '../context/DataContext';
-import { useTimer } from '../context/TimerContext';
-import { useToast } from '../context/ToastContext';
-import { TimetableBlock, TimetableCategory, TimetableDayType } from '../types';
+import { useData } from '../../context/DataContext';
+import { useTimer } from '../../context/TimerContext';
+import { useToast } from '../../context/ToastContext';
+import { TimetableBlock, TimetableCategory, TimetableDayType } from '../../types';
 import {
   detectFreeWindows,
   hasTimeOverlap,
   isBlockActiveOnDate,
   timeToMinutes,
-} from '../utils/scheduleAllocator';
-import { Modal } from '../components/common/Modal';
-import { ConfirmModal } from '../components/common/ConfirmModal';
-import { sendAutoPlannerEmail } from '../lib/emailNotifications';
-import { useAuth } from '../context/AuthContext';
-import { openTopicDirect } from '../lib/directTopicNav';
+} from '../../utils/scheduleAllocator';
+import { Modal } from '../../components/common/Modal';
+import { ConfirmModal } from '../../components/common/ConfirmModal';
+import { sendAutoPlannerEmail } from '../../lib/emailNotifications';
+import { useAuth } from '../../context/AuthContext';
+import { openTopicDirect } from '../../lib/directTopicNav';
 import {
   CalendarClock,
   Plus,
@@ -31,7 +31,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
-export const TimetablePage: React.FC = () => {
+export const TimetableSection: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const {

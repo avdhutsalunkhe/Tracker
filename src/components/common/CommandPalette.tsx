@@ -73,8 +73,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   const staticCommands = useMemo<CommandItem[]>(
     () => [
       { id: 'p-today', title: 'Go to Today Dashboard', icon: CheckSquare, category: 'Navigation', action: () => navigate('/') },
-      { id: 'p-cal', title: 'Go to Calendar & Heatmap', icon: Calendar, category: 'Navigation', action: () => navigate('/calendar') },
-      { id: 'p-tt', title: 'Go to Daily Timetable & Auto-Plan', icon: CalendarClock, category: 'Navigation', action: () => navigate('/timetable') },
+      { id: 'p-cal', title: 'Go to Calendar & Heatmap', icon: Calendar, category: 'Navigation', action: () => navigate('/attendance?tab=calendar') },
+      { id: 'p-tt', title: 'Go to Daily Timetable & Auto-Plan', icon: CalendarClock, category: 'Navigation', action: () => navigate('/attendance?tab=timetable') },
       { id: 'p-gate', title: 'Go to GATE Study', icon: BookOpen, category: 'Navigation', action: () => navigate('/gate') },
       { id: 'p-syl', title: 'Go to GATE 2027 Syllabus (CS & DA)', icon: FileText, category: 'Navigation', action: () => navigate('/syllabus') },
       { id: 'p-rev', title: 'Go to Revisions Queue', icon: RotateCcw, category: 'Navigation', action: () => navigate('/revisions') },
