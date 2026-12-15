@@ -303,54 +303,54 @@ export const AttendancePage: React.FC = () => {
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
-      {/* Top Bar with quick links to Calendar & Timetable */}
-      <div className="rounded-2xl bg-lightCard dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      {/* Top Bar with 3 Merged Tabs */}
+      <div className="rounded-2xl bg-lightCard dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-3.5 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Fingerprint className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-            Daily Attendance, 4-Punch &amp; Holiday Tracker
+          <h1 className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <Fingerprint className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            Daily Attendance, 4-Punch &amp; Schedule
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Tap 1 button to punch in/out, mark Holiday or Half Day with timing, and track Extra Work balance.
+          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Tap 1 button to punch in/out, mark Holiday or Half Day with timing, and manage your timetable &amp; calendar.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-900/70 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+        <div className="w-full lg:w-auto grid grid-cols-3 sm:flex items-center gap-1 bg-slate-100 dark:bg-slate-900/70 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
           <button
             type="button"
             onClick={() => setActiveTab('attendance')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all ${
               activeTab === 'attendance'
                 ? 'bg-indigo-600 text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
             }`}
           >
-            <Fingerprint className="w-3.5 h-3.5" />
-            Attendance &amp; 4-Punch
+            <Fingerprint className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Attendance</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('timetable')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all ${
               activeTab === 'timetable'
                 ? 'bg-indigo-600 text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
             }`}
           >
-            <CalendarClock className="w-3.5 h-3.5" />
-            Daily Timetable
+            <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Timetable</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('calendar')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all ${
               activeTab === 'calendar'
                 ? 'bg-indigo-600 text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
             }`}
           >
-            <CalendarDays className="w-3.5 h-3.5" />
-            Study Calendar
+            <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Calendar</span>
           </button>
         </div>
       </div>
@@ -399,20 +399,20 @@ export const AttendancePage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Super Easy 1-Tap Day Panel */}
         <div className="lg:col-span-7 rounded-2xl bg-lightCard dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 sm:p-5 shadow-sm space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex items-center gap-2">
-              <CalendarIcon className="w-4 h-4 text-indigo-500" />
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <CalendarIcon className="w-4 h-4 text-indigo-500 shrink-0" />
               <input
                 type="date"
                 value={selectedDate}
                 onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-                className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-slate-100"
+                className="flex-1 sm:flex-none min-w-0 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-slate-100"
               />
               {selectedDate !== todayStr && (
                 <button
                   type="button"
                   onClick={() => setSelectedDate(todayStr)}
-                  className="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-xs font-bold"
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-xs font-bold shrink-0"
                 >
                   Today
                 </button>
@@ -422,7 +422,7 @@ export const AttendancePage: React.FC = () => {
             <button
               type="button"
               onClick={handlePunchNow}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold shadow-sm active:scale-95 transition-all"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold shadow-sm active:scale-95 transition-all"
             >
               <Fingerprint className="w-4 h-4" />
               PUNCH NOW ({format(new Date(), 'h:mm a')})
