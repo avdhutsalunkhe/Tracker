@@ -4,31 +4,39 @@ import {
   BarChart3,
   Brain,
   CheckCircle2,
+  Columns,
   Download,
   Edit3,
   Flame,
+  GripVertical,
+  ImagePlus,
   Layers,
+  List,
   Loader2,
   Plus,
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  UploadCloud,
   X,
   Zap,
 } from 'lucide-react';
-import { AppConfig, GateSubject, MistakeCategory, MistakeLog, QuizQuestion } from './types';
+import { GateSubject, MistakeCategory, MistakeLog, QuizQuestion } from './types';
 import {
   deleteMistakeRemote,
+  EnvStatus,
   extractTrapWithAi,
   fetchFromSupabase,
   generateMistakeQuiz,
-  loadConfig,
+  getEnvStatus,
   loadLocalMistakes,
   loadLocalSubjects,
-  saveConfig,
+  loadUserIdOverride,
   saveLocalMistakes,
+  saveUserIdOverride,
   upsertMistakeRemote,
 } from './lib/store';
 
@@ -50,7 +58,13 @@ const CAT_BADGE: Record<MistakeCategory, string> = {
 
 export default function App() {
   const [view, setView] = useState<View>('vault');
-  const [config, setConfig] = useState<AppConfig>(loadConfig);
+  const [vaultMode, setVaultMode] = useState<'board' | 'list'>('board');
+  const [envStatus, setEnvStatus] = useState<EnvStatus>({
+    hasSupabase: false,
+    hasUserId: false,
+    hasGemini: false,
+  });
+  const [userIdOverride, setUserIdOverride] = useState(loadUserIdOverride);
   const [mistakes, setMistakes] = useState<MistakeLog[]>(loadLocalMistakes);
   const [subjects, setSubjects] = useState<GateSubject[]>(loadLocalSubjects);
   const [syncing, setSyncing] = useState(false);
@@ -60,6 +74,11 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<'All' | MistakeCategory>('All');
   const [onlyUnresolved, setOnlyUnresolved] = useState(false);
+
+  // Drag & Drop State
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
+  const [fileDropActive, setFileDropActive] = useState(false);
 
   // Add/Edit Modal
   const [editorOpen, setEditorOpen] = useState(false);
@@ -81,23 +100,27 @@ export default function App() {
   const [rawTrapInput, setRawTrapInput] = useState('');
   const [extracting, setExtracting] = useState(false);
 
-  const syncCloud = async (cfg = config) => {
-    if (!cfg.supabaseUrl || !cfg.supabaseAnonKey || !cfg.userId) return;
+  const syncCloud = async (uid = userIdOverride) => {
     setSyncing(true);
     try {
-      const data = await fetchFromSupabase(cfg);
+      const data = await fetchFromSupabase(uid);
       setMistakes(data.mistakes);
       setSubjects(data.subjects);
-      setStatusMsg(`Synced ${data.mistakes.length} mistakes`);
+      setStatusMsg(`Synced ${data.mistakes.length} mistakes (.env)`);
     } catch (err: any) {
-      setStatusMsg(err?.message || 'Sync failed');
+      setStatusMsg(err?.message || 'Offline / .env sync pending');
     } finally {
       setSyncing(false);
     }
   };
 
   useEffect(() => {
-    syncCloud();
+    getEnvStatus().then((st) => {
+      setEnvStatus(st);
+      if (st.hasSupabase && (st.hasUserId || userIdOverride)) {
+        syncCloud(userIdOverride);
+      }
+    });
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault();
@@ -140,13 +163,13 @@ export default function App() {
     return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'None';
   }, [mistakes]);
 
-  const openNewModal = () => {
+  const openNewModal = (prefill?: Partial<MistakeLog>) => {
     setEditingItem(null);
-    setFormTitle('');
-    setFormCategory('Conceptual Gap');
-    setFormSubjectId(subjects[0]?.id || '');
-    setFormFixNote('');
-    setFormImage('');
+    setFormTitle(prefill?.title || '');
+    setFormCategory(prefill?.category || 'Conceptual Gap');
+    setFormSubjectId(prefill?.subject_id || subjects[0]?.id || '');
+    setFormFixNote(prefill?.fix_note || '');
+    setFormImage(prefill?.image_url || '');
     setEditorOpen(true);
   };
 
@@ -190,33 +213,97 @@ export default function App() {
     saveLocalMistakes(next);
     setEditorOpen(false);
     try {
-      await upsertMistakeRemote(config, item);
-      setStatusMsg('Saved & synced to Supabase');
+      await upsertMistakeRemote(item);
+      setStatusMsg('Saved & synced via .env');
     } catch (err: any) {
       setStatusMsg(`Saved locally (${err?.message})`);
     }
   };
 
-  const toggleResolve = async (m: MistakeLog) => {
-    const updated = { ...m, is_resolved: !m.is_resolved };
-    const next = mistakes.map((x) => (x.id === m.id ? updated : x));
+  const updateMistakeFields = async (id: string, patch: Partial<MistakeLog>) => {
+    let updatedItem: MistakeLog | null = null;
+    const next = mistakes.map((x) => {
+      if (x.id === id) {
+        updatedItem = { ...x, ...patch };
+        return updatedItem;
+      }
+      return x;
+    });
     setMistakes(next);
     saveLocalMistakes(next);
-    try {
-      await upsertMistakeRemote(config, updated);
-    } catch (err: any) {
-      setStatusMsg(err?.message || 'Cloud sync failed');
+    if (updatedItem) {
+      try {
+        await upsertMistakeRemote(updatedItem);
+      } catch (err: any) {
+        setStatusMsg(err?.message || 'Cloud sync failed');
+      }
     }
   };
+
+  const toggleResolve = (m: MistakeLog) => updateMistakeFields(m.id, { is_resolved: !m.is_resolved });
 
   const removeMistake = async (id: string) => {
     const next = mistakes.filter((x) => x.id !== id);
     setMistakes(next);
     saveLocalMistakes(next);
     try {
-      await deleteMistakeRemote(config, id);
+      await deleteMistakeRemote(id);
     } catch (err: any) {
       setStatusMsg(err?.message || 'Delete sync failed');
+    }
+  };
+
+  // Drag & Drop Card Handlers
+  const handleDropOnStatus = (resolved: boolean) => {
+    if (!draggingId) return;
+    updateMistakeFields(draggingId, { is_resolved: resolved });
+    setStatusMsg(resolved ? 'Moved to Mastered ✓' : 'Moved to Unresolved Traps');
+    setDraggingId(null);
+    setDragOverTarget(null);
+  };
+
+  const handleDropOnCategory = (cat: MistakeCategory) => {
+    if (!draggingId) return;
+    updateMistakeFields(draggingId, { category: cat });
+    setStatusMsg(`Moved to ${cat}`);
+    setDraggingId(null);
+    setDragOverTarget(null);
+  };
+
+  const handleDropOnTrash = () => {
+    if (!draggingId) return;
+    removeMistake(draggingId);
+    setStatusMsg('Deleted mistake');
+    setDraggingId(null);
+    setDragOverTarget(null);
+  };
+
+  // Drag & Drop File Handler (Images -> Modal attachment, .md/.txt -> AI Trap Extractor)
+  const handleDroppedFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    if (file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        if (editorOpen) {
+          setFormImage(dataUrl);
+        } else {
+          openNewModal({
+            title: file.name.replace(/\.[^.]+$/, ''),
+            image_url: dataUrl,
+          });
+        }
+      };
+      reader.readAsDataURL(file);
+    } else if (file.name.endsWith('.md') || file.name.endsWith('.txt')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        setRawTrapInput(String(reader.result || '').slice(0, 6000));
+        setView('ai');
+        setStatusMsg(`Loaded ${file.name} into AI Trap Extractor`);
+      };
+      reader.readAsText(file);
     }
   };
 
@@ -239,8 +326,129 @@ export default function App() {
 
   const currentDrill = unresolvedList[drillIdx % Math.max(1, unresolvedList.length)];
 
+  const renderCard = (m: MistakeLog) => {
+    const sub = m.subject_id ? subjectMap.get(m.subject_id) : null;
+    const isDragging = draggingId === m.id;
+    return (
+      <div
+        key={m.id}
+        draggable
+        onDragStart={(e) => {
+          setDraggingId(m.id);
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', m.id);
+        }}
+        onDragEnd={() => {
+          setDraggingId(null);
+          setDragOverTarget(null);
+        }}
+        className={`group p-3.5 rounded-2xl border transition-all cursor-grab active:cursor-grabbing ${
+          isDragging
+            ? 'opacity-40 scale-[0.98] border-indigo-500'
+            : m.is_resolved
+            ? 'bg-[#0d1322]/70 border-slate-800/70 opacity-85 hover:opacity-100'
+            : 'bg-[#111827] border-slate-800 hover:border-indigo-500/50'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2 flex-1 min-w-0">
+            <GripVertical className="w-4 h-4 text-slate-600 group-hover:text-indigo-400 shrink-0 mt-0.5" />
+            <div className="space-y-1.5 flex-1 min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${CAT_BADGE[m.category]}`}>
+                  {m.category}
+                </span>
+                {sub && (
+                  <span
+                    className="text-[10px] font-bold px-2 py-0.5 rounded"
+                    style={{ backgroundColor: `${sub.color}22`, color: sub.color }}
+                  >
+                    {sub.name}
+                  </span>
+                )}
+              </div>
+              <h3 className={`text-xs sm:text-sm font-bold ${m.is_resolved ? 'line-through text-slate-500' : 'text-slate-100'}`}>
+                {m.title}
+              </h3>
+              {m.fix_note && (
+                <div className="p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-xs text-slate-200">
+                  <strong className="text-indigo-300 mr-1">Rule:</strong>
+                  {m.fix_note}
+                </div>
+              )}
+              {m.image_url && (
+                <img
+                  src={m.image_url}
+                  alt="Mistake reference"
+                  className="max-h-40 rounded-xl border border-slate-700"
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={() => toggleResolve(m)}
+              className={`p-1.5 rounded-lg border ${
+                m.is_resolved
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : 'border-slate-700 hover:border-emerald-500 text-slate-400 hover:text-emerald-300'
+              }`}
+              title={m.is_resolved ? 'Mark Unresolved' : 'Mark Mastered'}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => openEditModal(m)}
+              className="p-1.5 rounded-lg border border-slate-800 hover:border-indigo-500 text-slate-400 hover:text-white"
+              title="Edit"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => removeMistake(m.id)}
+              className="p-1.5 rounded-lg border border-slate-800 hover:border-rose-500 text-slate-400 hover:text-rose-400"
+              title="Delete"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="h-screen flex bg-[#090d16] text-slate-100 overflow-hidden">
+    <div
+      className="h-screen flex bg-[#090d16] text-slate-100 overflow-hidden relative"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setFileDropActive(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setFileDropActive(false);
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer.files?.length) {
+          e.preventDefault();
+          setFileDropActive(false);
+          handleDroppedFiles(e.dataTransfer.files);
+        }
+      }}
+    >
+      {/* Full-Window File Drop Overlay */}
+      {fileDropActive && (
+        <div className="fixed inset-0 z-[90] bg-indigo-950/75 backdrop-blur-sm border-4 border-dashed border-indigo-400 flex flex-col items-center justify-center gap-3 pointer-events-none">
+          <UploadCloud className="w-14 h-14 text-indigo-300 animate-bounce" />
+          <div className="text-lg font-black text-white">Drop Screenshot or .MD/.TXT Notes</div>
+          <div className="text-xs text-indigo-200">
+            Images attach as a new mistake; Markdown/Text opens in AI Trap Extractor
+          </div>
+        </div>
+      )}
+
       {/* Left Desktop Sidebar */}
       <aside className="w-60 shrink-0 border-r border-slate-800/80 bg-[#0d1322] flex flex-col justify-between p-4">
         <div className="space-y-6">
@@ -251,7 +459,7 @@ export default function App() {
             <div>
               <div className="text-sm font-black tracking-tight">Mistake Studio</div>
               <div className="text-[10px] font-bold text-indigo-400 uppercase tracking-wider">
-                Windows Pro Edition
+                Windows Pro · .env Secure
               </div>
             </div>
           </div>
@@ -259,11 +467,11 @@ export default function App() {
           <nav className="space-y-1">
             {(
               [
-                { id: 'vault', label: 'Mistake Vault', Icon: Layers },
+                { id: 'vault', label: 'Drag & Drop Vault', Icon: Layers },
                 { id: 'drill', label: 'Flashcard Drill', Icon: Flame },
                 { id: 'ai', label: 'AI Coach & Quiz', Icon: Brain },
                 { id: 'analytics', label: 'Analytics', Icon: BarChart3 },
-                { id: 'settings', label: 'Sync & Settings', Icon: Settings },
+                { id: 'settings', label: '.env & Sync Status', Icon: Settings },
               ] as const
             ).map(({ id, label, Icon }) => (
               <button
@@ -284,7 +492,7 @@ export default function App() {
 
         <div className="space-y-2.5 pt-4 border-t border-slate-800/80">
           <button
-            onClick={openNewModal}
+            onClick={() => openNewModal()}
             className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-lg shadow-indigo-600/20"
           >
             <Plus className="w-4 h-4" />
@@ -305,7 +513,7 @@ export default function App() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-6 space-y-6">
+      <main className="flex-1 overflow-y-auto p-6 space-y-5">
         {/* Top KPI Strip */}
         <div className="grid grid-cols-4 gap-4">
           <div className="p-4 rounded-2xl bg-[#111827] border border-slate-800">
@@ -330,26 +538,90 @@ export default function App() {
           </div>
         </div>
 
-        {/* VIEW 1: VAULT */}
+        {/* Floating Drag-to-Recategorize / Trash Drop Bar (Visible while dragging) */}
+        {draggingId && (
+          <div className="p-2.5 rounded-2xl bg-[#0d1322] border border-indigo-500/40 flex flex-wrap items-center gap-2 shadow-xl">
+            <span className="text-[11px] font-extrabold text-indigo-300 px-2">
+              Drop onto Category or Trash:
+            </span>
+            {CATEGORIES.map((c) => (
+              <div
+                key={c}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOverTarget(`cat-${c}`);
+                }}
+                onDragLeave={() => setDragOverTarget(null)}
+                onDrop={() => handleDropOnCategory(c)}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all ${
+                  dragOverTarget === `cat-${c}`
+                    ? 'bg-indigo-600 text-white border-indigo-400 scale-105'
+                    : 'bg-[#111827] border-slate-700 text-slate-300'
+                }`}
+              >
+                {c}
+              </div>
+            ))}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOverTarget('trash');
+              }}
+              onDragLeave={() => setDragOverTarget(null)}
+              onDrop={handleDropOnTrash}
+              className={`ml-auto px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all ${
+                dragOverTarget === 'trash'
+                  ? 'bg-rose-600 text-white border-rose-400 scale-105'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Drop to Delete
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 1: DRAG & DROP VAULT */}
         {view === 'vault' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="relative flex-1 min-w-[240px]">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="relative flex-1 min-w-[220px]">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search mistakes, formulas, or rules..."
+                  placeholder="Search mistakes, formulas, or drop a screenshot anywhere..."
                   className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#111827] border border-slate-800 text-xs focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="inline-flex rounded-xl border border-slate-800 bg-[#111827] p-0.5">
+                <button
+                  onClick={() => setVaultMode('board')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 ${
+                    vaultMode === 'board' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                  }`}
+                >
+                  <Columns className="w-3.5 h-3.5" />
+                  Board
+                </button>
+                <button
+                  onClick={() => setVaultMode('list')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 ${
+                    vaultMode === 'list' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                  List
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1">
                 {(['All', ...CATEGORIES] as const).map((c) => (
                   <button
                     key={c}
                     onClick={() => setCatFilter(c)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
                       catFilter === c
                         ? 'bg-indigo-600 border-indigo-600 text-white'
                         : 'bg-[#111827] border-slate-800 text-slate-400 hover:text-white'
@@ -360,16 +632,6 @@ export default function App() {
                 ))}
               </div>
 
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={onlyUnresolved}
-                  onChange={(e) => setOnlyUnresolved(e.target.checked)}
-                  className="rounded"
-                />
-                Unresolved Only
-              </label>
-
               <button
                 onClick={exportMarkdown}
                 className="px-3 py-2 rounded-xl bg-[#111827] border border-slate-700 hover:border-indigo-500 text-xs font-bold flex items-center gap-1.5"
@@ -379,93 +641,76 @@ export default function App() {
               </button>
             </div>
 
-            {filtered.length === 0 ? (
-              <div className="p-12 text-center rounded-2xl bg-[#111827] border border-slate-800 text-sm text-slate-400">
-                No mistakes match this filter. Click <strong>New Mistake</strong> or sync Supabase in Settings.
+            {vaultMode === 'board' ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                {/* Left Drop Column: Unresolved */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverTarget('col-unresolved');
+                  }}
+                  onDragLeave={() => setDragOverTarget(null)}
+                  onDrop={() => handleDropOnStatus(false)}
+                  className={`p-4 rounded-2xl border min-h-[380px] space-y-3 transition-all ${
+                    dragOverTarget === 'col-unresolved'
+                      ? 'bg-rose-500/10 border-rose-400 ring-2 ring-rose-500/30'
+                      : 'bg-[#0d1322]/70 border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                    <span className="text-xs font-extrabold text-rose-300 uppercase tracking-wider">
+                      Unresolved Traps ({filtered.filter((m) => !m.is_resolved).length})
+                    </span>
+                    <span className="text-[10px] text-slate-500">Drag cards here</span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {filtered.filter((m) => !m.is_resolved).map(renderCard)}
+                  </div>
+                </div>
+
+                {/* Right Drop Column: Mastered */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverTarget('col-mastered');
+                  }}
+                  onDragLeave={() => setDragOverTarget(null)}
+                  onDrop={() => handleDropOnStatus(true)}
+                  className={`p-4 rounded-2xl border min-h-[380px] space-y-3 transition-all ${
+                    dragOverTarget === 'col-mastered'
+                      ? 'bg-emerald-500/10 border-emerald-400 ring-2 ring-emerald-500/30'
+                      : 'bg-[#0d1322]/70 border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                    <span className="text-xs font-extrabold text-emerald-300 uppercase tracking-wider">
+                      Mastered ✓ ({filtered.filter((m) => m.is_resolved).length})
+                    </span>
+                    <span className="text-[10px] text-slate-500">Drop here to mark Mastered</span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {filtered.filter((m) => m.is_resolved).map(renderCard)}
+                  </div>
+                </div>
               </div>
             ) : (
-              <div className="space-y-3">
-                {filtered.map((m) => {
-                  const sub = m.subject_id ? subjectMap.get(m.subject_id) : null;
-                  return (
-                    <div
-                      key={m.id}
-                      className={`p-4 rounded-2xl border transition-all ${
-                        m.is_resolved
-                          ? 'bg-[#0d1322]/60 border-slate-800/60 opacity-75'
-                          : 'bg-[#111827] border-slate-800 hover:border-indigo-500/40'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="space-y-2 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span
-                              className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                                CAT_BADGE[m.category]
-                              }`}
-                            >
-                              {m.category}
-                            </span>
-                            {sub && (
-                              <span
-                                className="text-[10px] font-bold px-2 py-0.5 rounded"
-                                style={{ backgroundColor: `${sub.color}22`, color: sub.color }}
-                              >
-                                {sub.name}
-                              </span>
-                            )}
-                          </div>
-                          <h3
-                            className={`text-sm font-bold ${
-                              m.is_resolved ? 'line-through text-slate-500' : 'text-slate-100'
-                            }`}
-                          >
-                            {m.title}
-                          </h3>
-                          {m.fix_note && (
-                            <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-xs text-slate-200">
-                              <strong className="text-indigo-300 mr-1.5">Rule to Remember:</strong>
-                              {m.fix_note}
-                            </div>
-                          )}
-                          {m.image_url && (
-                            <img
-                              src={m.image_url}
-                              alt="Mistake reference"
-                              className="max-h-56 rounded-xl border border-slate-700"
-                            />
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            onClick={() => toggleResolve(m)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 ${
-                              m.is_resolved
-                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                                : 'border-slate-700 hover:border-emerald-500 text-slate-300'
-                            }`}
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            {m.is_resolved ? 'Mastered' : 'Resolve'}
-                          </button>
-                          <button
-                            onClick={() => openEditModal(m)}
-                            className="p-2 rounded-xl border border-slate-800 hover:border-indigo-500 text-slate-400 hover:text-white"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => removeMistake(m.id)}
-                            className="p-2 rounded-xl border border-slate-800 hover:border-rose-500 text-slate-400 hover:text-rose-400"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="space-y-2.5">
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={onlyUnresolved}
+                    onChange={(e) => setOnlyUnresolved(e.target.checked)}
+                    className="rounded"
+                  />
+                  Unresolved Only
+                </label>
+                {filtered.length === 0 ? (
+                  <div className="p-12 text-center rounded-2xl bg-[#111827] border border-slate-800 text-sm text-slate-400">
+                    No mistakes match this filter. Drag &amp; drop a screenshot or click <strong>New Mistake</strong>.
+                  </div>
+                ) : (
+                  filtered.map(renderCard)
+                )}
               </div>
             )}
           </div>
@@ -537,17 +782,16 @@ export default function App() {
         {/* VIEW 3: AI COACH & TARGETED QUIZ */}
         {view === 'ai' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Left: AI Trap Extractor */}
             <div className="p-5 rounded-2xl bg-[#111827] border border-slate-800 space-y-4">
               <div className="flex items-center gap-2 text-sm font-extrabold">
                 <Zap className="w-4 h-4 text-amber-400" />
-                AI Trap Extractor (Paste Wrong Question)
+                AI Trap Extractor (Paste or Drop .MD/.TXT)
               </div>
               <textarea
                 rows={5}
                 value={rawTrapInput}
                 onChange={(e) => setRawTrapInput(e.target.value)}
-                placeholder="Paste a question you got wrong or rough notes..."
+                placeholder="Paste a wrong question or drag & drop a .md/.txt file anywhere..."
                 className="w-full p-3 rounded-xl bg-[#090d16] border border-slate-800 text-xs focus:outline-none focus:border-indigo-500"
               />
               <button
@@ -555,12 +799,12 @@ export default function App() {
                 onClick={async () => {
                   setExtracting(true);
                   try {
-                    const res = await extractTrapWithAi(config.geminiApiKey, rawTrapInput);
-                    setFormTitle(res.title);
-                    setFormCategory(res.category);
-                    setFormFixNote(res.fix_note);
-                    setEditingItem(null);
-                    setEditorOpen(true);
+                    const res = await extractTrapWithAi(rawTrapInput);
+                    openNewModal({
+                      title: res.title,
+                      category: res.category,
+                      fix_note: res.fix_note,
+                    });
                   } catch (err: any) {
                     setStatusMsg(err?.message || 'AI extraction failed');
                   } finally {
@@ -570,11 +814,10 @@ export default function App() {
                 className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-xs font-extrabold flex items-center justify-center gap-2"
               >
                 {extracting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                Extract Trap &amp; Rule with Gemini
+                Extract Trap &amp; Rule with Gemini (.env)
               </button>
             </div>
 
-            {/* Right: AI Mistake Quiz */}
             <div className="p-5 rounded-2xl bg-[#111827] border border-slate-800 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-sm font-extrabold">
@@ -587,7 +830,7 @@ export default function App() {
                     setQuizLoading(true);
                     setQuizAnswers({});
                     try {
-                      const qs = await generateMistakeQuiz(config.geminiApiKey, unresolvedList);
+                      const qs = await generateMistakeQuiz(unresolvedList);
                       setQuizQs(qs);
                     } catch (err: any) {
                       setStatusMsg(err?.message || 'Quiz generation failed');
@@ -675,35 +918,58 @@ export default function App() {
           </div>
         )}
 
-        {/* VIEW 5: SETTINGS */}
+        {/* VIEW 5: SECURE .ENV STATUS & SYNC */}
         {view === 'settings' && (
           <div className="max-w-xl p-6 rounded-2xl bg-[#111827] border border-slate-800 space-y-4">
-            <h2 className="text-base font-extrabold">Supabase &amp; Gemini Configuration</h2>
-            {(
-              [
-                { key: 'supabaseUrl', label: 'Supabase URL' },
-                { key: 'supabaseAnonKey', label: 'Supabase Anon Key' },
-                { key: 'userId', label: 'Supabase User ID (UUID)' },
-                { key: 'geminiApiKey', label: 'Gemini API Key' },
-              ] as const
-            ).map(({ key, label }) => (
-              <div key={key} className="space-y-1">
-                <label className="text-xs font-bold text-slate-400">{label}</label>
-                <input
-                  value={config[key]}
-                  onChange={(e) => setConfig({ ...config, [key]: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-[#090d16] border border-slate-800 text-xs font-mono"
-                />
-              </div>
-            ))}
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-emerald-400" />
+              <h2 className="text-base font-extrabold">Secure .env Integration (Zero Exposure)</h2>
+            </div>
+            <p className="text-xs text-slate-400">
+              All API keys (<code className="text-indigo-300">SUPABASE_URL</code>,{' '}
+              <code className="text-indigo-300">SUPABASE_ANON_KEY</code>,{' '}
+              <code className="text-indigo-300">GEMINI_API_KEY</code>) are read strictly inside the Electron Main Process and never exposed to React.
+            </p>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              {[
+                { label: 'Supabase .env', ok: envStatus.hasSupabase },
+                { label: 'Gemini .env', ok: envStatus.hasGemini },
+                { label: 'User ID', ok: envStatus.hasUserId || Boolean(userIdOverride) },
+              ].map((row) => (
+                <div
+                  key={row.label}
+                  className={`p-3 rounded-xl border text-xs font-bold ${
+                    row.ok
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                  }`}
+                >
+                  {row.label}: {row.ok ? 'Connected' : 'Missing'}
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-slate-400">
+                Optional User ID (UUID) if not set in .env
+              </label>
+              <input
+                value={userIdOverride}
+                onChange={(e) => setUserIdOverride(e.target.value)}
+                placeholder="Leave blank if SUPABASE_USER_ID is in .env"
+                className="w-full px-3 py-2 rounded-xl bg-[#090d16] border border-slate-800 text-xs font-mono"
+              />
+            </div>
+
             <button
               onClick={() => {
-                saveConfig(config);
-                syncCloud(config);
+                saveUserIdOverride(userIdOverride);
+                syncCloud(userIdOverride);
               }}
               className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-extrabold"
             >
-              Save &amp; Sync Now
+              Sync Now
             </button>
           </div>
         )}
@@ -781,6 +1047,23 @@ export default function App() {
                 placeholder="Exact rule or formula so this mistake never repeats..."
                 className="w-full px-3 py-2 rounded-xl bg-[#090d16] border border-slate-800 text-xs"
               />
+            </div>
+
+            {/* Drag & Drop Image Attachment */}
+            <div className="p-3 rounded-xl border border-dashed border-slate-700 bg-[#090d16] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <ImagePlus className="w-4 h-4 text-indigo-400" />
+                <span>{formImage ? 'Screenshot attached' : 'Drag & drop screenshot here'}</span>
+              </div>
+              {formImage && (
+                <button
+                  type="button"
+                  onClick={() => setFormImage('')}
+                  className="text-[11px] font-bold text-rose-400 hover:underline"
+                >
+                  Remove
+                </button>
+              )}
             </div>
 
             <div className="flex justify-end gap-2">
