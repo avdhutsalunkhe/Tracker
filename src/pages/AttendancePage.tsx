@@ -1,9 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import {
   Calendar as CalendarIcon,
-  CalendarClock,
-  CalendarDays,
   CheckCircle2,
   Clock,
   Fingerprint,
@@ -144,17 +141,6 @@ function makeEmptyRecord(date: string): AttendanceDayRecord {
 export const AttendancePage: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const rawTab = searchParams.get('tab');
-  const activeTab: 'attendance' | 'timetable' | 'calendar' =
-    rawTab === 'timetable' || rawTab === 'calendar' ? rawTab : 'attendance';
-  const setActiveTab = (tab: 'attendance' | 'timetable' | 'calendar') => {
-    if (tab === 'attendance') {
-      setSearchParams({});
-    } else {
-      setSearchParams({ tab });
-    }
-  };
 
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   const [selectedDate, setSelectedDate] = useState(todayStr);
@@ -303,67 +289,16 @@ export const AttendancePage: React.FC = () => {
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
-      {/* Top Bar with 3 Merged Tabs */}
-      <div className="rounded-2xl bg-lightCard dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-3.5 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Fingerprint className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-            Daily Attendance, 4-Punch &amp; Schedule
-          </h1>
-          <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Tap 1 button to punch in/out, mark Holiday or Half Day with timing, and manage your timetable &amp; calendar.
-          </p>
-        </div>
-
-        <div className="w-full lg:w-auto grid grid-cols-3 sm:flex items-center gap-1 bg-slate-100 dark:bg-slate-900/70 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => setActiveTab('attendance')}
-            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all ${
-              activeTab === 'attendance'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
-            }`}
-          >
-            <Fingerprint className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Attendance</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('timetable')}
-            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all ${
-              activeTab === 'timetable'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
-            }`}
-          >
-            <CalendarClock className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Timetable</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('calendar')}
-            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all ${
-              activeTab === 'calendar'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
-            }`}
-          >
-            <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Calendar</span>
-          </button>
-        </div>
+      {/* Top Bar */}
+      <div className="rounded-2xl bg-lightCard dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-3.5 sm:p-5 shadow-sm">
+        <h1 className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          <Fingerprint className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+          Daily Attendance, 4-Punch, Timetable &amp; Calendar
+        </h1>
+        <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          Tap 1 button to punch in/out, mark Holiday or Half Day with timing, and manage your daily timetable &amp; study calendar on one page.
+        </p>
       </div>
-
-      {activeTab === 'timetable' ? (
-        <TimetableSection />
-      ) : activeTab === 'calendar' ? (
-        <div className="space-y-5 animate-in fade-in duration-200">
-          <ConsistencyHeatmap />
-          <MonthlyCalendar />
-        </div>
-      ) : (
-      <>
 
       {/* Simple Visual Summary Cards (Easy to read at a glance) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -921,8 +856,17 @@ export const AttendancePage: React.FC = () => {
           </div>
         </div>
       </div>
-      </>
-      )}
+
+      {/* Merged Daily Timetable & Auto Study Allocator */}
+      <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+        <TimetableSection />
+      </div>
+
+      {/* Merged Study Calendar & 365-Day Consistency Heatmap */}
+      <div className="space-y-5 pt-2 border-t border-slate-200 dark:border-slate-800">
+        <ConsistencyHeatmap />
+        <MonthlyCalendar />
+      </div>
     </div>
   );
 };

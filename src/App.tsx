@@ -285,9 +285,9 @@ const AppContent: React.FC = () => {
         <main className="flex-1 min-w-0 overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-28 md:pb-16 max-w-7xl mx-auto w-full">
           <Routes>
             <Route path="/" element={<TodayPage />} />
-            <Route path="/calendar" element={<Navigate to="/attendance?tab=calendar" replace />} />
+            <Route path="/calendar" element={<Navigate to="/attendance" replace />} />
             <Route path="/attendance" element={<AttendancePage />} />
-            <Route path="/timetable" element={<Navigate to="/attendance?tab=timetable" replace />} />
+            <Route path="/timetable" element={<Navigate to="/attendance" replace />} />
             <Route path="/gate" element={<GatePage />} />
             <Route path="/gate/subject/:subjectId" element={<SubjectDetailPage />} />
             <Route path="/gate/topic/:topicId" element={<TopicDetailPage />} />

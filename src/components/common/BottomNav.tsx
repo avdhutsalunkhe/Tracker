@@ -13,7 +13,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ onOpenMore, isMoreOpen }) 
 
   const mainTabs = [
     { to: '/', label: 'Today', icon: CheckSquare },
-    { to: '/attendance?tab=timetable', label: 'Routine', icon: CalendarClock },
+    { to: '/attendance', label: 'Routine', icon: CalendarClock },
     { to: '/notes', label: 'Study', icon: FileText },
     { to: '/ai', label: 'AI Hub', icon: Sparkles },
   ];

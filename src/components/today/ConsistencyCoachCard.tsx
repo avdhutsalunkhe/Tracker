@@ -219,7 +219,7 @@ export const ConsistencyCoachCard: React.FC = () => {
             </span>
             <button
               type="button"
-              onClick={() => navigate('/attendance?tab=timetable')}
+              onClick={() => navigate('/attendance')}
               className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline"
             >
               Timetable →
