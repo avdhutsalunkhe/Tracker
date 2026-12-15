@@ -22,6 +22,7 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMont
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { pullCloudState, pushCloudState, subscribeCloudState } from '../lib/cloudSync';
+import { EasyTimeField, type EasyTimePreset, format12Hour } from '../components/common/EasyTimeField';
 
 export type AttendanceStatus = 'present' | 'half_day' | 'holiday' | 'late' | 'extra_work';
 
@@ -380,7 +381,7 @@ export const AttendancePage: React.FC = () => {
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold shadow-sm active:scale-95 transition-all"
             >
               <Fingerprint className="w-4 h-4" />
-              PUNCH NOW ({format(new Date(), 'HH:mm')})
+              PUNCH NOW ({format(new Date(), 'h:mm a')})
             </button>
           </div>
 
@@ -435,12 +436,59 @@ export const AttendancePage: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {[
-                { key: 'punch1' as const, label: '1. Morning In', Icon: LogIn },
-                { key: 'punch2' as const, label: '2. Lunch Out', Icon: Coffee },
-                { key: 'punch3' as const, label: '3. Lunch In', Icon: LogIn },
-                { key: 'punch4' as const, label: '4. Evening Out', Icon: LogOut },
-              ].map(({ key, label, Icon }) => (
+              {(
+                [
+                  {
+                    key: 'punch1',
+                    label: '1. Morning In',
+                    Icon: LogIn,
+                    presets: [
+                      { label: '9:00 AM', value: '09:00' },
+                      { label: '9:30 AM', value: '09:30' },
+                      { label: '10:00 AM', value: '10:00' },
+                      { label: '10:30 AM', value: '10:30' },
+                    ],
+                  },
+                  {
+                    key: 'punch2',
+                    label: '2. Lunch Out',
+                    Icon: Coffee,
+                    presets: [
+                      { label: '1:00 PM', value: '13:00' },
+                      { label: '1:15 PM', value: '13:15' },
+                      { label: '1:30 PM', value: '13:30' },
+                      { label: '2:00 PM', value: '14:00' },
+                    ],
+                  },
+                  {
+                    key: 'punch3',
+                    label: '3. Lunch In',
+                    Icon: LogIn,
+                    presets: [
+                      { label: '1:30 PM', value: '13:30' },
+                      { label: '1:45 PM', value: '13:45' },
+                      { label: '2:00 PM', value: '14:00' },
+                      { label: '2:30 PM', value: '14:30' },
+                    ],
+                  },
+                  {
+                    key: 'punch4',
+                    label: '4. Evening Out',
+                    Icon: LogOut,
+                    presets: [
+                      { label: '6:00 PM', value: '18:00' },
+                      { label: '6:30 PM', value: '18:30' },
+                      { label: '7:00 PM', value: '19:00' },
+                      { label: '8:00 PM', value: '20:00' },
+                    ],
+                  },
+                ] as Array<{
+                  key: 'punch1' | 'punch2' | 'punch3' | 'punch4';
+                  label: string;
+                  Icon: typeof LogIn;
+                  presets: EasyTimePreset[];
+                }>
+              ).map(({ key, label, Icon, presets }) => (
                 <div
                   key={key}
                   className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-1.5"
@@ -449,18 +497,18 @@ export const AttendancePage: React.FC = () => {
                     <Icon className="w-3.5 h-3.5 text-indigo-500" />
                     {label}
                   </label>
-                  <input
-                    type="time"
+                  <EasyTimeField
                     value={currentRec[key]}
-                    onChange={(e) => {
-                      const next = { ...currentRec, [key]: e.target.value };
+                    title={label}
+                    presets={presets}
+                    onChange={(nextVal) => {
+                      const next = { ...currentRec, [key]: nextVal };
                       const worked = calcWorkedMinutes(next);
                       if (worked > FULL_DAY_MINS) {
                         next.extraMinutes = worked - FULL_DAY_MINS;
                       }
                       saveRecord(next);
                     }}
-                    className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold text-slate-900 dark:text-slate-100"
                   />
                 </div>
               ))}
@@ -480,26 +528,38 @@ export const AttendancePage: React.FC = () => {
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
                     Holiday Start Time
                   </label>
-                  <input
-                    type="time"
+                  <EasyTimeField
                     value={currentRec.holidayStart || '09:30'}
-                    onChange={(e) =>
-                      saveRecord({ ...currentRec, holidayStart: e.target.value })
+                    title="Holiday Start Time"
+                    allowClear={false}
+                    presets={[
+                      { label: '9:00 AM', value: '09:00' },
+                      { label: '9:30 AM', value: '09:30' },
+                      { label: '10:00 AM', value: '10:00' },
+                      { label: '1:30 PM', value: '13:30' },
+                    ]}
+                    onChange={(val) =>
+                      saveRecord({ ...currentRec, holidayStart: val })
                     }
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
                     Holiday End Time
                   </label>
-                  <input
-                    type="time"
+                  <EasyTimeField
                     value={currentRec.holidayEnd || '18:00'}
-                    onChange={(e) =>
-                      saveRecord({ ...currentRec, holidayEnd: e.target.value })
+                    title="Holiday End Time"
+                    allowClear={false}
+                    presets={[
+                      { label: '1:30 PM', value: '13:30' },
+                      { label: '5:00 PM', value: '17:00' },
+                      { label: '6:00 PM', value: '18:00' },
+                      { label: '6:30 PM', value: '18:30' },
+                    ]}
+                    onChange={(val) =>
+                      saveRecord({ ...currentRec, holidayEnd: val })
                     }
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold"
                   />
                 </div>
                 <button
@@ -512,10 +572,10 @@ export const AttendancePage: React.FC = () => {
                     showToast({
                       type: 'success',
                       title: 'Extra Work Applied to Holiday',
-                      message: `Covered ${fmtMins(holidaySpanMins)} from your Extra Work bank.`,
+                      message: `Covered ${fmtMins(holidaySpanMins)} (${format12Hour(currentRec.holidayStart || '09:30')} - ${format12Hour(currentRec.holidayEnd || '18:00')}) from your Extra Work bank.`,
                     });
                   }}
-                  className="py-2 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+                  className="py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
                 >
                   Use Extra Work ({fmtMins(holidaySpanMins)})
                 </button>
