@@ -1,0 +1,54 @@
+{
+  "name": "mistake-studio-pro",
+  "version": "1.0.0",
+  "description": "Mistake Studio Pro - Dedicated Windows Desktop App for GATE Mistake Analysis, Spaced Drill & AI Quiz",
+  "main": "electron/main.cjs",
+  "author": "Avdhut Salunkhe",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite --port 5174",
+    "build": "vite build",
+    "start": "electron .",
+    "dist:win": "vite build && electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.avdhut.mistakestudiopro",
+    "productName": "Mistake Studio Pro",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "Mistake-Studio-Pro-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.1"
+  }
+}
