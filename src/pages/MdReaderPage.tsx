@@ -8,6 +8,7 @@ import { useWakeLock } from '../hooks/useWakeLock';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { AuthModal } from '../components/auth/AuthModal';
 import { QrHandoffModal } from '../components/common/QrHandoffModal';
+import { PersonalCanvaStudio } from '../components/reader/PersonalCanvaStudio';
 import { markdownToHtml, htmlToMarkdown } from '../utils/mdHtmlConverter';
 import { convertPdfToMarkdown } from '../lib/pdfToMarkdown';
 import { extractPyqQuestionsFromPaper, analyzeAndTitleMarkdownNote, MdNoteAnalysis, mergeTranscriptMissingPointsIntoNotes } from '../lib/summarizer';
@@ -254,6 +255,7 @@ export const MdReaderPage: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [workspaceMode, setWorkspaceMode] = useState<'md' | 'canva'>('md');
 
   // Load shared markdown from URL (#share=... or ?doc=...)
   useEffect(() => {
@@ -736,14 +738,43 @@ export const MdReaderPage: React.FC = () => {
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <FileText className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-              Markdown Reader &amp; Visual Editor
+              Markdown Reader &amp; Personal Canva Studio
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Read formatted .md files, edit directly as rich text or raw Markdown, and save to your account.
+              Switch between GATE Markdown Notes and your private Canva-style Visual Studio (stored separately from GATE).
             </p>
+          </div>
+          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('md')}
+              className={`px-3 py-1.5 transition-colors ${
+                workspaceMode === 'md'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              MD Reader &amp; GATE
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('canva')}
+              className={`px-3 py-1.5 transition-colors ${
+                workspaceMode === 'canva'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Canva Studio (Personal)
+            </button>
           </div>
         </div>
       )}
+
+      {workspaceMode === 'canva' ? (
+        <PersonalCanvaStudio />
+      ) : (
+        <>
 
       {/* Drag & Drop Overlay */}
       {isDragging && (
@@ -1686,6 +1717,8 @@ export const MdReaderPage: React.FC = () => {
         subtitle="Anyone with this link can read it directly (no login needed)"
         handoffUrl={shareUrl}
       />
+        </>
+      )}
     </div>
   );
 };
