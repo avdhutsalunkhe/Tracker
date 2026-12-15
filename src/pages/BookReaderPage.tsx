@@ -90,6 +90,7 @@ import {
   Calculator,
   ShieldCheck,
   Award,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 interface BookReaderState {
@@ -550,6 +551,7 @@ export const BookReaderPage: React.FC = () => {
   } = useMusic();
   const [showMusicPanel, setShowMusicPanel] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [showToolsDrawer, setShowToolsDrawer] = useState(false);
 
   // If opened via QR handoff (?url=...), extract readable article
   useEffect(() => {
@@ -1322,7 +1324,7 @@ export const BookReaderPage: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full py-1 xl:py-0 xl:shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {/* Live Study Timer Pill */}
             <button
               type="button"
@@ -1338,332 +1340,6 @@ export const BookReaderPage: React.FC = () => {
               {formattedTime}
             </button>
 
-            {/* Combined Music / Playlist Drawer Toggle */}
-            <button
-              type="button"
-              onClick={() => setShowMusicPanel((v) => !v)}
-              title={activeTrack ? (isPaused ? 'Music Paused (Tap to open)' : 'Music Playing') : 'Open Music Player'}
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                showMusicPanel || activeTrack
-                  ? 'border-indigo-500/40 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
-                  : 'border-current/15 opacity-75 hover:opacity-100'
-              }`}
-            >
-              <Music className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Font Size Controls */}
-            <div className="inline-flex shrink-0 items-center rounded-xl border border-current/15 overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setFontSize((s) => Math.max(13, s - 1))}
-                title="Smaller text"
-                className="px-2 py-1.5 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-bold"
-              >
-                <Minus className="w-3 h-3" />
-              </button>
-              <span className="px-1.5 text-[11px] font-semibold tabular-nums">{fontSize}</span>
-              <button
-                type="button"
-                onClick={() => setFontSize((s) => Math.min(22, s + 1))}
-                title="Larger text"
-                className="px-2 py-1.5 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-bold"
-              >
-                <Plus className="w-3 h-3" />
-              </button>
-            </div>
-
-            {/* Paper Theme Switcher */}
-            <div className="inline-flex shrink-0 items-center rounded-xl border border-current/15 p-0.5 gap-0.5">
-              <button
-                type="button"
-                onClick={() => setTheme('light')}
-                title="Light Paper"
-                className={`p-1.5 rounded-lg text-xs transition-colors ${
-                  theme === 'light' ? 'bg-indigo-600 text-white' : 'opacity-70 hover:opacity-100'
-                }`}
-              >
-                <Sun className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setTheme('sepia')}
-                title="Warm Book Paper"
-                className={`p-1.5 rounded-lg text-xs transition-colors ${
-                  theme === 'sepia' ? 'bg-amber-700 text-white' : 'opacity-70 hover:opacity-100'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setTheme('night')}
-                title="Night Mode"
-                className={`p-1.5 rounded-lg text-xs transition-colors ${
-                  theme === 'night' ? 'bg-indigo-500 text-white' : 'opacity-70 hover:opacity-100'
-                }`}
-              >
-                <Moon className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Listen / Commute Audio Mode (Chapter-by-Chapter TTS + Earbud Controls) */}
-            <button
-              type="button"
-              onClick={() => {
-                if (podcastOpen && podcastPlaying) {
-                  window.speechSynthesis?.cancel();
-                  setPodcastPlaying(false);
-                } else {
-                  speakPodcastSection(podcastIdx);
-                }
-              }}
-              title="Listen / Commute Audio Mode (Chapter Podcast + Earbud Controls)"
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                podcastOpen
-                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
-                  : 'border-current/15 opacity-75 hover:opacity-100'
-              }`}
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Board / Pen Highlighter Mode */}
-            <button
-              type="button"
-              onClick={() => setBoardMode((v) => !v)}
-              title="Whiteboard & Pen Highlighter Overlay"
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                boardMode
-                  ? 'bg-amber-500 text-slate-950 border-amber-500'
-                  : 'border-current/15 opacity-80 hover:opacity-100'
-              }`}
-            >
-              <PenTool className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Highlights & Bookmarks Drawer */}
-            <button
-              type="button"
-              onClick={() => setShowAnnotations((v) => !v)}
-              title="Highlights & Bookmarks"
-              className={`relative shrink-0 p-2 rounded-xl border transition-colors ${
-                showAnnotations
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'border-current/15 opacity-80 hover:opacity-100'
-              }`}
-            >
-              <Bookmark className="w-3.5 h-3.5" />
-              {docHighlights.length + docBookmarks.length > 0 && (
-                <span className="absolute -top-1 -right-1 px-1 min-w-[14px] h-[14px] rounded-full bg-indigo-600 text-white text-[9px] font-bold flex items-center justify-center">
-                  {docHighlights.length + docBookmarks.length}
-                </span>
-              )}
-            </button>
-
-            {/* Reading Ruler */}
-            <button
-              type="button"
-              onClick={() => setReadingRuler((v) => !v)}
-              title="Toggle Reading Ruler Guide"
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                readingRuler
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'border-current/15 opacity-75 hover:opacity-100'
-              }`}
-            >
-              <AlignJustify className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Short Revision AI Summarizer */}
-            <button
-              type="button"
-              onClick={() => handleOpenSummary(false)}
-              title="Short Revision Summary (Free AI)"
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                showSummaryModal
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-            </button>
-
-            {/* AI Chapter-to-Mind-Map Visualizer */}
-            <button
-              type="button"
-              onClick={() => handleOpenMindMap(false)}
-              title="Chapter-to-Mind-Map Visualizer (AI)"
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                showMindMapModal
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <GitBranch className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Active Recall Cloze / Blur Mode */}
-            <button
-              type="button"
-              onClick={() => setClozeMode((v) => !v)}
-              title={clozeMode ? 'Disable Cloze / Blur Recall Mode' : 'Active Recall Cloze / Blur Mode (tap/hover bold terms to reveal)'}
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                clozeMode
-                  ? 'bg-purple-600 text-white border-purple-600'
-                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              {clozeMode ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-            </button>
-
-            {/* In-Book Quick Quiz */}
-            <button
-              type="button"
-              onClick={() => handleOpenQuiz(false)}
-              title="Quiz Me (3 MCQs from Notes)"
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                showQuizModal
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <HelpCircle className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Search Inside Book */}
-            <button
-              type="button"
-              onClick={() => {
-                setShowSearchBar((v) => !v);
-                setTimeout(() => searchInputRef.current?.focus(), 40);
-              }}
-              title="Search Inside Book (Ctrl+F)"
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                showSearchBar
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <Search className="w-3.5 h-3.5" />
-            </button>
-
-            {/* E-Book Page Mode Toggle */}
-            <button
-              type="button"
-              onClick={() => setPageMode((v) => !v)}
-              title={pageMode ? 'Switch to Continuous Scroll' : 'Switch to E-Book Page Mode'}
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                pageMode
-                  ? 'bg-amber-600 text-white border-amber-600'
-                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <Columns className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Mistake Notebook Section */}
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedText && !mistakeTitle.trim()) {
-                  setMistakeTitle(selectedText.slice(0, 140));
-                }
-                setShowMistakesModal(true);
-              }}
-              title="Mistake Notebook"
-              className={`relative shrink-0 p-2 rounded-xl border transition-colors ${
-                showMistakesModal
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              {unresolvedMistakeCount > 0 && (
-                <span className="absolute -top-1 -right-1 px-1 min-w-[14px] h-[14px] rounded-full bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center">
-                  {unresolvedMistakeCount}
-                </span>
-              )}
-            </button>
-
-            {/* Download Notes as PDF */}
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              title="Download / Save Notes as PDF"
-              className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <Download className="w-3.5 h-3.5" />
-            </button>
-
-            {/* GATE PYQs Asked on This Topic */}
-            <button
-              type="button"
-              onClick={() => setShowPyqModal(true)}
-              title={`GATE PYQs Asked on This Topic (${matchedPyqs.length})`}
-              className={`relative shrink-0 p-2 rounded-xl border transition-colors ${
-                showPyqModal
-                  ? 'bg-amber-600 text-white border-amber-600'
-                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <Award className="w-3.5 h-3.5" />
-              {matchedPyqs.length > 0 && (
-                <span className="absolute -top-1 -right-1 px-1 min-w-[14px] h-[14px] rounded-full bg-amber-600 text-white text-[9px] font-bold flex items-center justify-center">
-                  {matchedPyqs.length}
-                </span>
-              )}
-            </button>
-
-            {/* AI Fact-Check & Note Accuracy Audit */}
-            <button
-              type="button"
-              onClick={() => handleVerifyNotes(false)}
-              title="Verify Notes Accuracy (AI Fact-Check for GATE)"
-              className={`shrink-0 p-2 rounded-xl border transition-colors ${
-                showAuditModal
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-            </button>
-
-            {/* GATE Virtual Scientific Calculator */}
-            <button
-              type="button"
-              onClick={() => setShowCalcModal(true)}
-              title="GATE Virtual Scientific Calculator"
-              className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <Calculator className="w-3.5 h-3.5" />
-            </button>
-
-            {/* QR Code PC -> Phone Handoff */}
-            {(state.sourceUrl || state.storagePath) && (
-              <button
-                type="button"
-                onClick={() => setShowQrModal(true)}
-                title="Open on Phone via QR Code"
-                className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <QrCode className="w-3.5 h-3.5" />
-              </button>
-            )}
-
-            {/* Focus Mode Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                setFocusMode(true);
-                setShowToc(false);
-              }}
-              title="Deep Focus Mode (hide bars)"
-              className="shrink-0 p-2 rounded-xl border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-
             {/* Table of Contents */}
             {tocHeadings.length > 0 && (
               <button
@@ -1674,23 +1350,359 @@ export const BookReaderPage: React.FC = () => {
                   showToc ? 'bg-indigo-600 text-white border-indigo-600' : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
-                <List className="w-3.5 h-3.5" />
+                <List className="w-4 h-4" />
               </button>
             )}
 
-            {state.sourceUrl && (
-              <a
-                href={state.sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open original source"
-                className="shrink-0 p-1.5 rounded-xl border border-current/15 opacity-75 hover:opacity-100"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
+            {/* All Reader Tools Drawer Button */}
+            <button
+              type="button"
+              onClick={() => setShowToolsDrawer(true)}
+              title="Open Reader Tools Drawer"
+              className={`relative shrink-0 inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border transition-colors ${
+                showToolsDrawer
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'border-current/15 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              {(matchedPyqs.length > 0 || unresolvedMistakeCount > 0 || docHighlights.length + docBookmarks.length > 0) && (
+                <span className="w-2 h-2 rounded-full bg-indigo-500" />
+              )}
+            </button>
           </div>
         </header>
+      )}
+
+      {/* Slide-Over Reader Tools Drawer */}
+      {showToolsDrawer && (
+        <div
+          className="fixed inset-0 z-[75] bg-slate-950/55 backdrop-blur-xs flex justify-end"
+          onClick={() => setShowToolsDrawer(false)}
+        >
+          <div
+            className="w-full max-w-sm h-full bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-l border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col animate-in slide-in-from-right duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Drawer Header */}
+            <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-indigo-500" />
+                <span className="text-sm font-extrabold">Reader Tools &amp; Controls</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowToolsDrawer(false)}
+                className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-5">
+              {/* Reading & Display */}
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Reading &amp; Display
+                </div>
+                <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800">
+                  <span className="text-xs font-bold">Text Size</span>
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setFontSize((s) => Math.max(13, s - 1))}
+                      className="px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="px-2.5 text-xs font-extrabold tabular-nums">{fontSize}</span>
+                    <button
+                      type="button"
+                      onClick={() => setFontSize((s) => Math.min(22, s + 1))}
+                      className="px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800">
+                  <span className="text-xs font-bold">Paper Theme</span>
+                  <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setTheme('light')}
+                      title="Light Paper"
+                      className={`p-1.5 rounded-md ${theme === 'light' ? 'bg-indigo-600 text-white' : 'text-slate-500'}`}
+                    >
+                      <Sun className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTheme('sepia')}
+                      title="Warm Book Paper"
+                      className={`p-1.5 rounded-md ${theme === 'sepia' ? 'bg-amber-700 text-white' : 'text-slate-500'}`}
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTheme('night')}
+                      title="Night Mode"
+                      className={`p-1.5 rounded-md ${theme === 'night' ? 'bg-indigo-500 text-white' : 'text-slate-500'}`}
+                    >
+                      <Moon className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setPageMode((v) => !v); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border text-center flex flex-col items-center gap-1 text-[11px] font-bold ${
+                      pageMode ? 'bg-amber-600 text-white border-amber-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <Columns className="w-4 h-4" />
+                    Page Mode
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReadingRuler((v) => !v); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border text-center flex flex-col items-center gap-1 text-[11px] font-bold ${
+                      readingRuler ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <AlignJustify className="w-4 h-4" />
+                    Ruler
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setFocusMode(true); setShowToc(false); setShowToolsDrawer(false); }}
+                    className="p-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-center flex flex-col items-center gap-1 text-[11px] font-bold"
+                  >
+                    <Maximize2 className="w-4 h-4" />
+                    Focus
+                  </button>
+                </div>
+              </div>
+
+              {/* AI & Study Tools */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  AI &amp; Revision Tools
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { handleOpenSummary(false); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold ${
+                      showSummaryModal ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400'
+                    }`}
+                  >
+                    <Sparkles className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <span className="truncate">AI Summary</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { handleOpenMindMap(false); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold ${
+                      showMindMapModal ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400'
+                    }`}
+                  >
+                    <GitBranch className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <span className="truncate">Mind Map</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { handleOpenQuiz(false); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold ${
+                      showQuizModal ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400'
+                    }`}
+                  >
+                    <HelpCircle className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <span className="truncate">Quiz Me</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setClozeMode((v) => !v); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold ${
+                      clozeMode ? 'bg-purple-600 text-white border-purple-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-purple-400'
+                    }`}
+                  >
+                    {clozeMode ? <Eye className="w-4 h-4 shrink-0" /> : <EyeOff className="w-4 h-4 text-purple-500 shrink-0" />}
+                    <span className="truncate">Cloze Blur</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { handleVerifyNotes(false); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold ${
+                      showAuditModal ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-emerald-400'
+                    }`}
+                  >
+                    <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span className="truncate">Verify Notes</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowPyqModal(true); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs font-bold ${
+                      showPyqModal ? 'bg-amber-600 text-white border-amber-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-amber-400'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 truncate">
+                      <Award className="w-4 h-4 text-amber-500 shrink-0" />
+                      GATE PYQs
+                    </span>
+                    {matchedPyqs.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-bold">
+                        {matchedPyqs.length}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Audio, Notes & Utilities */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Audio, Notes &amp; Utilities
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (podcastOpen && podcastPlaying) {
+                        window.speechSynthesis?.cancel();
+                        setPodcastPlaying(false);
+                      } else {
+                        speakPodcastSection(podcastIdx);
+                      }
+                      setShowToolsDrawer(false);
+                    }}
+                    className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold ${
+                      podcastOpen ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-emerald-400'
+                    }`}
+                  >
+                    <Volume2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span className="truncate">Commute Audio</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowMusicPanel((v) => !v); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold ${
+                      showMusicPanel || activeTrack ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400'
+                    }`}
+                  >
+                    <Music className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <span className="truncate">Focus Music</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setBoardMode((v) => !v); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-bold ${
+                      boardMode ? 'bg-amber-500 text-slate-950 border-amber-500' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-amber-400'
+                    }`}
+                  >
+                    <PenTool className="w-4 h-4 text-amber-500 shrink-0" />
+                    <span className="truncate">Pen Board</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowAnnotations((v) => !v); setShowToolsDrawer(false); }}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs font-bold ${
+                      showAnnotations ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 truncate">
+                      <Bookmark className="w-4 h-4 text-indigo-500 shrink-0" />
+                      Bookmarks
+                    </span>
+                    {docHighlights.length + docBookmarks.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold">
+                        {docHighlights.length + docBookmarks.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedText && !mistakeTitle.trim()) {
+                        setMistakeTitle(selectedText.slice(0, 140));
+                      }
+                      setShowMistakesModal(true);
+                      setShowToolsDrawer(false);
+                    }}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs font-bold ${
+                      showMistakesModal ? 'bg-rose-600 text-white border-rose-600' : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-rose-400'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 truncate">
+                      <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                      Mistakes
+                    </span>
+                    {unresolvedMistakeCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">
+                        {unresolvedMistakeCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSearchBar(true);
+                      setShowToolsDrawer(false);
+                      setTimeout(() => searchInputRef.current?.focus(), 60);
+                    }}
+                    className="p-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400 flex items-center gap-2 text-xs font-bold"
+                  >
+                    <Search className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <span className="truncate">Find in Note</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowCalcModal(true); setShowToolsDrawer(false); }}
+                    className="p-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400 flex items-center gap-2 text-xs font-bold"
+                  >
+                    <Calculator className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <span className="truncate">Calculator</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { handleDownloadPdf(); setShowToolsDrawer(false); }}
+                    className="p-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400 flex items-center gap-2 text-xs font-bold"
+                  >
+                    <Download className="w-4 h-4 text-indigo-500 shrink-0" />
+                    <span className="truncate">Save PDF</span>
+                  </button>
+                  {(state.sourceUrl || state.storagePath) && (
+                    <button
+                      type="button"
+                      onClick={() => { setShowQrModal(true); setShowToolsDrawer(false); }}
+                      className="p-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400 flex items-center gap-2 text-xs font-bold"
+                    >
+                      <QrCode className="w-4 h-4 text-indigo-500 shrink-0" />
+                      <span className="truncate">Phone QR</span>
+                    </button>
+                  )}
+                  {state.sourceUrl && (
+                    <a
+                      href={state.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setShowToolsDrawer(false)}
+                      className="p-2.5 rounded-xl border bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400 flex items-center gap-2 text-xs font-bold"
+                    >
+                      <ExternalLink className="w-4 h-4 text-indigo-500 shrink-0" />
+                      <span className="truncate">Open Source</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* QR Handoff Modal */}
