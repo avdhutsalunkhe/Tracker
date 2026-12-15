@@ -24,7 +24,8 @@ import { useToast } from '../context/ToastContext';
 import { pullCloudState, pushCloudState, subscribeCloudState } from '../lib/cloudSync';
 import { EasyTimeField, type EasyTimePreset, format12Hour } from '../components/common/EasyTimeField';
 
-export type AttendanceStatus = 'present' | 'half_day' | 'holiday' | 'late' | 'extra_work';
+type VisibleAttendanceStatus = 'present' | 'holiday' | 'late' | 'extra_work';
+export type AttendanceStatus = VisibleAttendanceStatus | 'half_day';
 
 export interface AttendanceDayRecord {
   date: string; // YYYY-MM-DD
@@ -35,6 +36,8 @@ export interface AttendanceDayRecord {
   punch4: string; // Evening Out (HH:mm)
   holidayStart?: string; // HH:mm
   holidayEnd?: string; // HH:mm
+  extraStart?: string; // HH:mm
+  extraEnd?: string; // HH:mm
   extraMinutes: number; // Manually logged or auto-computed extra work mins
   compOffUsedMinutes: number; // Extra work minutes used to cover this holiday/leave
   note?: string;
@@ -76,7 +79,7 @@ function calcWorkedMinutes(rec: AttendanceDayRecord): number {
 }
 
 const STATUS_META: Record<
-  AttendanceStatus,
+  VisibleAttendanceStatus,
   { label: string; sub: string; badge: string; dot: string; cardActive: string; Icon: React.ElementType }
 > = {
   present: {
@@ -87,17 +90,9 @@ const STATUS_META: Record<
     cardActive: 'bg-emerald-600 text-white border-emerald-600 shadow-md',
     Icon: CheckCircle2,
   },
-  half_day: {
-    label: 'Half Day',
-    sub: '4h Work',
-    badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
-    dot: 'bg-amber-500',
-    cardActive: 'bg-amber-500 text-white border-amber-500 shadow-md',
-    Icon: Coffee,
-  },
   holiday: {
-    label: 'Holiday / Leave',
-    sub: 'Off / Time Off',
+    label: 'Holiday / Half Day',
+    sub: 'Full or Half Off',
     badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
     dot: 'bg-rose-500',
     cardActive: 'bg-rose-600 text-white border-rose-600 shadow-md',
@@ -120,6 +115,12 @@ const STATUS_META: Record<
     Icon: Sparkles,
   },
 };
+
+function getStatusMeta(status: AttendanceStatus) {
+  return status === 'half_day' ? STATUS_META.holiday : STATUS_META[status];
+}
+
+const SELECTABLE_STATUSES: VisibleAttendanceStatus[] = ['holiday', 'late', 'extra_work'];
 
 function makeEmptyRecord(date: string): AttendanceDayRecord {
   return {
@@ -253,8 +254,7 @@ export const AttendancePage: React.FC = () => {
       earnedMins += rec.extraMinutes || 0;
       usedMins += rec.compOffUsedMinutes || 0;
       if (rec.status === 'present') presentDays += 1;
-      if (rec.status === 'half_day') halfDays += 1;
-      if (rec.status === 'holiday') holidays += 1;
+      if (rec.status === 'holiday' || rec.status === 'half_day') holidays += 1;
       if (rec.status === 'late') lateDays += 1;
     }
 
@@ -263,7 +263,6 @@ export const AttendancePage: React.FC = () => {
       usedMins,
       balanceMins: earnedMins - usedMins,
       presentDays,
-      halfDays,
       holidays,
       lateDays,
     };
@@ -344,8 +343,7 @@ export const AttendancePage: React.FC = () => {
           <div className="text-[11px] font-bold text-slate-500">Attendance Count</div>
           <div className="text-xs font-bold text-slate-800 dark:text-slate-100 mt-1 flex flex-wrap gap-2">
             <span className="text-emerald-600">{bankStats.presentDays} Full</span>
-            <span className="text-amber-600">{bankStats.halfDays} Half</span>
-            <span className="text-rose-600">{bankStats.holidays} Off</span>
+            <span className="text-rose-600">{bankStats.holidays} Off / Half</span>
             <span className="text-orange-600">{bankStats.lateDays} Late</span>
           </div>
         </div>
@@ -385,31 +383,40 @@ export const AttendancePage: React.FC = () => {
             </button>
           </div>
 
-          {/* Step 1: Big Visual Status Buttons */}
+          {/* Step 1: Big Visual Status Buttons (Only special tags; normal work day is default) */}
           <div className="space-y-2">
             <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              1. Select Today&apos;s Status
+              1. Optional Day Tag (Tap again to clear)
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {(Object.keys(STATUS_META) as AttendanceStatus[]).map((stKey) => {
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {SELECTABLE_STATUSES.map((stKey) => {
                 const meta = STATUS_META[stKey];
                 const Icon = meta.Icon;
-                const active = currentRec.status === stKey;
+                const active =
+                  currentRec.status === stKey ||
+                  (stKey === 'holiday' && currentRec.status === 'half_day');
                 return (
                   <button
                     key={stKey}
                     type="button"
-                    onClick={() => saveRecord({ ...currentRec, status: stKey })}
-                    className={`p-2.5 rounded-xl border text-left transition-all flex flex-col gap-1 ${
+                    onClick={() =>
+                      saveRecord({
+                        ...currentRec,
+                        status: active ? 'present' : stKey,
+                      })
+                    }
+                    className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 ${
                       active
                         ? meta.cardActive
                         : 'bg-slate-50 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-slate-700 dark:text-slate-200'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
-                    <div className="text-xs font-extrabold leading-tight">{meta.label}</div>
-                    <div className={`text-[10px] ${active ? 'opacity-90' : 'text-slate-400'}`}>
-                      {meta.sub}
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <div>
+                      <div className="text-xs font-extrabold leading-tight">{meta.label}</div>
+                      <div className={`text-[10px] ${active ? 'opacity-90' : 'text-slate-400'}`}>
+                        {meta.sub}
+                      </div>
                     </div>
                   </button>
                 );
@@ -522,8 +529,162 @@ export const AttendancePage: React.FC = () => {
               3. Holiday Timing &amp; Extra Work Adjustment
             </div>
 
-            {currentRec.status === 'holiday' && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+            {currentRec.status === 'extra_work' && (
+              <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/25 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-purple-700 dark:text-purple-300 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Extra Work Timing
+                  </span>
+                  <span className="text-[11px] font-bold text-purple-700 dark:text-purple-300">
+                    Duration: +{fmtMins(currentRec.extraMinutes)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Extra Work Start Time
+                    </label>
+                    <EasyTimeField
+                      value={currentRec.extraStart || ''}
+                      title="Extra Work Start Time"
+                      presets={[
+                        { label: '6:00 PM', value: '18:00' },
+                        { label: '6:30 PM', value: '18:30' },
+                        { label: '9:30 AM', value: '09:30' },
+                        { label: '10:00 AM', value: '10:00' },
+                      ]}
+                      onChange={(val) => {
+                        const s = toMins(val);
+                        const e = toMins(currentRec.extraEnd);
+                        const computed = s !== null && e !== null && e > s ? e - s : currentRec.extraMinutes;
+                        saveRecord({
+                          ...currentRec,
+                          status: 'extra_work',
+                          extraStart: val,
+                          extraMinutes: computed,
+                        });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Extra Work End Time
+                    </label>
+                    <EasyTimeField
+                      value={currentRec.extraEnd || ''}
+                      title="Extra Work End Time"
+                      presets={[
+                        { label: '7:00 PM', value: '19:00' },
+                        { label: '8:00 PM', value: '20:00' },
+                        { label: '9:00 PM', value: '21:00' },
+                        { label: '6:00 PM', value: '18:00' },
+                      ]}
+                      onChange={(val) => {
+                        const s = toMins(currentRec.extraStart);
+                        const e = toMins(val);
+                        const computed = s !== null && e !== null && e > s ? e - s : currentRec.extraMinutes;
+                        saveRecord({
+                          ...currentRec,
+                          status: 'extra_work',
+                          extraEnd: val,
+                          extraMinutes: computed,
+                        });
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {currentRec.status === 'late' && (
+              <div className="p-3 rounded-xl bg-orange-500/10 border border-orange-500/25 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-orange-700 dark:text-orange-300 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Late Entry Time (2 Entry Slots)
+                  </span>
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-700 dark:text-orange-300">
+                    Total Late Days: {bankStats.lateDays}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      1. Morning Late Time
+                    </label>
+                    <EasyTimeField
+                      value={currentRec.punch1}
+                      title="Morning Late Time"
+                      presets={[
+                        { label: '9:45 AM', value: '09:45' },
+                        { label: '10:00 AM', value: '10:00' },
+                        { label: '10:15 AM', value: '10:15' },
+                        { label: '10:30 AM', value: '10:30' },
+                      ]}
+                      onChange={(val) => {
+                        const next = { ...currentRec, status: 'late' as const, punch1: val };
+                        const worked = calcWorkedMinutes(next);
+                        if (worked > FULL_DAY_MINS) {
+                          next.extraMinutes = worked - FULL_DAY_MINS;
+                        }
+                        saveRecord(next);
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      2. Lunch Late Time
+                    </label>
+                    <EasyTimeField
+                      value={currentRec.punch3}
+                      title="Lunch Late Time"
+                      presets={[
+                        { label: '2:00 PM', value: '14:00' },
+                        { label: '2:15 PM', value: '14:15' },
+                        { label: '2:30 PM', value: '14:30' },
+                        { label: '3:00 PM', value: '15:00' },
+                      ]}
+                      onChange={(val) => {
+                        const next = { ...currentRec, status: 'late' as const, punch3: val };
+                        const worked = calcWorkedMinutes(next);
+                        if (worked > FULL_DAY_MINS) {
+                          next.extraMinutes = worked - FULL_DAY_MINS;
+                        }
+                        saveRecord(next);
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {(currentRec.status === 'holiday' || currentRec.status === 'half_day') && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: 'Full Day Off (9:30 AM - 6:00 PM)', start: '09:30', end: '18:00' },
+                    { label: '1st Half Off (9:30 AM - 1:30 PM)', start: '09:30', end: '13:30' },
+                    { label: '2nd Half Off (1:30 PM - 6:00 PM)', start: '13:30', end: '18:00' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        saveRecord({
+                          ...currentRec,
+                          status: 'holiday',
+                          holidayStart: preset.start,
+                          holidayEnd: preset.end,
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-[11px] font-bold text-rose-700 dark:text-rose-300"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
                     Holiday Start Time
@@ -579,6 +740,7 @@ export const AttendancePage: React.FC = () => {
                 >
                   Use Extra Work ({fmtMins(holidaySpanMins)})
                 </button>
+                </div>
               </div>
             )}
 
@@ -600,7 +762,10 @@ export const AttendancePage: React.FC = () => {
                     onClick={() =>
                       saveRecord({
                         ...currentRec,
-                        status: currentRec.status === 'holiday' ? 'holiday' : 'extra_work',
+                        status:
+                          currentRec.status === 'holiday' || currentRec.status === 'half_day'
+                            ? 'holiday'
+                            : 'extra_work',
                         extraMinutes: (currentRec.extraMinutes || 0) + mins,
                       })
                     }
@@ -672,7 +837,7 @@ export const AttendancePage: React.FC = () => {
               const rec = records[dStr];
               const isSelected = dStr === selectedDate;
               const isToday = dStr === todayStr;
-              const meta = rec ? STATUS_META[rec.status] : null;
+              const meta = rec ? getStatusMeta(rec.status) : null;
               return (
                 <button
                   key={dStr}
@@ -701,7 +866,7 @@ export const AttendancePage: React.FC = () => {
 
           {/* Color Legend */}
           <div className="flex flex-wrap gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-            {(Object.keys(STATUS_META) as AttendanceStatus[]).map((k) => (
+            {(Object.keys(STATUS_META) as VisibleAttendanceStatus[]).map((k) => (
               <span key={k} className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                 <span className={`w-2.5 h-2.5 rounded-full ${STATUS_META[k].dot}`} />
                 {STATUS_META[k].label}

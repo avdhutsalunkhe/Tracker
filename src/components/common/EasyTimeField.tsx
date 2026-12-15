@@ -111,50 +111,20 @@ export const EasyTimeField: React.FC<EasyTimeFieldProps> = ({
 
   return (
     <>
-      <div className="space-y-1.5">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-left transition-all active:scale-[0.98] ${
-            value
-              ? 'bg-white dark:bg-slate-950 border-indigo-200 dark:border-indigo-800/70 text-slate-900 dark:text-slate-100 shadow-xs'
-              : 'bg-white/80 dark:bg-slate-950/70 border-dashed border-slate-300 dark:border-slate-700 text-slate-400 hover:border-indigo-400'
-          }`}
-        >
-          <span className="text-xs sm:text-sm font-extrabold tabular-nums">
-            {format12Hour(value)}
-          </span>
-          <Clock className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-        </button>
-
-        {/* 1-Tap Quick Controls: -15m | Now | +15m */}
-        <div className="grid grid-cols-3 gap-1">
-          <button
-            type="button"
-            onClick={() => onChange(shiftHHmm(value, -15))}
-            className="py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-[10px] font-bold text-slate-600 dark:text-slate-300 active:scale-95"
-            title="15 minutes earlier"
-          >
-            -15m
-          </button>
-          <button
-            type="button"
-            onClick={() => onChange(getNowHHmm())}
-            className="py-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/25 text-[10px] font-extrabold text-indigo-600 dark:text-indigo-300 active:scale-95"
-            title="Set to current time"
-          >
-            Now
-          </button>
-          <button
-            type="button"
-            onClick={() => onChange(shiftHHmm(value, 15))}
-            className="py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-[10px] font-bold text-slate-600 dark:text-slate-300 active:scale-95"
-            title="15 minutes later"
-          >
-            +15m
-          </button>
-        </div>
-      </div>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={`w-full flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-left transition-all active:scale-[0.98] ${
+          value
+            ? 'bg-white dark:bg-slate-950 border-indigo-200 dark:border-indigo-800/70 text-slate-900 dark:text-slate-100 shadow-xs'
+            : 'bg-white/80 dark:bg-slate-950/70 border-slate-200 dark:border-slate-700 text-slate-400 hover:border-indigo-400'
+        }`}
+      >
+        <span className="text-xs font-bold tabular-nums truncate">
+          {value ? format12Hour(value) : '--:--'}
+        </span>
+        <Clock className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+      </button>
 
       {/* Large-Button Visual Time Picker Modal (No Scroll Wheels!) */}
       {open && (
@@ -167,7 +137,7 @@ export const EasyTimeField: React.FC<EasyTimeFieldProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
                   {title}
@@ -176,13 +146,43 @@ export const EasyTimeField: React.FC<EasyTimeFieldProps> = ({
                   {draftHour}:{String(draftMinute).padStart(2, '0')} {draftPeriod}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const shifted = shiftHHmm(to24HourString(draftHour, draftMinute, draftPeriod), -15);
+                    const p = parseHHmm(shifted);
+                    setDraftHour(p.hour12);
+                    setDraftMinute(p.minute);
+                    setDraftPeriod(p.period);
+                    onChange(shifted);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
+                >
+                  -15m
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const shifted = shiftHHmm(to24HourString(draftHour, draftMinute, draftPeriod), 15);
+                    const p = parseHHmm(shifted);
+                    setDraftHour(p.hour12);
+                    setDraftMinute(p.minute);
+                    setDraftPeriod(p.period);
+                    onChange(shifted);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
+                >
+                  +15m
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* 1-Tap Common Times */}
