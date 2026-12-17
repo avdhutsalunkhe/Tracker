@@ -14,6 +14,8 @@ import {
   Columns,
   Layout,
   ShieldCheck,
+  Upload,
+  FileText,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -225,6 +227,91 @@ export const PersonalCanvaStudio: React.FC = () => {
     updateActiveBoard({ blocks: activeBoard.blocks.filter((b) => b.id !== blkId) });
   };
 
+  const mdFileRef = React.useRef<HTMLInputElement | null>(null);
+
+  const handleImportMarkdown = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = String(reader.result || '');
+      const lines = raw.split(/\r?\n/);
+      const titleLine = lines.find((l) => l.startsWith('# '));
+      const title = titleLine ? titleLine.replace(/^#\s+/, '').trim() : file.name.replace(/\.[^.]+$/, '');
+      const blocks: CanvasBlock[] = [];
+      let buf: string[] = [];
+      const flushBuf = () => {
+        const text = buf.join('\n').trim();
+        if (text) {
+          blocks.push({ id: `b-${Date.now()}-${blocks.length}`, type: 'text', content: text });
+        }
+        buf = [];
+      };
+      for (const line of lines) {
+        if (line.startsWith('# ')) continue;
+        if (line.startsWith('## ') || line.startsWith('### ')) {
+          flushBuf();
+          blocks.push({
+            id: `b-${Date.now()}-${blocks.length}`,
+            type: 'heading',
+            content: line.replace(/^#{2,3}\s+/, '').trim(),
+          });
+        } else if (line.startsWith('> ')) {
+          flushBuf();
+          blocks.push({
+            id: `b-${Date.now()}-${blocks.length}`,
+            type: 'callout',
+            content: line.replace(/^>\s+/, '').trim(),
+          });
+        } else if (/^- \[[ xX]\] /.test(line)) {
+          flushBuf();
+          blocks.push({
+            id: `b-${Date.now()}-${blocks.length}`,
+            type: 'checklist',
+            content: line.replace(/^- \[[ xX]\]\s*/, '').trim(),
+          });
+        } else {
+          buf.push(line);
+        }
+      }
+      flushBuf();
+      const nb: CanvaDesignBoard = {
+        id: `canva-${Date.now()}`,
+        title: title || 'Imported Document',
+        themeId: 'paper',
+        accentColor: '#EA580C',
+        rounded: '2xl',
+        blocks: blocks.length ? blocks : [{ id: `b-${Date.now()}`, type: 'text', content: raw }],
+        updatedAt: new Date().toISOString(),
+      };
+      persistBoards([nb, ...boards]);
+      setActiveId(nb.id);
+      showToast({ type: 'success', title: 'Document Imported', message: `"${nb.title}" saved to your personal studio.` });
+    };
+    reader.readAsText(file);
+  };
+
+  const handleExportMd = () => {
+    const mdLines = [`# ${activeBoard.title}\n`];
+    for (const b of activeBoard.blocks) {
+      if (b.type === 'heading') mdLines.push(`## ${b.content}\n`);
+      else if (b.type === 'callout') mdLines.push(`> ${b.content}\n`);
+      else if (b.type === 'checklist') {
+        b.content.split('\n').filter(Boolean).forEach((item) => mdLines.push(`- [ ] ${item}`));
+        mdLines.push('');
+      } else if (b.type === 'columns') {
+        mdLines.push(`${b.content}\n\n${b.secondary || ''}\n`);
+      } else {
+        mdLines.push(`${b.content}\n`);
+      }
+    }
+    const blob = new Blob([mdLines.join('\n')], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeBoard.title.replace(/[^a-z0-9-_]+/gi, '_') || 'personal-doc'}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handlePrintPdf = () => {
     window.print();
   };
@@ -271,6 +358,33 @@ export const PersonalCanvaStudio: React.FC = () => {
                 {label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => mdFileRef.current?.click()}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Open .md / .txt
+            </button>
+            <input
+              ref={mdFileRef}
+              type="file"
+              accept=".md,.markdown,.txt"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleImportMarkdown(f);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={handleExportMd}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Export .md
+            </button>
             <button
               type="button"
               onClick={handlePrintPdf}
