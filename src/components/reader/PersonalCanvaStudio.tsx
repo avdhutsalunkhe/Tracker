@@ -22,6 +22,8 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { pullCloudState, pushCloudState, subscribeCloudState } from '../../lib/cloudSync';
+import { getFirebaseRtdbUrl } from '../../lib/firebaseSync';
+import { apiUrl } from '../../lib/apiBase';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
 
 export interface PersonalDocument {
@@ -177,6 +179,74 @@ export const PersonalCanvaStudio: React.FC = () => {
     }
   };
 
+  const publishPublicDoc = async (doc: PersonalDocument) => {
+    try {
+      await fetch(apiUrl('/api/shared-doc'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(doc),
+      });
+    } catch {
+      // ignore network error
+    }
+    const rtdb = getFirebaseRtdbUrl();
+    if (rtdb) {
+      try {
+        await fetch(`${rtdb}/shared_docs/${encodeURIComponent(doc.id)}.json`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(doc),
+        });
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  // Load shared doc by ?id=<hex> WITHOUT requiring login
+  useEffect(() => {
+    const urlId = getRequestedDocIdFromUrl();
+    if (!urlId || urlId === 'personal-welcome') return;
+    if (docs.some((d) => d.id === urlId)) return;
+
+    let cancelled = false;
+    (async () => {
+      let fetched: PersonalDocument | null = null;
+      try {
+        const res = await fetch(apiUrl(`/api/shared-doc?id=${encodeURIComponent(urlId)}`));
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.doc) fetched = normalizeLegacyBoard(data.doc);
+        }
+      } catch {
+        // fallback to Firebase RTDB
+      }
+      if (!fetched) {
+        const rtdb = getFirebaseRtdbUrl();
+        if (rtdb) {
+          try {
+            const r = await fetch(`${rtdb}/shared_docs/${encodeURIComponent(urlId)}.json`);
+            if (r.ok) {
+              const json = await r.json();
+              if (json) fetched = normalizeLegacyBoard(json);
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+      if (!cancelled && fetched) {
+        setDocs((prev) => (prev.some((d) => d.id === fetched!.id) ? prev : [fetched!, ...prev]));
+        setActiveId(fetched.id);
+        setMode('read');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Load shared doc from URL hash (#share=...) if present
   useEffect(() => {
     try {
@@ -292,13 +362,14 @@ export const PersonalCanvaStudio: React.FC = () => {
   };
 
   const handleShare = async () => {
+    await publishPublicDoc(activeDoc);
     const url = buildShareUrl();
     try {
       await navigator.clipboard.writeText(url);
       showToast({
         type: 'success',
-        title: 'Share Link Copied',
-        message: 'Anyone with this link can view this document.',
+        title: 'Public Share Link Copied',
+        message: 'Anyone can open this link without logging in.',
       });
     } catch {
       showToast({ type: 'info', title: 'Share Link Ready', message: 'Use QR Code to share.' });
@@ -436,7 +507,10 @@ export const PersonalCanvaStudio: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setShowQrModal(true)}
+              onClick={() => {
+                publishPublicDoc(activeDoc);
+                setShowQrModal(true);
+              }}
               title="Share via QR Code"
               className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-xs font-bold"
             >
