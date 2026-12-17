@@ -1,175 +1,135 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import {
+  BookOpen,
+  Check,
+  Copy,
+  Download,
+  Edit3,
+  Eye,
+  FileText,
+  FolderOpen,
   Palette,
   Plus,
-  Trash2,
-  ArrowUp,
-  ArrowDown,
-  Download,
-  Type,
-  AlignLeft,
-  CheckSquare,
-  Sparkles,
-  Image as ImageIcon,
-  Columns,
-  Layout,
+  QrCode,
+  Share2,
   ShieldCheck,
+  Trash2,
   Upload,
-  FileText,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { pullCloudState, pushCloudState, subscribeCloudState } from '../../lib/cloudSync';
+import { MarkdownRenderer } from '../common/MarkdownRenderer';
 
-type CanvasBlockType = 'heading' | 'text' | 'callout' | 'checklist' | 'columns' | 'image';
-
-interface CanvasBlock {
-  id: string;
-  type: CanvasBlockType;
-  content: string;
-  secondary?: string; // used for right column or image caption
-  bgTint?: string;
-}
-
-interface CanvaDesignBoard {
+export interface PersonalDocument {
   id: string;
   title: string;
-  themeId: string;
-  accentColor: string;
-  rounded: 'lg' | '2xl' | '3xl';
-  blocks: CanvasBlock[];
+  content: string;
+  themeId: 'paper' | 'white' | 'sunset' | 'midnight';
   updatedAt: string;
 }
 
-const CANVA_STORAGE_KEY = 'avdhut_personal_canva_boards_v1';
+const STORAGE_KEY = 'avdhut_personal_canva_boards_v1';
 
-const CANVAS_THEMES = [
-  { id: 'paper', name: 'Warm Paper', bg: '#FCFBF8', text: '#1E293B', border: '#E5DED2' },
-  { id: 'white', name: 'Crisp White', bg: '#FFFFFF', text: '#0F172A', border: '#E2E8F0' },
-  { id: 'sunset', name: 'Warm Sunset', bg: 'linear-gradient(135deg, #FFF7ED 0%, #FFEDD5 100%)', text: '#431407', border: '#FDBA74' },
-  { id: 'mint', name: 'Soft Mint', bg: 'linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%)', text: '#064E3B', border: '#6EE7B7' },
-  { id: 'sky', name: 'Sky Breeze', bg: 'linear-gradient(135deg, #F0F9FF 0%, #E0F2FE 100%)', text: '#0C4A6E', border: '#7DD3FC' },
-  { id: 'midnight', name: 'Midnight Studio', bg: 'linear-gradient(135deg, #0F172A 0%, #1E293B 100%)', text: '#F8FAFC', border: '#334155' },
-];
+const THEMES = {
+  paper: { name: 'Warm Paper', bg: '#FCFBF8', text: '#1E293B', border: '#E5DED2', dark: false },
+  white: { name: 'Crisp White', bg: '#FFFFFF', text: '#0F172A', border: '#E2E8F0', dark: false },
+  sunset: { name: 'Warm Sunset', bg: '#FFF7ED', text: '#431407', border: '#FDBA74', dark: false },
+  midnight: { name: 'Midnight', bg: '#0F172A', text: '#F8FAFC', border: '#334155', dark: true },
+} as const;
 
-const ACCENT_COLORS = ['#EA580C', '#4F46E5', '#059669', '#DB2777', '#0284C7', '#D97706'];
+const WELCOME_DOC: PersonalDocument = {
+  id: 'personal-welcome',
+  title: 'Personal Document Studio',
+  themeId: 'midnight',
+  updatedAt: new Date().toISOString(),
+  content: `# Welcome to Personal Document Studio
 
-function createDefaultBoard(template: 'blank' | 'poster' | 'checklist' | 'comparison' = 'poster'): CanvaDesignBoard {
-  const id = `canva-${Date.now()}`;
-  const now = new Date().toISOString();
+Store, read, edit, and share any personal document — **100% separate from GATE**.
 
-  if (template === 'checklist') {
+- **Read Mode:** Full-width formatted view with tables, code blocks, math, and headings.
+- **Open in /reader:** Launch any document in the distraction-free book reader.
+- **Share & QR Code:** Share via link or scan QR code to open on your phone.
+- **Drag & Drop:** Drop any \`.md\` or \`.txt\` file anywhere on this page to open and save it.
+`,
+};
+
+function normalizeLegacyBoard(raw: any): PersonalDocument | null {
+  if (!raw || typeof raw !== 'object') return null;
+  if (typeof raw.content === 'string') {
     return {
-      id,
-      title: 'My Personal Action Board',
-      themeId: 'mint',
-      accentColor: '#059669',
-      rounded: '2xl',
-      updatedAt: now,
-      blocks: [
-        { id: 'b1', type: 'heading', content: 'Personal Goals & Visual Checklist' },
-        { id: 'b2', type: 'checklist', content: '[ ] Morning routine\n[ ] Personal project milestone\n[x] Design board created' },
-        { id: 'b3', type: 'callout', content: 'Tip: Keep this space strictly for personal plans, ideas, and visual notes (separate from GATE).' },
-      ],
+      id: raw.id || `doc-${Date.now()}`,
+      title: raw.title || 'Untitled Document',
+      content: raw.content,
+      themeId: THEMES[raw.themeId as keyof typeof THEMES] ? raw.themeId : 'midnight',
+      updatedAt: raw.updatedAt || new Date().toISOString(),
     };
   }
-
-  if (template === 'comparison') {
+  if (Array.isArray(raw.blocks)) {
+    const md = raw.blocks
+      .map((b: any) => {
+        if (b.type === 'heading') return `## ${b.content || ''}`;
+        if (b.type === 'callout') return `> ${b.content || ''}`;
+        if (b.type === 'checklist') {
+          return String(b.content || '')
+            .split('\n')
+            .filter(Boolean)
+            .map((line: string) => `- ${line}`)
+            .join('\n');
+        }
+        return b.content || '';
+      })
+      .join('\n\n');
     return {
-      id,
-      title: 'Two-Column Visual Comparison',
-      themeId: 'sky',
-      accentColor: '#0284C7',
-      rounded: '2xl',
-      updatedAt: now,
-      blocks: [
-        { id: 'b1', type: 'heading', content: 'Option A vs Option B' },
-        { id: 'b2', type: 'columns', content: 'Pros & Highlights:\n• Fast setup\n• Clean design', secondary: 'Things to Watch:\n• Cost or effort\n• Timeline' },
-      ],
+      id: raw.id || `doc-${Date.now()}`,
+      title: raw.title || 'Untitled Document',
+      content: md,
+      themeId: THEMES[raw.themeId as keyof typeof THEMES] ? raw.themeId : 'midnight',
+      updatedAt: raw.updatedAt || new Date().toISOString(),
     };
   }
-
-  if (template === 'blank') {
-    return {
-      id,
-      title: 'Untitled Canva Board',
-      themeId: 'white',
-      accentColor: '#EA580C',
-      rounded: '2xl',
-      updatedAt: now,
-      blocks: [{ id: 'b1', type: 'heading', content: 'Your Visual Title Here' }],
-    };
-  }
-
-  return {
-    id,
-    title: 'Personal Visual Poster',
-    themeId: 'sunset',
-    accentColor: '#EA580C',
-    rounded: '3xl',
-    updatedAt: now,
-    blocks: [
-      { id: 'b1', type: 'heading', content: 'My Creative Visual Note' },
-      { id: 'b2', type: 'text', content: 'Design posters, mind-notes, personal ideas, or clean visual cards here—just like Canva, completely separate from GATE data.' },
-      { id: 'b3', type: 'callout', content: 'Key Idea: Add headings, checklists, two-column comparisons, or images from the left toolbar.' },
-    ],
-  };
+  return null;
 }
 
 export const PersonalCanvaStudio: React.FC = () => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [boards, setBoards] = useState<CanvaDesignBoard[]>(() => {
+  const [docs, setDocs] = useState<PersonalDocument[]>(() => {
     try {
-      const raw = localStorage.getItem(CANVA_STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const normalized = parsed.map(normalizeLegacyBoard).filter(Boolean) as PersonalDocument[];
+          if (normalized.length > 0) return normalized;
+        }
       }
     } catch {
       // ignore
     }
-    return [createDefaultBoard('poster')];
+    return [WELCOME_DOC];
   });
 
-  const [activeId, setActiveId] = useState<string>(() => boards[0]?.id || '');
+  const [activeId, setActiveId] = useState<string>(() => docs[0]?.id || WELCOME_DOC.id);
+  const [mode, setMode] = useState<'read' | 'edit'>('read');
+  const [showSavedDrawer, setShowSavedDrawer] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
-  // Sync ONLY to personal_canva_boards_v1 (never mixed with GATE data)
-  useEffect(() => {
-    if (!user?.id) return;
-    pullCloudState<CanvaDesignBoard[]>(user.id, 'personal_canva_boards_v1').then((cloud) => {
-      if (Array.isArray(cloud) && cloud.length > 0) {
-        setBoards(cloud);
-        setActiveId((prev) => (cloud.some((b) => b.id === prev) ? prev : cloud[0].id));
-        try {
-          localStorage.setItem(CANVA_STORAGE_KEY, JSON.stringify(cloud));
-        } catch {
-          // ignore
-        }
-      }
-    });
-    const unsub = subscribeCloudState<CanvaDesignBoard[]>(
-      user.id,
-      'personal_canva_boards_v1',
-      (cloud) => {
-        if (Array.isArray(cloud) && cloud.length > 0) {
-          setBoards(cloud);
-          try {
-            localStorage.setItem(CANVA_STORAGE_KEY, JSON.stringify(cloud));
-          } catch {
-            // ignore
-          }
-        }
-      }
-    );
-    return unsub;
-  }, [user?.id]);
+  const activeDoc = docs.find((d) => d.id === activeId) || docs[0] || WELCOME_DOC;
+  const theme = THEMES[activeDoc.themeId] || THEMES.midnight;
 
-  const persistBoards = (next: CanvaDesignBoard[]) => {
-    setBoards(next);
+  const persistDocs = (next: PersonalDocument[]) => {
+    setDocs(next);
     try {
-      localStorage.setItem(CANVA_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
       // ignore
     }
@@ -178,492 +138,428 @@ export const PersonalCanvaStudio: React.FC = () => {
     }
   };
 
-  const activeBoard = boards.find((b) => b.id === activeId) || boards[0];
-  const theme = CANVAS_THEMES.find((t) => t.id === activeBoard?.themeId) || CANVAS_THEMES[0];
+  // Load shared doc from URL hash (#share=...) if present
+  useEffect(() => {
+    try {
+      const hash = window.location.hash;
+      if (hash.startsWith('#share=')) {
+        const encoded = decodeURIComponent(hash.slice('#share='.length));
+        const parsed = JSON.parse(decodeURIComponent(escape(atob(encoded))));
+        if (parsed && typeof parsed.content === 'string') {
+          const sharedDoc: PersonalDocument = {
+            id: `shared-${Date.now()}`,
+            title: parsed.title || 'Shared Document',
+            content: parsed.content,
+            themeId: 'midnight',
+            updatedAt: new Date().toISOString(),
+          };
+          setDocs((prev) => [sharedDoc, ...prev]);
+          setActiveId(sharedDoc.id);
+          setMode('read');
+          window.history.replaceState(null, '', window.location.pathname);
+        }
+      }
+    } catch {
+      // ignore invalid share hash
+    }
+  }, []);
 
-  const updateActiveBoard = (patch: Partial<CanvaDesignBoard>) => {
-    if (!activeBoard) return;
-    const updated = { ...activeBoard, ...patch, updatedAt: new Date().toISOString() };
-    persistBoards(boards.map((b) => (b.id === activeBoard.id ? updated : b)));
-  };
-
-  const addBlock = (type: CanvasBlockType) => {
-    if (!activeBoard) return;
-    const defaults: Record<CanvasBlockType, Partial<CanvasBlock>> = {
-      heading: { content: 'New Section Heading' },
-      text: { content: 'Write your paragraph or notes here...' },
-      callout: { content: 'Highlight Box: Key point or reminder...' },
-      checklist: { content: '[ ] First item\n[ ] Second item' },
-      columns: { content: 'Left Column\n• Point 1', secondary: 'Right Column\n• Point 2' },
-      image: { content: '', secondary: 'Image caption' },
-    };
-    const nb: CanvasBlock = {
-      id: `blk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      type,
-      content: defaults[type].content || '',
-      secondary: defaults[type].secondary,
-    };
-    updateActiveBoard({ blocks: [...activeBoard.blocks, nb] });
-  };
-
-  const updateBlock = (blkId: string, patch: Partial<CanvasBlock>) => {
-    if (!activeBoard) return;
-    updateActiveBoard({
-      blocks: activeBoard.blocks.map((b) => (b.id === blkId ? { ...b, ...patch } : b)),
+  // Sync personal docs with Supabase (completely separate from GATE)
+  useEffect(() => {
+    if (!user?.id) return;
+    pullCloudState<any[]>(user.id, 'personal_canva_boards_v1').then((cloud) => {
+      if (Array.isArray(cloud) && cloud.length > 0) {
+        const normalized = cloud.map(normalizeLegacyBoard).filter(Boolean) as PersonalDocument[];
+        if (normalized.length > 0) {
+          setDocs(normalized);
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+          } catch {
+            // ignore
+          }
+        }
+      }
     });
+    return subscribeCloudState<any[]>(user.id, 'personal_canva_boards_v1', (cloud) => {
+      if (Array.isArray(cloud) && cloud.length > 0) {
+        const normalized = cloud.map(normalizeLegacyBoard).filter(Boolean) as PersonalDocument[];
+        if (normalized.length > 0) setDocs(normalized);
+      }
+    });
+  }, [user?.id]);
+
+  const updateActiveDoc = (patch: Partial<PersonalDocument>) => {
+    const next = docs.map((d) =>
+      d.id === activeDoc.id ? { ...d, ...patch, updatedAt: new Date().toISOString() } : d
+    );
+    persistDocs(next);
   };
 
-  const moveBlock = (idx: number, dir: -1 | 1) => {
-    if (!activeBoard) return;
-    const target = idx + dir;
-    if (target < 0 || target >= activeBoard.blocks.length) return;
-    const copy = [...activeBoard.blocks];
-    [copy[idx], copy[target]] = [copy[target], copy[idx]];
-    updateActiveBoard({ blocks: copy });
+  const handleCreateNew = () => {
+    const nb: PersonalDocument = {
+      id: `doc-${Date.now()}`,
+      title: 'Untitled Document',
+      content: '# Untitled Document\n\nStart writing or paste your notes here...',
+      themeId: activeDoc.themeId,
+      updatedAt: new Date().toISOString(),
+    };
+    persistDocs([nb, ...docs]);
+    setActiveId(nb.id);
+    setMode('edit');
   };
 
-  const deleteBlock = (blkId: string) => {
-    if (!activeBoard) return;
-    updateActiveBoard({ blocks: activeBoard.blocks.filter((b) => b.id !== blkId) });
-  };
-
-  const mdFileRef = React.useRef<HTMLInputElement | null>(null);
-
-  const handleImportMarkdown = (file: File) => {
+  const handleImportFile = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
       const raw = String(reader.result || '');
-      const lines = raw.split(/\r?\n/);
-      const titleLine = lines.find((l) => l.startsWith('# '));
-      const title = titleLine ? titleLine.replace(/^#\s+/, '').trim() : file.name.replace(/\.[^.]+$/, '');
-      const blocks: CanvasBlock[] = [];
-      let buf: string[] = [];
-      const flushBuf = () => {
-        const text = buf.join('\n').trim();
-        if (text) {
-          blocks.push({ id: `b-${Date.now()}-${blocks.length}`, type: 'text', content: text });
-        }
-        buf = [];
-      };
-      for (const line of lines) {
-        if (line.startsWith('# ')) continue;
-        if (line.startsWith('## ') || line.startsWith('### ')) {
-          flushBuf();
-          blocks.push({
-            id: `b-${Date.now()}-${blocks.length}`,
-            type: 'heading',
-            content: line.replace(/^#{2,3}\s+/, '').trim(),
-          });
-        } else if (line.startsWith('> ')) {
-          flushBuf();
-          blocks.push({
-            id: `b-${Date.now()}-${blocks.length}`,
-            type: 'callout',
-            content: line.replace(/^>\s+/, '').trim(),
-          });
-        } else if (/^- \[[ xX]\] /.test(line)) {
-          flushBuf();
-          blocks.push({
-            id: `b-${Date.now()}-${blocks.length}`,
-            type: 'checklist',
-            content: line.replace(/^- \[[ xX]\]\s*/, '').trim(),
-          });
-        } else {
-          buf.push(line);
-        }
-      }
-      flushBuf();
-      const nb: CanvaDesignBoard = {
-        id: `canva-${Date.now()}`,
+      const titleLine = raw.split(/\r?\n/).find((l) => l.startsWith('# '));
+      const title = titleLine
+        ? titleLine.replace(/^#\s+/, '').trim()
+        : file.name.replace(/\.[^.]+$/, '');
+      const nb: PersonalDocument = {
+        id: `doc-${Date.now()}`,
         title: title || 'Imported Document',
-        themeId: 'paper',
-        accentColor: '#EA580C',
-        rounded: '2xl',
-        blocks: blocks.length ? blocks : [{ id: `b-${Date.now()}`, type: 'text', content: raw }],
+        content: raw,
+        themeId: activeDoc.themeId,
         updatedAt: new Date().toISOString(),
       };
-      persistBoards([nb, ...boards]);
+      persistDocs([nb, ...docs]);
       setActiveId(nb.id);
-      showToast({ type: 'success', title: 'Document Imported', message: `"${nb.title}" saved to your personal studio.` });
+      setMode('read');
+      showToast({
+        type: 'success',
+        title: 'File Opened',
+        message: `"${nb.title}" saved in your Personal Studio.`,
+      });
     };
     reader.readAsText(file);
   };
 
-  const handleExportMd = () => {
-    const mdLines = [`# ${activeBoard.title}\n`];
-    for (const b of activeBoard.blocks) {
-      if (b.type === 'heading') mdLines.push(`## ${b.content}\n`);
-      else if (b.type === 'callout') mdLines.push(`> ${b.content}\n`);
-      else if (b.type === 'checklist') {
-        b.content.split('\n').filter(Boolean).forEach((item) => mdLines.push(`- [ ] ${item}`));
-        mdLines.push('');
-      } else if (b.type === 'columns') {
-        mdLines.push(`${b.content}\n\n${b.secondary || ''}\n`);
-      } else {
-        mdLines.push(`${b.content}\n`);
-      }
+  const buildShareUrl = () => {
+    const payload = JSON.stringify({ title: activeDoc.title, content: activeDoc.content });
+    const b64 = btoa(unescape(encodeURIComponent(payload)));
+    return `${window.location.origin}/md-reader#share=${encodeURIComponent(b64)}`;
+  };
+
+  const handleShare = async () => {
+    const url = buildShareUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast({
+        type: 'success',
+        title: 'Share Link Copied',
+        message: 'Anyone with this link can view this document.',
+      });
+    } catch {
+      showToast({ type: 'info', title: 'Share Link Ready', message: 'Use QR Code to share.' });
     }
-    const blob = new Blob([mdLines.join('\n')], { type: 'text/markdown' });
+  };
+
+  const handleCopyMarkdown = async () => {
+    try {
+      await navigator.clipboard.writeText(activeDoc.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleExportMd = () => {
+    const blob = new Blob([activeDoc.content], { type: 'text/markdown' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${activeBoard.title.replace(/[^a-z0-9-_]+/gi, '_') || 'personal-doc'}.md`;
+    a.download = `${activeDoc.title.replace(/[^a-z0-9-_]+/gi, '_') || 'document'}.md`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const handlePrintPdf = () => {
-    window.print();
+  const handleOpenInReader = () => {
+    navigate('/reader', {
+      state: {
+        title: activeDoc.title,
+        subtitle: 'Personal Document',
+        markdown: activeDoc.content,
+      },
+    });
   };
 
-  if (!activeBoard) return null;
-
   return (
-    <div className="space-y-4">
-      {/* Top Studio Header & Board Switcher */}
-      <div className="rounded-2xl bg-lightCard dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 shadow-sm space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Palette className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-            <div>
-              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100">
-                Personal Canva Studio
-              </h2>
-              <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                Stored separately from GATE notes &amp; subjects
-              </p>
-            </div>
+    <div
+      className="space-y-4 animate-in fade-in duration-200"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setIsDragging(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragging(false);
+      }}
+      onDrop={(e) => {
+        const f = e.dataTransfer.files?.[0];
+        if (f) {
+          e.preventDefault();
+          setIsDragging(false);
+          handleImportFile(f);
+        }
+      }}
+    >
+      {isDragging && (
+        <div className="fixed inset-0 z-50 bg-indigo-600/20 backdrop-blur-xs border-4 border-dashed border-indigo-500 flex items-center justify-center pointer-events-none">
+          <div className="bg-white dark:bg-slate-900 px-8 py-6 rounded-2xl shadow-2xl text-center space-y-2">
+            <Upload className="w-10 h-10 text-indigo-500 mx-auto" />
+            <div className="text-base font-bold">Drop .md or .txt file to open</div>
           </div>
+        </div>
+      )}
 
+      {/* Clean Top Toolbar (Full-width, NO sidebars, NO GATE clutter) */}
+      <div className="rounded-2xl bg-lightCard dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-3.5 sm:p-4 shadow-sm space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            <FileText className="w-5 h-5 text-orange-500 shrink-0" />
+            <input
+              type="text"
+              value={activeDoc.title}
+              onChange={(e) => updateActiveDoc({ title: e.target.value })}
+              placeholder="Document Title..."
+              className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-900 dark:text-slate-100"
+            />
+          </div>
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 text-[11px] font-bold self-start sm:self-auto shrink-0">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Personal Vault
+          </span>
+        </div>
+
+        {/* Action Buttons Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                ['poster', '+ Poster'],
-                ['checklist', '+ Checklist'],
-                ['comparison', '+ 2-Column'],
-                ['blank', '+ Blank'],
-              ] as const
-            ).map(([tpl, label]) => (
-              <button
-                key={tpl}
-                type="button"
-                onClick={() => {
-                  const nb = createDefaultBoard(tpl);
-                  persistBoards([nb, ...boards]);
-                  setActiveId(nb.id);
-                }}
-                className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
-              >
-                {label}
-              </button>
-            ))}
             <button
               type="button"
-              onClick={() => mdFileRef.current?.click()}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
             >
               <Upload className="w-3.5 h-3.5" />
-              Open .md / .txt
+              Open .md
             </button>
             <input
-              ref={mdFileRef}
+              ref={fileInputRef}
               type="file"
               accept=".md,.markdown,.txt"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) handleImportMarkdown(f);
+                if (f) handleImportFile(f);
                 e.target.value = '';
               }}
             />
+
+            <button
+              type="button"
+              onClick={handleCreateNew}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-xs font-bold"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              New
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenInReader}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Open in /reader
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShare}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-300 hover:bg-orange-500/20 text-xs font-bold"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              Share
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              title="Share via QR Code"
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-xs font-bold"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+            </button>
+
             <button
               type="button"
               onClick={handleExportMd}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              Export .md
-            </button>
-            <button
-              type="button"
-              onClick={handlePrintPdf}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-xs font-bold"
             >
               <Download className="w-3.5 h-3.5" />
-              Print / PDF
+              Export .md
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSavedDrawer((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold ${
+                showSavedDrawer
+                  ? 'bg-amber-500 text-white border-amber-500'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              Saved ({docs.length})
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Compact Paper Theme Picker */}
+            <div className="inline-flex items-center gap-1 px-2 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900">
+              <Palette className="w-3.5 h-3.5 text-slate-400 mr-0.5" />
+              {(Object.keys(THEMES) as Array<keyof typeof THEMES>).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => updateActiveDoc({ themeId: k })}
+                  title={THEMES[k].name}
+                  className={`w-4 h-4 rounded-full border ${
+                    activeDoc.themeId === k ? 'ring-2 ring-orange-500 scale-110' : 'opacity-75'
+                  }`}
+                  style={{ backgroundColor: THEMES[k].bg, borderColor: THEMES[k].border }}
+                />
+              ))}
+            </div>
+
+            {/* Read / Edit Switch */}
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setMode('read')}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 ${
+                  mode === 'read' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Read
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('edit')}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 ${
+                  mode === 'edit' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Edit
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleCopyMarkdown}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold"
+              title="Copy Markdown"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
             </button>
           </div>
         </div>
 
-        {/* Saved Personal Boards Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {boards.map((b) => (
-            <div
-              key={b.id}
-              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
-                b.id === activeBoard.id
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-              }`}
-              onClick={() => setActiveId(b.id)}
-            >
-              <span className="truncate max-w-[140px]">{b.title}</span>
-              {boards.length > 1 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const rest = boards.filter((x) => x.id !== b.id);
-                    persistBoards(rest);
-                    if (b.id === activeBoard.id && rest[0]) setActiveId(rest[0].id);
-                  }}
-                  className="opacity-70 hover:opacity-100"
-                  title="Delete board"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Designer Workspace: Left Tool Panel + Live Visual Canvas */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left Design Controls */}
-        <div className="lg:col-span-4 rounded-2xl bg-lightCard dark:bg-darkCard border border-lightBorder dark:border-darkBorder p-4 shadow-sm space-y-4">
-          <div>
-            <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
-              Design Title
-            </label>
-            <input
-              type="text"
-              value={activeBoard.title}
-              onChange={(e) => updateActiveBoard({ title: e.target.value })}
-              className="w-full px-3 py-2 text-xs font-bold rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold text-slate-500 uppercase flex items-center gap-1.5">
-              <Layout className="w-3.5 h-3.5" />
-              Add Visual Block
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {[
-                { type: 'heading' as const, label: 'Heading', Icon: Type },
-                { type: 'text' as const, label: 'Text Box', Icon: AlignLeft },
-                { type: 'callout' as const, label: 'Highlight Card', Icon: Sparkles },
-                { type: 'checklist' as const, label: 'Checklist', Icon: CheckSquare },
-                { type: 'columns' as const, label: '2-Column', Icon: Columns },
-                { type: 'image' as const, label: 'Image', Icon: ImageIcon },
-              ].map(({ type, label, Icon }) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => addBlock(type)}
-                  className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-xs font-semibold"
-                >
-                  <Plus className="w-3 h-3 text-indigo-500" />
-                  <Icon className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold text-slate-500 uppercase">Canvas Theme</div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {CANVAS_THEMES.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => updateActiveBoard({ themeId: t.id })}
-                  className={`p-2 rounded-xl border text-[10px] font-bold text-center transition-all ${
-                    activeBoard.themeId === t.id
-                      ? 'ring-2 ring-indigo-500 border-indigo-500'
-                      : 'border-slate-200 dark:border-slate-700'
-                  }`}
-                  style={{ background: t.bg, color: t.text }}
-                >
-                  {t.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold text-slate-500 uppercase">Accent Color</div>
-            <div className="flex items-center gap-2">
-              {ACCENT_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => updateActiveBoard({ accentColor: c })}
-                  className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                    activeBoard.accentColor === c ? 'scale-110 border-slate-900 dark:border-white' : 'border-transparent'
-                  }`}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Right Live Canva Visual Board */}
-        <div
-          className={`lg:col-span-8 p-6 sm:p-8 shadow-md border space-y-4 min-h-[500px] transition-all rounded-${activeBoard.rounded}`}
-          style={{
-            background: theme.bg,
-            color: theme.text,
-            borderColor: theme.border,
-          }}
-        >
-          {activeBoard.blocks.map((blk, idx) => (
-            <div
-              key={blk.id}
-              className="group relative rounded-xl p-2 -m-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.03] transition-colors"
-            >
-              {/* Floating block controls */}
-              <div className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 bg-white/90 dark:bg-slate-900/90 px-1.5 py-1 rounded-lg shadow-sm border border-slate-200 dark:border-slate-700 z-10">
-                <button type="button" onClick={() => moveBlock(idx, -1)} className="p-0.5 hover:text-indigo-500" title="Move Up">
-                  <ArrowUp className="w-3.5 h-3.5" />
-                </button>
-                <button type="button" onClick={() => moveBlock(idx, 1)} className="p-0.5 hover:text-indigo-500" title="Move Down">
-                  <ArrowDown className="w-3.5 h-3.5" />
-                </button>
-                <button type="button" onClick={() => deleteBlock(blk.id)} className="p-0.5 hover:text-rose-500" title="Delete">
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {blk.type === 'heading' && (
-                <input
-                  type="text"
-                  value={blk.content}
-                  onChange={(e) => updateBlock(blk.id, { content: e.target.value })}
-                  className="w-full bg-transparent text-2xl sm:text-3xl font-black tracking-tight focus:outline-none border-b-2 pb-1.5"
-                  style={{ borderColor: activeBoard.accentColor }}
-                />
-              )}
-
-              {blk.type === 'text' && (
-                <textarea
-                  value={blk.content}
-                  onChange={(e) => updateBlock(blk.id, { content: e.target.value })}
-                  rows={Math.max(2, blk.content.split('\n').length)}
-                  className="w-full bg-transparent text-sm sm:text-base leading-relaxed focus:outline-none resize-none"
-                />
-              )}
-
-              {blk.type === 'callout' && (
-                <div
-                  className="p-4 rounded-xl border-l-4"
-                  style={{
-                    borderColor: activeBoard.accentColor,
-                    backgroundColor: `${activeBoard.accentColor}15`,
-                  }}
-                >
-                  <textarea
-                    value={blk.content}
-                    onChange={(e) => updateBlock(blk.id, { content: e.target.value })}
-                    rows={Math.max(2, blk.content.split('\n').length)}
-                    className="w-full bg-transparent text-sm font-semibold leading-relaxed focus:outline-none resize-none"
-                  />
-                </div>
-              )}
-
-              {blk.type === 'checklist' && (
-                <div className="space-y-1.5 p-3 rounded-xl bg-black/[0.03] dark:bg-white/[0.04]">
-                  {blk.content.split('\n').map((line, li) => {
-                    const checked = /^\[x\]/i.test(line.trim());
-                    const label = line.replace(/^\[[x ]\]\s*/i, '');
-                    return (
-                      <div key={li} className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => {
-                            const lines = blk.content.split('\n');
-                            lines[li] = `${checked ? '[ ]' : '[x]'} ${label}`;
-                            updateBlock(blk.id, { content: lines.join('\n') });
-                          }}
-                          style={{ accentColor: activeBoard.accentColor }}
-                        />
-                        <input
-                          type="text"
-                          value={label}
-                          onChange={(e) => {
-                            const lines = blk.content.split('\n');
-                            lines[li] = `${checked ? '[x]' : '[ ]'} ${e.target.value}`;
-                            updateBlock(blk.id, { content: lines.join('\n') });
-                          }}
-                          className={`flex-1 bg-transparent text-sm focus:outline-none ${checked ? 'line-through opacity-60' : ''}`}
-                        />
-                      </div>
-                    );
-                  })}
+        {/* Collapsible Saved Personal Files Bar */}
+        {showSavedDrawer && (
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-2">
+            {docs.map((d) => (
+              <div
+                key={d.id}
+                onClick={() => {
+                  setActiveId(d.id);
+                  setShowSavedDrawer(false);
+                }}
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                  d.id === activeDoc.id
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <span className="truncate max-w-[180px]">{d.title}</span>
+                {docs.length > 1 && (
                   <button
                     type="button"
-                    onClick={() => updateBlock(blk.id, { content: `${blk.content}\n[ ] New item` })}
-                    className="text-[11px] font-bold opacity-75 hover:opacity-100 pt-1"
-                    style={{ color: activeBoard.accentColor }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rest = docs.filter((x) => x.id !== d.id);
+                      persistDocs(rest);
+                      if (d.id === activeDoc.id && rest[0]) setActiveId(rest[0].id);
+                    }}
+                    className="opacity-70 hover:opacity-100"
+                    title="Delete document"
                   >
-                    + Add Checklist Item
+                    <Trash2 className="w-3 h-3" />
                   </button>
-                </div>
-              )}
-
-              {blk.type === 'columns' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <textarea
-                    value={blk.content}
-                    onChange={(e) => updateBlock(blk.id, { content: e.target.value })}
-                    rows={4}
-                    className="w-full p-3 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] text-sm leading-relaxed focus:outline-none resize-none"
-                  />
-                  <textarea
-                    value={blk.secondary || ''}
-                    onChange={(e) => updateBlock(blk.id, { secondary: e.target.value })}
-                    rows={4}
-                    className="w-full p-3 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] text-sm leading-relaxed focus:outline-none resize-none"
-                  />
-                </div>
-              )}
-
-              {blk.type === 'image' && (
-                <div className="space-y-2">
-                  {blk.content ? (
-                    <img
-                      src={blk.content}
-                      alt={blk.secondary || 'Canvas image'}
-                      className="max-h-72 w-auto rounded-xl object-contain"
-                    />
-                  ) : (
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (!f) return;
-                        const reader = new FileReader();
-                        reader.onload = () => {
-                          updateBlock(blk.id, { content: String(reader.result || '') });
-                          showToast({ type: 'success', title: 'Image Added', message: 'Embedded into your personal board.' });
-                        };
-                        reader.readAsDataURL(f);
-                      }}
-                      className="text-xs"
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
+
+      {/* Full-Width Document Surface (Proper Markdown Render or Clean Editor) */}
+      <div
+        className="rounded-2xl border p-5 sm:p-8 shadow-sm min-h-[65vh] transition-colors"
+        style={{
+          backgroundColor: theme.bg,
+          color: theme.text,
+          borderColor: theme.border,
+        }}
+      >
+        {mode === 'read' ? (
+          <div className={theme.dark ? 'dark' : ''}>
+            <MarkdownRenderer text={activeDoc.content} />
+          </div>
+        ) : (
+          <textarea
+            value={activeDoc.content}
+            onChange={(e) => updateActiveDoc({ content: e.target.value })}
+            rows={24}
+            placeholder="Write or paste Markdown here..."
+            className="w-full min-h-[60vh] bg-transparent font-mono text-xs sm:text-sm leading-relaxed focus:outline-none resize-y"
+          />
+        )}
+      </div>
+
+      {/* QR Code Share Modal */}
+      {showQrModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowQrModal(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-extrabold">Scan QR to Open Document</span>
+              <button
+                type="button"
+                onClick={() => setShowQrModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="inline-block p-4 bg-white rounded-2xl border border-slate-200">
+              <QRCodeSVG value={buildShareUrl()} size={190} />
+            </div>
+            <p className="text-xs text-slate-500">
+              Scan on your phone or tablet to view &ldquo;{activeDoc.title}&rdquo; directly.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
