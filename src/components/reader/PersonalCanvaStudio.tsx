@@ -28,23 +28,34 @@ export interface PersonalDocument {
   id: string;
   title: string;
   content: string;
-  themeId: 'paper' | 'white' | 'sunset' | 'midnight';
+  themeId: 'auto' | 'midnight' | 'slate';
   updatedAt: string;
 }
 
 const STORAGE_KEY = 'avdhut_personal_canva_boards_v1';
 
 const THEMES = {
-  paper: { name: 'Warm Paper', bg: '#FCFBF8', text: '#1E293B', border: '#E5DED2', dark: false },
-  white: { name: 'Crisp White', bg: '#FFFFFF', text: '#0F172A', border: '#E2E8F0', dark: false },
-  sunset: { name: 'Warm Sunset', bg: '#FFF7ED', text: '#431407', border: '#FDBA74', dark: false },
-  midnight: { name: 'Midnight', bg: '#0F172A', text: '#F8FAFC', border: '#334155', dark: true },
+  auto: {
+    name: 'App Theme (High Contrast)',
+    dot: '#F8FAFC',
+    boxClass: 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-800',
+  },
+  midnight: {
+    name: 'Deep Midnight',
+    dot: '#090D16',
+    boxClass: 'bg-[#090d16] text-slate-100 border-slate-800 dark',
+  },
+  slate: {
+    name: 'Warm Slate',
+    dot: '#1E293B',
+    boxClass: 'bg-[#1e293b] text-slate-100 border-slate-700 dark',
+  },
 } as const;
 
 const WELCOME_DOC: PersonalDocument = {
   id: 'personal-welcome',
   title: 'Personal Document Studio',
-  themeId: 'midnight',
+  themeId: 'auto',
   updatedAt: new Date().toISOString(),
   content: `# Welcome to Personal Document Studio
 
@@ -64,7 +75,7 @@ function normalizeLegacyBoard(raw: any): PersonalDocument | null {
       id: raw.id || `doc-${Date.now()}`,
       title: raw.title || 'Untitled Document',
       content: raw.content,
-      themeId: THEMES[raw.themeId as keyof typeof THEMES] ? raw.themeId : 'midnight',
+      themeId: THEMES[raw.themeId as keyof typeof THEMES] ? raw.themeId : 'auto',
       updatedAt: raw.updatedAt || new Date().toISOString(),
     };
   }
@@ -87,7 +98,7 @@ function normalizeLegacyBoard(raw: any): PersonalDocument | null {
       id: raw.id || `doc-${Date.now()}`,
       title: raw.title || 'Untitled Document',
       content: md,
-      themeId: THEMES[raw.themeId as keyof typeof THEMES] ? raw.themeId : 'midnight',
+      themeId: THEMES[raw.themeId as keyof typeof THEMES] ? raw.themeId : 'auto',
       updatedAt: raw.updatedAt || new Date().toISOString(),
     };
   }
@@ -124,7 +135,7 @@ export const PersonalCanvaStudio: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
 
   const activeDoc = docs.find((d) => d.id === activeId) || docs[0] || WELCOME_DOC;
-  const theme = THEMES[activeDoc.themeId] || THEMES.midnight;
+  const theme = THEMES[activeDoc.themeId] || THEMES.auto;
 
   const persistDocs = (next: PersonalDocument[]) => {
     setDocs(next);
@@ -150,7 +161,7 @@ export const PersonalCanvaStudio: React.FC = () => {
             id: `shared-${Date.now()}`,
             title: parsed.title || 'Shared Document',
             content: parsed.content,
-            themeId: 'midnight',
+            themeId: 'auto',
             updatedAt: new Date().toISOString(),
           };
           setDocs((prev) => [sharedDoc, ...prev]);
@@ -429,7 +440,7 @@ export const PersonalCanvaStudio: React.FC = () => {
                   className={`w-4 h-4 rounded-full border ${
                     activeDoc.themeId === k ? 'ring-2 ring-orange-500 scale-110' : 'opacity-75'
                   }`}
-                  style={{ backgroundColor: THEMES[k].bg, borderColor: THEMES[k].border }}
+                  style={{ backgroundColor: THEMES[k].dot }}
                 />
               ))}
             </div>
@@ -507,19 +518,12 @@ export const PersonalCanvaStudio: React.FC = () => {
         )}
       </div>
 
-      {/* Full-Width Document Surface (Proper Markdown Render or Clean Editor) */}
+      {/* Full-Width Document Surface (Proper High-Contrast Markdown Render or Clean Editor) */}
       <div
-        className="rounded-2xl border p-5 sm:p-8 shadow-sm min-h-[65vh] transition-colors"
-        style={{
-          backgroundColor: theme.bg,
-          color: theme.text,
-          borderColor: theme.border,
-        }}
+        className={`rounded-2xl border p-5 sm:p-8 shadow-sm min-h-[65vh] transition-colors ${theme.boxClass}`}
       >
         {mode === 'read' ? (
-          <div className={theme.dark ? 'dark' : ''}>
-            <MarkdownRenderer text={activeDoc.content} />
-          </div>
+          <MarkdownRenderer text={activeDoc.content} />
         ) : (
           <textarea
             value={activeDoc.content}
