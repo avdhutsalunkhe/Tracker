@@ -34,6 +34,30 @@ export interface PersonalDocument {
 
 const STORAGE_KEY = 'avdhut_personal_canva_boards_v1';
 
+function generateHexId(): string {
+  const bytes = new Uint8Array(6);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function getRequestedDocIdFromUrl(): string | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qId = params.get('id');
+    if (qId) return qId.trim();
+    const rawSearch = window.location.search;
+    const colonMatch = rawSearch.match(/[?&]id:([a-zA-Z0-9_-]+)/);
+    if (colonMatch?.[1]) return colonMatch[1].trim();
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 const THEMES = {
   auto: {
     name: 'App Theme (High Contrast)',
@@ -127,7 +151,11 @@ export const PersonalCanvaStudio: React.FC = () => {
     return [WELCOME_DOC];
   });
 
-  const [activeId, setActiveId] = useState<string>(() => docs[0]?.id || WELCOME_DOC.id);
+  const [activeId, setActiveId] = useState<string>(() => {
+    const urlId = getRequestedDocIdFromUrl();
+    if (urlId && docs.some((d) => d.id === urlId)) return urlId;
+    return docs[0]?.id || WELCOME_DOC.id;
+  });
   const [mode, setMode] = useState<'read' | 'edit'>('read');
   const [showSavedDrawer, setShowSavedDrawer] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
@@ -175,6 +203,15 @@ export const PersonalCanvaStudio: React.FC = () => {
     }
   }, []);
 
+  // Keep URL synced with ?id=<hexadecimal>
+  useEffect(() => {
+    if (!activeDoc?.id) return;
+    const target = `/md-reader?id=${encodeURIComponent(activeDoc.id)}`;
+    if (`${window.location.pathname}${window.location.search}` !== target) {
+      window.history.replaceState(null, '', target);
+    }
+  }, [activeDoc?.id]);
+
   // Sync personal docs with Supabase (completely separate from GATE)
   useEffect(() => {
     if (!user?.id) return;
@@ -183,6 +220,10 @@ export const PersonalCanvaStudio: React.FC = () => {
         const normalized = cloud.map(normalizeLegacyBoard).filter(Boolean) as PersonalDocument[];
         if (normalized.length > 0) {
           setDocs(normalized);
+          const urlId = getRequestedDocIdFromUrl();
+          if (urlId && normalized.some((d) => d.id === urlId)) {
+            setActiveId(urlId);
+          }
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
           } catch {
@@ -208,7 +249,7 @@ export const PersonalCanvaStudio: React.FC = () => {
 
   const handleCreateNew = () => {
     const nb: PersonalDocument = {
-      id: `doc-${Date.now()}`,
+      id: generateHexId(),
       title: 'Untitled Document',
       content: '# Untitled Document\n\nStart writing or paste your notes here...',
       themeId: activeDoc.themeId,
@@ -228,7 +269,7 @@ export const PersonalCanvaStudio: React.FC = () => {
         ? titleLine.replace(/^#\s+/, '').trim()
         : file.name.replace(/\.[^.]+$/, '');
       const nb: PersonalDocument = {
-        id: `doc-${Date.now()}`,
+        id: generateHexId(),
         title: title || 'Imported Document',
         content: raw,
         themeId: activeDoc.themeId,
@@ -247,9 +288,7 @@ export const PersonalCanvaStudio: React.FC = () => {
   };
 
   const buildShareUrl = () => {
-    const payload = JSON.stringify({ title: activeDoc.title, content: activeDoc.content });
-    const b64 = btoa(unescape(encodeURIComponent(payload)));
-    return `${window.location.origin}/md-reader#share=${encodeURIComponent(b64)}`;
+    return `${window.location.origin}/md-reader?id=${encodeURIComponent(activeDoc.id)}`;
   };
 
   const handleShare = async () => {
