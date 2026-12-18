@@ -71,10 +71,17 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
         `Question (${q.type}):\n${q.prompt}${optionsText}\n\nOfficial Answer: ${q.correctAnswer || 'Not provided — derive carefully'}\nStudent Attempt: ${userAns.trim() || 'Not attempted'}\nExisting Note: ${q.explanation || 'None'}`,
         700
       );
-      setAiAnswers((prev) => ({
-        ...prev,
-        [q.id]: res?.text || q.explanation || `Answer: **${q.correctAnswer || 'N/A'}**`,
-      }));
+      if (res?.text) {
+        setAiAnswers((prev) => ({
+          ...prev,
+          [q.id]: res.text,
+        }));
+      } else {
+        setAiAnswers((prev) => ({
+          ...prev,
+          [q.id]: q.explanation || `Official Answer: **${q.correctAnswer || 'N/A'}** *(AI server was busy — tap View Answer (AI) again to retry)*`,
+        }));
+      }
     } catch {
       setAiAnswers((prev) => ({
         ...prev,

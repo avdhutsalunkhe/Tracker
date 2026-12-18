@@ -144,34 +144,41 @@ export async function callGeminiOnly(
     ).trim();
     if (!geminiKey) return null;
 
-    // High-quota first: gemma-4-31b-it (14.4K RPD), gemini-3.5-flash-lite (500 RPD), gemini-3.8-flash (20 RPD fallback)
+    // High-quota & resilient fallback for AQ.* keys
     if (geminiKey.startsWith('AQ.')) {
-      for (const interactModel of ['gemma-4-31b-it', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
-        const resp = await fetchWithTimeout(
-          `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(geminiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              model: interactModel,
-              input: `${systemPrompt}\n\n${userPrompt}`,
-            }),
-          },
-          25000
-        );
-        if (resp.ok) {
-          const json = await resp.json();
-          const steps = Array.isArray(json?.steps) ? json.steps : [];
-          const modelStep = [...steps].reverse().find((s) => s?.type === 'model_output');
-          const text = modelStep?.content?.[0]?.text?.trim();
-          if (text) return text;
+      for (const interactModel of ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemma-4-31b-it', 'gemini-2.0-flash']) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const resp = await fetchWithTimeout(
+            `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(geminiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                model: interactModel,
+                input: `${systemPrompt}\n\n${userPrompt}`,
+              }),
+            },
+            22000
+          );
+          if (resp.ok) {
+            const json = await resp.json();
+            const steps = Array.isArray(json?.steps) ? json.steps : [];
+            const modelStep = [...steps].reverse().find((s) => s?.type === 'model_output');
+            const text = modelStep?.content?.[0]?.text?.trim();
+            if (text) return text;
+            break;
+          }
+          if (resp.status === 503 && attempt === 0) {
+            await new Promise((r) => setTimeout(r, 700));
+            continue;
+          }
+          break;
         }
       }
-      return null;
     }
 
-    // Legacy AIza* keys use generateContent
-    for (const gemModel of ['gemma-4-31b-it', 'gemini-flash-latest']) {
+    // Standard generateContent fallback (works for AIza* keys and as secondary fallback)
+    for (const gemModel of ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest']) {
       const resp = await fetchWithTimeout(
         `https://generativelanguage.googleapis.com/v1beta/models/${gemModel}:generateContent?key=${encodeURIComponent(geminiKey)}`,
         {
