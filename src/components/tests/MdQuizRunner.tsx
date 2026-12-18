@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { ParsedMdQuestion, isQuestionCorrect } from '../../utils/mdQuizParser';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
-import { CheckCircle2, XCircle, RotateCcw, Send, HelpCircle } from 'lucide-react';
+import { callFreeAi } from '../../lib/summarizer';
+import { CheckCircle2, XCircle, RotateCcw, Send, HelpCircle, Sparkles, Loader2, Eye } from 'lucide-react';
 
 interface MdQuizRunnerProps {
   questions: ParsedMdQuestion[];
@@ -11,6 +12,8 @@ interface MdQuizRunnerProps {
 export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplete }) => {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
+  const [aiAnswers, setAiAnswers] = useState<Record<string, string>>({});
+  const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
 
   const stats = useMemo(() => {
@@ -54,6 +57,34 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
     setCheckedIds((prev) => ({ ...prev, [qId]: true }));
   };
 
+  const handleViewAiAnswer = async (q: ParsedMdQuestion, userAns: string) => {
+    setCheckedIds((prev) => ({ ...prev, [q.id]: true }));
+    if (aiAnswers[q.id] || aiLoadingId === q.id) return;
+
+    setAiLoadingId(q.id);
+    try {
+      const optionsText = q.options.length
+        ? `\nOptions:\n${q.options.map((o) => `${o.key}) ${o.text}`).join('\n')}`
+        : '';
+      const res = await callFreeAi(
+        'You are an expert GATE CS/DA tutor. Give a crisp, step-by-step solution with exact formulas/calculations, state the final correct answer clearly, and briefly warn about the common trap.',
+        `Question (${q.type}):\n${q.prompt}${optionsText}\n\nOfficial Answer: ${q.correctAnswer || 'Not provided — derive carefully'}\nStudent Attempt: ${userAns.trim() || 'Not attempted'}\nExisting Note: ${q.explanation || 'None'}`,
+        700
+      );
+      setAiAnswers((prev) => ({
+        ...prev,
+        [q.id]: res?.text || q.explanation || `Answer: **${q.correctAnswer || 'N/A'}**`,
+      }));
+    } catch {
+      setAiAnswers((prev) => ({
+        ...prev,
+        [q.id]: q.explanation || `Correct Answer: **${q.correctAnswer || 'N/A'}**`,
+      }));
+    } finally {
+      setAiLoadingId(null);
+    }
+  };
+
   const handleSubmit = () => {
     setSubmitted(true);
     onComplete?.({ correct: stats.correct, total: stats.total });
@@ -62,6 +93,8 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
   const handleReset = () => {
     setAnswers({});
     setCheckedIds({});
+    setAiAnswers({});
+    setAiLoadingId(null);
     setSubmitted(false);
   };
 
@@ -194,6 +227,19 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
                       <span>Submit Q{q.number}</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    disabled={aiLoadingId === q.id}
+                    onClick={() => handleViewAiAnswer(q, userAns)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-bold transition-colors"
+                  >
+                    {aiLoadingId === q.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>{aiLoadingId === q.id ? 'Solving...' : 'View Answer (AI)'}</span>
+                  </button>
                 </div>
               </div>
             ) : (
@@ -259,8 +305,8 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
                     </button>
                   );
                 })}
-                {!isQChecked && (
-                  <div className="pt-1 flex justify-end">
+                <div className="pt-1 flex flex-wrap items-center justify-end gap-2">
+                  {!isQChecked && (
                     <button
                       type="button"
                       disabled={!isAttempted}
@@ -270,8 +316,21 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Submit Q{q.number}</span>
                     </button>
-                  </div>
-                )}
+                  )}
+                  <button
+                    type="button"
+                    disabled={aiLoadingId === q.id}
+                    onClick={() => handleViewAiAnswer(q, userAns)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-bold transition-colors"
+                  >
+                    {aiLoadingId === q.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5" />
+                    )}
+                    <span>{aiLoadingId === q.id ? 'Solving...' : 'View Answer (AI)'}</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -294,6 +353,15 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
                       Explanation
                     </div>
                     <MarkdownRenderer text={q.explanation} />
+                  </div>
+                )}
+                {aiAnswers[q.id] && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 overflow-x-auto">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300 mb-1 flex items-center gap-1">
+                      <Sparkles className="w-3 h-3" />
+                      AI Step-by-Step Answer
+                    </div>
+                    <MarkdownRenderer text={aiAnswers[q.id]} />
                   </div>
                 )}
               </div>
