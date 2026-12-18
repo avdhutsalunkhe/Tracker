@@ -24,6 +24,7 @@ import { useToast } from '../../context/ToastContext';
 import { pullCloudState, pushCloudState, subscribeCloudState } from '../../lib/cloudSync';
 import { getFirebaseRtdbUrl } from '../../lib/firebaseSync';
 import { apiUrl } from '../../lib/apiBase';
+import { markdownToHtml } from '../../utils/mdHtmlConverter';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
 
 export interface PersonalDocument {
@@ -396,6 +397,115 @@ export const PersonalCanvaStudio: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const handleExportPdf = () => {
+    if (!activeDoc.content.trim()) {
+      showToast({ type: 'error', title: 'Empty document', message: 'Write or open a note before exporting PDF.' });
+      return;
+    }
+
+    const docTitle = activeDoc.title.trim() || 'Personal Document';
+    const bodyHtml = markdownToHtml(activeDoc.content);
+    const escapedTitle = docTitle.replace(/[&<>"']/g, (ch) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch)
+    );
+
+    const printHtml = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapedTitle}</title>
+  <style>
+    @page { margin: 16mm; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #0f172a;
+      line-height: 1.65;
+      font-size: 13.5px;
+      max-width: 780px;
+      margin: 0 auto;
+    }
+    .doc-header {
+      border-bottom: 2px solid #e2e8f0;
+      padding-bottom: 10px;
+      margin-bottom: 18px;
+    }
+    .doc-header h1 { margin: 0 0 4px 0; font-size: 22px; color: #0f172a; }
+    .doc-meta { font-size: 11px; color: #64748b; }
+    h1, h2, h3, h4 { color: #0f172a; margin-top: 1.25em; margin-bottom: 0.45em; page-break-after: avoid; }
+    h1 { font-size: 20px; }
+    h2 { font-size: 17px; border-bottom: 1px solid #e2e8f0; padding-bottom: 3px; }
+    h3 { font-size: 15px; }
+    p { margin: 0.6em 0; }
+    ul, ol { padding-left: 22px; margin: 0.6em 0; }
+    blockquote {
+      border-left: 3px solid #6366f1;
+      margin: 0.8em 0;
+      padding: 6px 12px;
+      background: #f8fafc;
+      color: #334155;
+    }
+    pre {
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      font-size: 12px;
+      page-break-inside: avoid;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: #f1f5f9;
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    pre code { background: transparent; padding: 0; }
+    table { width: 100%; border-collapse: collapse; margin: 1em 0; font-size: 12.5px; page-break-inside: avoid; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; }
+    th { background: #f8fafc; font-weight: 700; }
+    hr { border: none; border-top: 1px solid #e2e8f0; margin: 1.2em 0; }
+  </style>
+</head>
+<body>
+  <div class="doc-header">
+    <h1>${escapedTitle}</h1>
+    <div class="doc-meta">Exported from Tracker · ${new Date().toLocaleDateString('en-IN')}</div>
+  </div>
+  ${bodyHtml}
+</body>
+</html>`;
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (!doc || !iframe.contentWindow) {
+      iframe.remove();
+      showToast({ type: 'error', title: 'PDF Export Failed', message: 'Unable to open print frame.' });
+      return;
+    }
+
+    doc.open();
+    doc.write(printHtml);
+    doc.close();
+
+    setTimeout(() => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } finally {
+        setTimeout(() => iframe.remove(), 1500);
+      }
+    }, 150);
+  };
+
   const handleOpenInReader = () => {
     navigate('/reader', {
       state: {
@@ -524,6 +634,16 @@ export const PersonalCanvaStudio: React.FC = () => {
             >
               <Download className="w-3.5 h-3.5" />
               Export .md
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:border-rose-400 text-xs font-bold"
+              title="Export formatted note as PDF"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              Export PDF
             </button>
 
             <button
