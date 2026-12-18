@@ -56,7 +56,7 @@ export const MdQuestionBank: React.FC = () => {
     getCachedStudyDocuments(userId)
   );
   const [activeCategory, setActiveCategory] = useState<QuestionBankCategory>('DPP');
-  const [paperFilter, setPaperFilter] = useState<'ALL' | 'DA' | 'CS'>('ALL');
+  const [paperFilter, setPaperFilter] = useState<'DA' | 'CS'>('DA');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [uploadPaper, setUploadPaper] = useState<'DA' | 'CS'>('DA');
@@ -120,7 +120,7 @@ export const MdQuestionBank: React.FC = () => {
     const q = searchQuery.trim().toLowerCase();
     return docs.filter((d) => {
       if (d.category !== activeCategory) return false;
-      if (paperFilter !== 'ALL' && d.paper !== paperFilter) return false;
+      if (d.paper !== paperFilter) return false;
       if (q) {
         const subjName = d.subject_id ? subjectMap.get(d.subject_id) || '' : '';
         const topicName = d.topic_id ? topicMap.get(d.topic_id) || '' : '';
@@ -386,7 +386,7 @@ Answer: 7`}
         </div>
 
         <div className="flex items-center gap-1.5">
-          {(['ALL', 'DA', 'CS'] as const).map((p) => (
+          {(['DA', 'CS'] as const).map((p) => (
             <button
               key={p}
               type="button"
@@ -397,7 +397,7 @@ Answer: 7`}
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
               }`}
             >
-              {p === 'ALL' ? 'All Papers' : p === 'DA' ? 'DS (DA)' : 'CS'}
+              {p === 'DA' ? 'DS (DA)' : 'CS'}
             </button>
           ))}
         </div>

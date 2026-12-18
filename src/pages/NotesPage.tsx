@@ -223,7 +223,9 @@ export const NotesPage: React.FC = () => {
     }
   })();
 
-  const [paperFilter, setPaperFilter] = useState<'ALL' | 'DA' | 'CS'>(savedNav.paperFilter || 'ALL');
+  const [paperFilter, setPaperFilter] = useState<'DA' | 'CS'>(
+    savedNav.paperFilter === 'CS' ? 'CS' : 'DA'
+  );
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(savedNav.selectedSubjectId || 'ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [subjectPaperMap] = useState<Record<string, 'DA' | 'CS'>>(loadSubjectPaperMap);
@@ -361,10 +363,7 @@ export const NotesPage: React.FC = () => {
   }, [subjects]);
 
   const filteredSubjects = useMemo(() => {
-    return subjects.filter((s) => {
-      if (paperFilter === 'ALL') return true;
-      return getSubjectPaper(s.id, s.name) === paperFilter;
-    });
+    return subjects.filter((s) => getSubjectPaper(s.id, s.name) === paperFilter);
   }, [subjects, paperFilter, subjectPaperMap]);
 
   const filteredTopics = useMemo(() => {
@@ -373,7 +372,7 @@ export const NotesPage: React.FC = () => {
       const subj = subjectMap.get(t.subject_id);
       if (!subj) return false;
       const paper = getSubjectPaper(subj.id, subj.name);
-      if (paperFilter !== 'ALL' && paper !== paperFilter) return false;
+      if (paper !== paperFilter) return false;
       if (selectedSubjectId !== 'ALL' && t.subject_id !== selectedSubjectId) return false;
       if (q) {
         return (
@@ -898,9 +897,9 @@ export const NotesPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Paper Filter */}
+          {/* Paper Filter (Separate DA & CS) */}
           <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-xs font-semibold">
-            {(['ALL', 'DA', 'CS'] as const).map((p) => (
+            {(['DA', 'CS'] as const).map((p) => (
               <button
                 key={p}
                 type="button"
