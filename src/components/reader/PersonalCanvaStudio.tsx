@@ -415,56 +415,78 @@ export const PersonalCanvaStudio: React.FC = () => {
   <meta charset="utf-8" />
   <title>${escapedTitle}</title>
   <style>
-    @page { margin: 16mm; }
+    @page { size: A4; margin: 10mm 11mm; }
+    * { box-sizing: border-box; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #0f172a;
-      line-height: 1.65;
-      font-size: 13.5px;
-      max-width: 780px;
-      margin: 0 auto;
+      line-height: 1.48;
+      font-size: 10.5px;
+      width: 100%;
+      margin: 0;
+      overflow-wrap: anywhere;
     }
     .doc-header {
-      border-bottom: 2px solid #e2e8f0;
-      padding-bottom: 10px;
-      margin-bottom: 18px;
+      border-bottom: 1.5px solid #e2e8f0;
+      padding-bottom: 6px;
+      margin-bottom: 12px;
     }
-    .doc-header h1 { margin: 0 0 4px 0; font-size: 22px; color: #0f172a; }
-    .doc-meta { font-size: 11px; color: #64748b; }
-    h1, h2, h3, h4 { color: #0f172a; margin-top: 1.25em; margin-bottom: 0.45em; page-break-after: avoid; }
-    h1 { font-size: 20px; }
-    h2 { font-size: 17px; border-bottom: 1px solid #e2e8f0; padding-bottom: 3px; }
-    h3 { font-size: 15px; }
-    p { margin: 0.6em 0; }
-    ul, ol { padding-left: 22px; margin: 0.6em 0; }
+    .doc-header h1 { margin: 0 0 2px 0; font-size: 16px; color: #0f172a; }
+    .doc-meta { font-size: 9.5px; color: #64748b; }
+    h1, h2, h3, h4 { color: #0f172a; margin-top: 1em; margin-bottom: 0.35em; page-break-after: avoid; break-after: avoid; }
+    h1 { font-size: 15px; }
+    h2 { font-size: 13px; border-bottom: 1px solid #e2e8f0; padding-bottom: 2px; }
+    h3 { font-size: 11.5px; }
+    p { margin: 0.45em 0; }
+    ul, ol { padding-left: 18px; margin: 0.45em 0; }
     blockquote {
       border-left: 3px solid #6366f1;
-      margin: 0.8em 0;
-      padding: 6px 12px;
+      margin: 0.6em 0;
+      padding: 4px 10px;
       background: #f8fafc;
       color: #334155;
     }
     pre {
       background: #f1f5f9;
       border: 1px solid #e2e8f0;
-      border-radius: 6px;
-      padding: 10px 12px;
-      overflow-x: auto;
-      font-size: 12px;
+      border-radius: 4px;
+      padding: 7px 9px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 9.5px;
       page-break-inside: avoid;
+      break-inside: avoid;
     }
     code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       background: #f1f5f9;
-      padding: 1px 4px;
-      border-radius: 4px;
-      font-size: 12px;
+      padding: 1px 3px;
+      border-radius: 3px;
+      font-size: 9.5px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     pre code { background: transparent; padding: 0; }
-    table { width: 100%; border-collapse: collapse; margin: 1em 0; font-size: 12.5px; page-break-inside: avoid; }
-    th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; }
+    table {
+      width: 100%;
+      table-layout: fixed;
+      border-collapse: collapse;
+      margin: 0.8em 0;
+      font-size: 9.5px;
+      page-break-inside: auto;
+    }
+    thead { display: table-header-group; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 4px 6px;
+      text-align: left;
+      vertical-align: top;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
     th { background: #f8fafc; font-weight: 700; }
-    hr { border: none; border-top: 1px solid #e2e8f0; margin: 1.2em 0; }
+    hr { border: none; border-top: 1px solid #e2e8f0; margin: 0.9em 0; }
   </style>
 </head>
 <body>
