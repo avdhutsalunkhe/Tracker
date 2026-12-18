@@ -10,6 +10,7 @@ interface MdQuizRunnerProps {
 
 export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplete }) => {
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
 
   const stats = useMemo(() => {
@@ -26,12 +27,12 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
   }, [questions, answers]);
 
   const handleMcqSelect = (qId: string, key: string) => {
-    if (submitted) return;
+    if (submitted || checkedIds[qId]) return;
     setAnswers((prev) => ({ ...prev, [qId]: key }));
   };
 
   const handleMsqToggle = (qId: string, key: string) => {
-    if (submitted) return;
+    if (submitted || checkedIds[qId]) return;
     setAnswers((prev) => {
       const current = (prev[qId] || '')
         .split(',')
@@ -45,8 +46,12 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
   };
 
   const handleNatChange = (qId: string, val: string) => {
-    if (submitted) return;
+    if (submitted || checkedIds[qId]) return;
     setAnswers((prev) => ({ ...prev, [qId]: val }));
+  };
+
+  const handleCheckQuestion = (qId: string) => {
+    setCheckedIds((prev) => ({ ...prev, [qId]: true }));
   };
 
   const handleSubmit = () => {
@@ -56,6 +61,7 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
 
   const handleReset = () => {
     setAnswers({});
+    setCheckedIds({});
     setSubmitted(false);
   };
 
@@ -90,14 +96,15 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
       {/* Question Cards */}
       {questions.map((q) => {
         const userAns = answers[q.id] || '';
-        const isCorrect = submitted && isQuestionCorrect(q, userAns);
+        const isQChecked = submitted || Boolean(checkedIds[q.id]);
+        const isCorrect = isQChecked && isQuestionCorrect(q, userAns);
         const isAttempted = Boolean(userAns.trim());
 
         return (
           <div
             key={q.id}
             className={`p-4 rounded-xl border space-y-3 ${
-              submitted
+              isQChecked
                 ? isCorrect
                   ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/30 dark:bg-emerald-950/20'
                   : isAttempted
@@ -125,7 +132,7 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
                 </span>
               </div>
 
-              {submitted && (
+              {isQChecked && (
                 <span
                   className={`inline-flex items-center gap-1 text-xs font-bold ${
                     isCorrect
@@ -166,15 +173,28 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
                 <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                   Enter Numerical Answer (NAT):
                 </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  disabled={submitted}
-                  value={userAns}
-                  onChange={(e) => handleNatChange(q.id, e.target.value)}
-                  placeholder="Type numeric value (e.g. 42 or 3.14)..."
-                  className="w-full sm:w-64 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono font-semibold tabular-nums outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-80"
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    disabled={isQChecked}
+                    value={userAns}
+                    onChange={(e) => handleNatChange(q.id, e.target.value)}
+                    placeholder="Type numeric value (e.g. 42 or 3.14)..."
+                    className="w-full sm:w-64 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono font-semibold tabular-nums outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-80"
+                  />
+                  {!isQChecked && (
+                    <button
+                      type="button"
+                      disabled={!isAttempted}
+                      onClick={() => handleCheckQuestion(q.id)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-bold transition-colors"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Submit Q{q.number}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="space-y-2">
@@ -197,7 +217,7 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
 
                   let optStyle =
                     'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200';
-                  if (submitted) {
+                  if (isQChecked) {
                     if (isOptCorrect) {
                       optStyle =
                         'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-100';
@@ -214,7 +234,7 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
                     <button
                       key={opt.key}
                       type="button"
-                      disabled={submitted}
+                      disabled={isQChecked}
                       onClick={() =>
                         q.type === 'MSQ'
                           ? handleMsqToggle(q.id, opt.key)
@@ -239,11 +259,24 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
                     </button>
                   );
                 })}
+                {!isQChecked && (
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      disabled={!isAttempted}
+                      onClick={() => handleCheckQuestion(q.id)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-bold transition-colors"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Submit Q{q.number}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Revealed Answer & Explanation ONLY after Submit */}
-            {submitted && (
+            {/* Revealed Answer & Explanation after Submit */}
+            {isQChecked && (
               <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5 text-xs">
                 <div className="flex flex-wrap items-center gap-3 font-semibold">
                   <span className="text-emerald-700 dark:text-emerald-300">
