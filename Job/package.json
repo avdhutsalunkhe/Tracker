@@ -1,0 +1,28 @@
+{
+  "name": "wa-job-matcher",
+  "version": "1.0.0",
+  "description": "WhatsApp Channels Job Collector (Max 6 req/day) & Gemini Resume Matcher",
+  "type": "module",
+  "scripts": {
+    "dev:server": "node server/index.js",
+    "dev:ui": "vite --port 5175",
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:ui\"",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "lucide-react": "^0.475.0",
+    "playwright": "^1.50.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.1"
+  }
+}
