@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { useData } from '../../context/DataContext';
 import { callFreeAi } from '../../lib/summarizer';
 import { differenceInCalendarDays, parseISO, format } from 'date-fns';
-import { Flame, Clock, Calendar, ArrowRight, Target, Sparkles, RefreshCw, Trophy, Loader2 } from 'lucide-react';
+import { Flame, Clock, Calendar, ArrowRight, Target, Sparkles, RefreshCw, Trophy, Loader2, AlarmClock } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { WakeUpProtocolModal } from '../today/WakeUpProtocolModal';
 
 const MOTIVATION_QUOTES = [
   'Discipline beats mood. Even 25 focused minutes today protects your momentum.',
@@ -31,6 +32,7 @@ export const GateCountdown: React.FC<GateCountdownProps> = ({ compact = false })
   const [quoteIdx, setQuoteIdx] = useState(() => new Date().getDate() % MOTIVATION_QUOTES.length);
   const [aiPepTalk, setAiPepTalk] = useState<string | null>(null);
   const [loadingPep, setLoadingPep] = useState(false);
+  const [showWakeModal, setShowWakeModal] = useState(false);
 
   const examDate = settings?.gate_exam_date || '2027-02-06';
   const goalHours = settings?.daily_study_goal_hours || 6.0;
@@ -148,6 +150,14 @@ export const GateCountdown: React.FC<GateCountdownProps> = ({ compact = false })
                 {loadingPep ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
                 {loadingPep ? 'Coaching...' : 'AI Pep Talk'}
               </button>
+              <button
+                type="button"
+                onClick={() => setShowWakeModal(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-amber-200 transition-colors"
+              >
+                <AlarmClock className="w-3 h-3" />
+                5 AM Sleep Protocol
+              </button>
               {settings?.secondary_exam_title && settings?.secondary_exam_date && (
                 <span className="text-[11px] text-slate-300 tabular-nums">
                   · {settings.secondary_exam_title}:{' '}
@@ -190,6 +200,11 @@ export const GateCountdown: React.FC<GateCountdownProps> = ({ compact = false })
           </Link>
         </div>
       </div>
+
+      <WakeUpProtocolModal
+        isOpen={showWakeModal}
+        onClose={() => setShowWakeModal(false)}
+      />
     </div>
   );
 };
