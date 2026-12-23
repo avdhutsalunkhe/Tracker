@@ -242,13 +242,10 @@ export const TimetableSection: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <CalendarClock className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-            Daily Timetable & Auto Study Allocator
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Define fixed commitments and auto-fill free windows with prioritized GATE study blocks.
-          </p>
+          <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <CalendarClock className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            Daily Timetable &amp; Study Allocator
+          </h2>
         </div>
 
         <div className="w-full sm:w-auto grid grid-cols-2 sm:flex items-center gap-2">

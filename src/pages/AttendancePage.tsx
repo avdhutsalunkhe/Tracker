@@ -22,7 +22,6 @@ import { pullCloudState, pushCloudState, subscribeCloudState } from '../lib/clou
 import { EasyTimeField, type EasyTimePreset, format12Hour } from '../components/common/EasyTimeField';
 import { TimetableSection } from '../components/attendance/TimetableSection';
 import { ConsistencyHeatmap } from '../components/calendar/ConsistencyHeatmap';
-import { MonthlyCalendar } from '../components/calendar/MonthlyCalendar';
 
 type VisibleAttendanceStatus = 'present' | 'holiday' | 'late' | 'extra_work';
 export type AttendanceStatus = VisibleAttendanceStatus | 'half_day';
@@ -862,10 +861,9 @@ export const AttendancePage: React.FC = () => {
         <TimetableSection />
       </div>
 
-      {/* Merged Study Calendar & 365-Day Consistency Heatmap */}
-      <div className="space-y-5 pt-2 border-t border-slate-200 dark:border-slate-800">
+      {/* 365-Day Consistency Heatmap */}
+      <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
         <ConsistencyHeatmap />
-        <MonthlyCalendar />
       </div>
     </div>
   );
