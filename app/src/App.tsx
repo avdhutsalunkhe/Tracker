@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  BookOpen,
   Brain,
   CheckCircle2,
   Columns,
@@ -24,7 +25,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { GateSubject, MistakeCategory, MistakeLog, QuizQuestion } from './types';
+import { GateSubject, GateTopic, MistakeCategory, MistakeLog, QuizQuestion } from './types';
 import {
   deleteMistakeRemote,
   EnvStatus,
@@ -34,6 +35,7 @@ import {
   getEnvStatus,
   loadLocalMistakes,
   loadLocalSubjects,
+  loadLocalTopics,
   loadUserIdOverride,
   saveLocalMistakes,
   saveUserIdOverride,
@@ -58,7 +60,7 @@ const CAT_BADGE: Record<MistakeCategory, string> = {
 
 export default function App() {
   const [view, setView] = useState<View>('vault');
-  const [vaultMode, setVaultMode] = useState<'board' | 'list'>('board');
+  const [vaultMode, setVaultMode] = useState<'topics' | 'board' | 'list'>('topics');
   const [envStatus, setEnvStatus] = useState<EnvStatus>({
     hasSupabase: false,
     hasUserId: false,
@@ -67,6 +69,7 @@ export default function App() {
   const [userIdOverride, setUserIdOverride] = useState(loadUserIdOverride);
   const [mistakes, setMistakes] = useState<MistakeLog[]>(loadLocalMistakes);
   const [subjects, setSubjects] = useState<GateSubject[]>(loadLocalSubjects);
+  const [topics, setTopics] = useState<GateTopic[]>(loadLocalTopics);
   const [syncing, setSyncing] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string>('');
 
@@ -106,6 +109,7 @@ export default function App() {
       const data = await fetchFromSupabase(uid);
       setMistakes(data.mistakes);
       setSubjects(data.subjects);
+      setTopics(data.topics || []);
       setStatusMsg(`Synced ${data.mistakes.length} mistakes (.env)`);
     } catch (err: any) {
       setStatusMsg(err?.message || 'Offline / .env sync pending');
@@ -323,6 +327,29 @@ export default function App() {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const resolveTopicLabel = (m: MistakeLog): string => {
+    const tagMatch = m.title.match(/^\[([^\]]+)\]/);
+    if (tagMatch?.[1]) return tagMatch[1].trim();
+    const hay = `${m.title} ${m.fix_note || ''}`.toLowerCase();
+    const candidateTopics = m.subject_id ? topics.filter((t) => t.subject_id === m.subject_id) : topics;
+    const matched = candidateTopics.find(
+      (t) => t.topic_name.length >= 3 && hay.includes(t.topic_name.toLowerCase())
+    );
+    if (matched) return matched.topic_name;
+    if (m.subject_id && subjectMap.has(m.subject_id)) return subjectMap.get(m.subject_id)!.name;
+    return 'General / Uncategorized';
+  };
+
+  const topicGroups = useMemo(() => {
+    const map = new Map<string, MistakeLog[]>();
+    for (const m of filtered) {
+      const label = resolveTopicLabel(m);
+      if (!map.has(label)) map.set(label, []);
+      map.get(label)!.push(m);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1].length - a[1].length);
+  }, [filtered, topics, subjectMap]);
 
   const currentDrill = unresolvedList[drillIdx % Math.max(1, unresolvedList.length)];
 
@@ -597,6 +624,15 @@ export default function App() {
 
               <div className="inline-flex rounded-xl border border-slate-800 bg-[#111827] p-0.5">
                 <button
+                  onClick={() => setVaultMode('topics')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 ${
+                    vaultMode === 'topics' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  Topic-Wise
+                </button>
+                <button
                   onClick={() => setVaultMode('board')}
                   className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 ${
                     vaultMode === 'board' ? 'bg-indigo-600 text-white' : 'text-slate-400'
@@ -641,7 +677,40 @@ export default function App() {
               </button>
             </div>
 
-            {vaultMode === 'board' ? (
+            {vaultMode === 'topics' ? (
+              topicGroups.length === 0 ? (
+                <div className="p-12 text-center rounded-2xl bg-[#111827] border border-slate-800 text-sm text-slate-400">
+                  No mistakes match this filter. Drag &amp; drop a screenshot or click <strong>New Mistake</strong>.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {topicGroups.map(([topicLabel, items]) => {
+                    const unres = items.filter((i) => !i.is_resolved).length;
+                    return (
+                      <div key={topicLabel} className="rounded-2xl border border-slate-800 bg-[#0d1322]/70 p-4 space-y-3">
+                        <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                          <span className="text-xs font-extrabold text-indigo-300 flex items-center gap-2">
+                            <BookOpen className="w-4 h-4" />
+                            {topicLabel}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {unres > 0 && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300">
+                                {unres} unresolved
+                              </span>
+                            )}
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                              {items.length}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="space-y-2.5">{items.map(renderCard)}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            ) : vaultMode === 'board' ? (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
                 {/* Left Drop Column: Unresolved */}
                 <div

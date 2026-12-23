@@ -4,16 +4,21 @@ import { MistakeCategory } from '../../types';
 import { MathText } from '../common/MathText';
 import {
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Download,
   Lock,
 } from 'lucide-react';
 
 export const MistakeList: React.FC = () => {
-  const { mistakes, subjects, mockTests } = useData();
+  const { mistakes, subjects, topics, mockTests } = useData();
 
   const [categoryFilter, setCategoryFilter] = useState<'All' | MistakeCategory>('All');
+  const [topicFilter, setTopicFilter] = useState<string>('All');
   const [showOnlyUnresolved, setShowOnlyUnresolved] = useState(false);
+  const [collapsedTopics, setCollapsedTopics] = useState<Record<string, boolean>>({});
 
   const subjectMap = useMemo(() => {
     const map = new Map<string, { name: string; color: string }>();
@@ -35,13 +40,44 @@ export const MistakeList: React.FC = () => {
     'Time Pressure',
   ];
 
-  const filteredMistakes = useMemo(() => {
-    return mistakes.filter((m) => {
+  const resolveTopicLabel = (m: typeof mistakes[number]): string => {
+    const tagMatch = m.title.match(/^\[([^\]]+)\]/);
+    if (tagMatch?.[1]) return tagMatch[1].trim();
+    const hay = `${m.title} ${m.fix_note || ''}`.toLowerCase();
+    const candidateTopics = m.subject_id
+      ? topics.filter((t) => t.subject_id === m.subject_id)
+      : topics;
+    const matched = candidateTopics.find(
+      (t) => t.topic_name.length >= 3 && hay.includes(t.topic_name.toLowerCase())
+    );
+    if (matched) return matched.topic_name;
+    if (m.subject_id && subjectMap.has(m.subject_id)) {
+      return subjectMap.get(m.subject_id)!.name;
+    }
+    return 'General / Uncategorized';
+  };
+
+  const topicGroups = useMemo(() => {
+    const base = mistakes.filter((m) => {
       if (categoryFilter !== 'All' && m.category !== categoryFilter) return false;
       if (showOnlyUnresolved && m.is_resolved) return false;
       return true;
     });
-  }, [mistakes, categoryFilter, showOnlyUnresolved]);
+    const map = new Map<string, typeof mistakes>();
+    for (const m of base) {
+      const label = resolveTopicLabel(m);
+      if (topicFilter !== 'All' && label !== topicFilter) continue;
+      if (!map.has(label)) map.set(label, []);
+      map.get(label)!.push(m);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1].length - a[1].length);
+  }, [mistakes, topics, subjectMap, categoryFilter, topicFilter, showOnlyUnresolved]);
+
+  const allTopicLabels = useMemo(() => {
+    const set = new Set<string>();
+    mistakes.forEach((m) => set.add(resolveTopicLabel(m)));
+    return Array.from(set).sort();
+  }, [mistakes, topics, subjectMap]);
 
   const unresolvedCount = mistakes.filter((m) => !m.is_resolved).length;
 
@@ -113,104 +149,164 @@ export const MistakeList: React.FC = () => {
           ))}
         </div>
 
-        {/* Toggle Unresolved */}
-        <label className="flex items-center gap-2 cursor-pointer select-none font-semibold text-slate-700 dark:text-slate-300">
-          <input
-            type="checkbox"
-            checked={showOnlyUnresolved}
-            onChange={(e) => setShowOnlyUnresolved(e.target.checked)}
-            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 dark:border-slate-700 rounded-sm"
-          />
-          <span>Only Unresolved</span>
-        </label>
+        {/* Topic Filter & Toggle Unresolved */}
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            value={topicFilter}
+            onChange={(e) => setTopicFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200"
+          >
+            <option value="All">All Topics ({allTopicLabels.length})</option>
+            {allTopicLabels.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+
+          <label className="flex items-center gap-2 cursor-pointer select-none font-semibold text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={showOnlyUnresolved}
+              onChange={(e) => setShowOnlyUnresolved(e.target.checked)}
+              className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 dark:border-slate-700 rounded-sm"
+            />
+            <span>Only Unresolved</span>
+          </label>
+        </div>
       </div>
 
-      {/* Mistakes List */}
-      {filteredMistakes.length === 0 ? (
+      {/* Topic-Wise Grouped Mistakes List */}
+      {topicGroups.length === 0 ? (
         <div className="py-8 text-center text-xs text-slate-400">
           No mistakes found under this filter. Keep up the high accuracy!
         </div>
       ) : (
-        <div className="space-y-3">
-          {filteredMistakes.map((mistake) => {
-            const subject = mistake.subject_id ? subjectMap.get(mistake.subject_id) : null;
-            const testName = mistake.mock_test_id ? testMap.get(mistake.mock_test_id) : null;
-
+        <div className="space-y-4">
+          {topicGroups.map(([topicLabel, items]) => {
+            const isCollapsed = Boolean(collapsedTopics[topicLabel]);
+            const topicUnresolved = items.filter((i) => !i.is_resolved).length;
             return (
               <div
-                key={mistake.id}
-                className={`p-3.5 sm:p-4 rounded-xl border transition-all ${mistake.is_resolved
-                    ? 'bg-slate-50/50 dark:bg-slate-800/30 border-slate-200/60 dark:border-slate-800/60 opacity-80'
-                    : 'bg-white dark:bg-darkCard border-slate-200 dark:border-slate-800 shadow-2xs hover:border-amber-400/50'
-                  }`}
+                key={topicLabel}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1.5 flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getCategoryBadge(
-                          mistake.category
-                        )}`}
-                      >
-                        {mistake.category}
-                      </span>
-                      {subject && (
-                        <span
-                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
-                          style={{ backgroundColor: `${subject.color}15`, color: subject.color }}
-                        >
-                          {subject.name}
-                        </span>
-                      )}
-                      {testName && (
-                        <span className="text-[10px] text-slate-400 truncate max-w-[200px]">
-                          From: {testName}
-                        </span>
-                      )}
-                    </div>
-
-                    <h4
-                      className={`text-xs sm:text-sm font-bold ${mistake.is_resolved
-                          ? 'line-through text-slate-400'
-                          : 'text-slate-900 dark:text-slate-100'
-                        }`}
-                    >
-                      {mistake.title}
-                    </h4>
-
-                    {mistake.fix_note && (
-                      <div className="mt-2 p-2.5 rounded-lg bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-200/50 dark:border-indigo-800/40 text-xs">
-                        <span className="font-bold text-indigo-700 dark:text-indigo-400 mr-1.5">
-                          Rule to Remember:
-                        </span>
-                        <span className="text-slate-700 dark:text-slate-300">
-                          <MathText text={mistake.fix_note} />
-                        </span>
-                      </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollapsedTopics((prev) => ({ ...prev, [topicLabel]: !prev[topicLabel] }))
+                  }
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900/70 flex items-center justify-between gap-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {isCollapsed ? (
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-indigo-500 shrink-0" />
                     )}
-                    {mistake.image_url && (
-                      <img
-                        src={mistake.image_url}
-                        alt="PYQ reference"
-                        className="mt-2 max-h-48 rounded-xl border border-slate-200 dark:border-slate-700"
-                      />
-                    )}
-                  </div>
-
-                  {/* Read-Only Status Badge */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
-                        mistake.is_resolved
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
-                          : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-3 h-3" />
-                      {mistake.is_resolved ? 'Mastered' : 'Unresolved'}
+                    <BookOpen className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span className="text-xs sm:text-sm font-extrabold text-slate-800 dark:text-slate-100 truncate">
+                      {topicLabel}
                     </span>
                   </div>
-                </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {topicUnresolved > 0 && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                        {topicUnresolved} unresolved
+                      </span>
+                    )}
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      {items.length}
+                    </span>
+                  </div>
+                </button>
+
+                {!isCollapsed && (
+                  <div className="p-3 space-y-2.5 bg-white dark:bg-darkCard">
+                    {items.map((mistake) => {
+                      const subject = mistake.subject_id ? subjectMap.get(mistake.subject_id) : null;
+                      const testName = mistake.mock_test_id ? testMap.get(mistake.mock_test_id) : null;
+
+                      return (
+                        <div
+                          key={mistake.id}
+                          className={`p-3.5 sm:p-4 rounded-xl border transition-all ${mistake.is_resolved
+                              ? 'bg-slate-50/50 dark:bg-slate-800/30 border-slate-200/60 dark:border-slate-800/60 opacity-80'
+                              : 'bg-white dark:bg-darkCard border-slate-200 dark:border-slate-800 shadow-2xs hover:border-amber-400/50'
+                            }`}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="space-y-1.5 flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getCategoryBadge(
+                                    mistake.category
+                                  )}`}
+                                >
+                                  {mistake.category}
+                                </span>
+                                {subject && (
+                                  <span
+                                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded"
+                                    style={{ backgroundColor: `${subject.color}15`, color: subject.color }}
+                                  >
+                                    {subject.name}
+                                  </span>
+                                )}
+                                {testName && (
+                                  <span className="text-[10px] text-slate-400 truncate max-w-[200px]">
+                                    From: {testName}
+                                  </span>
+                                )}
+                              </div>
+
+                              <h4
+                                className={`text-xs sm:text-sm font-bold ${mistake.is_resolved
+                                    ? 'line-through text-slate-400'
+                                    : 'text-slate-900 dark:text-slate-100'
+                                  }`}
+                              >
+                                {mistake.title}
+                              </h4>
+
+                              {mistake.fix_note && (
+                                <div className="mt-2 p-2.5 rounded-lg bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-200/50 dark:border-indigo-800/40 text-xs">
+                                  <span className="font-bold text-indigo-700 dark:text-indigo-400 mr-1.5">
+                                    Rule to Remember:
+                                  </span>
+                                  <span className="text-slate-700 dark:text-slate-300">
+                                    <MathText text={mistake.fix_note} />
+                                  </span>
+                                </div>
+                              )}
+                              {mistake.image_url && (
+                                <img
+                                  src={mistake.image_url}
+                                  alt="PYQ reference"
+                                  className="mt-2 max-h-48 rounded-xl border border-slate-200 dark:border-slate-700"
+                                />
+                              )}
+                            </div>
+
+                            {/* Read-Only Status Badge */}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                                  mistake.is_resolved
+                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/25'
+                                    : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25'
+                                }`}
+                              >
+                                <CheckCircle2 className="w-3 h-3" />
+                                {mistake.is_resolved ? 'Mastered' : 'Unresolved'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}

@@ -1,8 +1,9 @@
-import { GateSubject, MistakeCategory, MistakeLog, QuizQuestion } from '../types';
+import { GateSubject, GateTopic, MistakeCategory, MistakeLog, QuizQuestion } from '../types';
 
 const USER_ID_KEY = 'mistake_studio_user_id_v1';
 const LOCAL_MISTAKES_KEY = 'mistake_studio_logs_v1';
 const LOCAL_SUBJECTS_KEY = 'mistake_studio_subjects_v1';
+const LOCAL_TOPICS_KEY = 'mistake_studio_topics_v1';
 
 export interface EnvStatus {
   hasSupabase: boolean;
@@ -14,7 +15,7 @@ declare global {
   interface Window {
     mistakeBridge?: {
       getEnvStatus: () => Promise<EnvStatus>;
-      fetchMistakes: (userIdOverride?: string) => Promise<{ mistakes: MistakeLog[]; subjects: GateSubject[] }>;
+      fetchMistakes: (userIdOverride?: string) => Promise<{ mistakes: MistakeLog[]; subjects: GateSubject[]; topics?: GateTopic[] }>;
       upsertMistake: (item: MistakeLog, userIdOverride?: string) => Promise<{ ok: boolean }>;
       deleteMistake: (id: string, userIdOverride?: string) => Promise<{ ok: boolean }>;
       generateQuiz: (mistakes: MistakeLog[]) => Promise<QuizQuestion[]>;
@@ -61,6 +62,19 @@ export function saveLocalSubjects(list: GateSubject[]): void {
   localStorage.setItem(LOCAL_SUBJECTS_KEY, JSON.stringify(list));
 }
 
+export function loadLocalTopics(): GateTopic[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_TOPICS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalTopics(list: GateTopic[]): void {
+  localStorage.setItem(LOCAL_TOPICS_KEY, JSON.stringify(list));
+}
+
 export async function getEnvStatus(): Promise<EnvStatus> {
   if (!window.mistakeBridge) {
     return { hasSupabase: false, hasUserId: false, hasGemini: false };
@@ -71,6 +85,7 @@ export async function getEnvStatus(): Promise<EnvStatus> {
 export async function fetchFromSupabase(userIdOverride?: string): Promise<{
   mistakes: MistakeLog[];
   subjects: GateSubject[];
+  topics: GateTopic[];
 }> {
   if (!window.mistakeBridge) {
     throw new Error('Secure .env bridge is active inside the Electron desktop app.');
@@ -78,7 +93,9 @@ export async function fetchFromSupabase(userIdOverride?: string): Promise<{
   const res = await window.mistakeBridge.fetchMistakes(userIdOverride || loadUserIdOverride());
   saveLocalMistakes(res.mistakes);
   saveLocalSubjects(res.subjects);
-  return res;
+  const topics = res.topics || [];
+  saveLocalTopics(topics);
+  return { ...res, topics };
 }
 
 export async function upsertMistakeRemote(item: MistakeLog, userIdOverride?: string): Promise<void> {

@@ -102,13 +102,14 @@ function registerIpc() {
     if (!client || !uid) {
       throw new Error('Supabase .env or User ID missing.');
     }
-    const [mRes, sRes] = await Promise.all([
+    const [mRes, sRes, tRes] = await Promise.all([
       client.from('mistake_logs').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
       client.from('gate_subjects').select('id, name, color').eq('user_id', uid),
+      client.from('gate_topics').select('id, subject_id, topic_name').eq('user_id', uid),
     ]);
     if (mRes.error) throw new Error(mRes.error.message);
     if (sRes.error) throw new Error(sRes.error.message);
-    return { mistakes: mRes.data || [], subjects: sRes.data || [] };
+    return { mistakes: mRes.data || [], subjects: sRes.data || [], topics: tRes.data || [] };
   });
 
   ipcMain.handle('mistakes:upsert', async (_e, { item, userIdOverride }) => {

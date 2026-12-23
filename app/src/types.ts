@@ -23,6 +23,12 @@ export interface GateSubject {
   color: string;
 }
 
+export interface GateTopic {
+  id: string;
+  subject_id: string;
+  topic_name: string;
+}
+
 export interface AppConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
