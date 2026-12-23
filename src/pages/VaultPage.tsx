@@ -1,17 +1,57 @@
 import React, { useState } from 'react';
 import { useData } from '../../src/context/DataContext';
+import { useToast } from '../context/ToastContext';
+import { callFreeAi } from '../lib/summarizer';
 import { FlashcardDeck } from '../components/vault/FlashcardDeck';
 import { FormulaList } from '../components/vault/FormulaList';
 import { AddCardModal } from '../components/vault/AddCardModal';
-import { Bookmark, Layers, List, Printer } from 'lucide-react';
+import { Bookmark, Layers, List, Loader2, Printer, Sparkles } from 'lucide-react';
 
 export const VaultPage: React.FC = () => {
-  const { subjects, flashcards, mistakes } = useData();
+  const { subjects, flashcards, mistakes, addFlashcard } = useData();
+  const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<'flashcards' | 'list'>('flashcards');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null);
   const [onlyNeedsReview, setOnlyNeedsReview] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [generatingAi, setGeneratingAi] = useState(false);
+
+  const handleAiGenerateFormulas = async () => {
+    const subj = selectedSubjectId ? subjects.find((s) => s.id === selectedSubjectId) : subjects[0];
+    const subjName = subj?.name || 'GATE CS & Data Science';
+    setGeneratingAi(true);
+    try {
+      const res = await callFreeAi(
+        'You are a GATE CS/DA expert. Return ONLY a strict JSON array (no markdown fences) of 5 high-yield formulas or rules: [{"front_prompt": "...", "back_answer": "..."}].',
+        `Generate 5 essential exam-ready formulas or key rules for: ${subjName}. Keep each concise and accurate.`,
+        700
+      );
+      if (!res?.text) throw new Error('AI temporarily busy');
+      const cleaned = res.text.replace(/```json|```/g, '').trim();
+      const parsed = JSON.parse(cleaned) as Array<{ front_prompt: string; back_answer: string }>;
+      let added = 0;
+      for (const item of parsed.slice(0, 5)) {
+        if (item.front_prompt && item.back_answer) {
+          await addFlashcard(subj?.id || null, item.front_prompt, item.back_answer);
+          added += 1;
+        }
+      }
+      showToast({
+        type: 'success',
+        title: `Added ${added} AI Formulas`,
+        message: `Generated for ${subjName}.`,
+      });
+    } catch (err: any) {
+      showToast({
+        type: 'error',
+        title: 'AI Formula Generation Failed',
+        message: err?.message || 'Try again in a moment.',
+      });
+    } finally {
+      setGeneratingAi(false);
+    }
+  };
 
   const handlePrintCheatSheet = () => {
     const subjName = selectedSubjectId
@@ -80,8 +120,18 @@ export const VaultPage: React.FC = () => {
           </p>
         </div>
 
-        {/* View Mode Switcher + Cheat Sheet Print */}
+        {/* View Mode Switcher + Cheat Sheet Print + AI Generator */}
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            disabled={generatingAi}
+            onClick={handleAiGenerateFormulas}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-500/25 disabled:opacity-50 transition-colors"
+          >
+            {generatingAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+            <span>{generatingAi ? 'Generating...' : 'AI Generate (5)'}</span>
+          </button>
+
           <button
             type="button"
             onClick={handlePrintCheatSheet}

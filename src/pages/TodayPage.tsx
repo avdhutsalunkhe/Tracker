@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { QrCode, BookOpen, ArrowRight } from 'lucide-react';
+import { QrCode, BookOpen, ArrowRight, Award, Bookmark, CalendarDays, FileEdit, Monitor } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
   loadLastReadingSession,
@@ -74,6 +74,28 @@ export const TodayPage: React.FC = () => {
       )}
       {/* 1. Motivating GATE Countdown & Daily Goal Header */}
       <GateCountdown />
+
+      {/* Quick-Launch Command Strip */}
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+        {[
+          { to: '/notes', label: 'Study Hub', Icon: BookOpen, cls: 'text-indigo-500' },
+          { to: '/cbt', label: 'CBT / PYQ', Icon: Monitor, cls: 'text-sky-500' },
+          { to: '/tests', label: 'Mistakes', Icon: Award, cls: 'text-amber-500' },
+          { to: '/vault', label: 'Formulas', Icon: Bookmark, cls: 'text-rose-500' },
+          { to: '/attendance', label: 'Attendance', Icon: CalendarDays, cls: 'text-emerald-500' },
+          { to: '/md-reader', label: 'Personal Docs', Icon: FileEdit, cls: 'text-teal-500' },
+        ].map(({ to, label, Icon, cls }) => (
+          <button
+            key={to}
+            type="button"
+            onClick={() => navigate(to)}
+            className="p-2.5 rounded-xl bg-white dark:bg-darkCard border border-lightBorder dark:border-darkBorder hover:border-indigo-400 shadow-2xs flex items-center justify-center sm:justify-start gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 transition-all active:scale-95"
+          >
+            <Icon className={`w-4 h-4 shrink-0 ${cls}`} />
+            <span className="truncate">{label}</span>
+          </button>
+        ))}
+      </div>
 
       {/* 2. Sunday Weekly Review */}
       {isSunday && <WeeklyReviewCard />}

@@ -1,8 +1,20 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ParsedMdQuestion, isQuestionCorrect } from '../../utils/mdQuizParser';
 import { MarkdownRenderer } from '../common/MarkdownRenderer';
 import { callFreeAi } from '../../lib/summarizer';
-import { CheckCircle2, XCircle, RotateCcw, Send, HelpCircle, Sparkles, Loader2, Eye } from 'lucide-react';
+import { useData } from '../../context/DataContext';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Eye,
+  HelpCircle,
+  Loader2,
+  RotateCcw,
+  Send,
+  Sparkles,
+  XCircle,
+} from 'lucide-react';
 
 interface MdQuizRunnerProps {
   questions: ParsedMdQuestion[];
@@ -10,11 +22,23 @@ interface MdQuizRunnerProps {
 }
 
 export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplete }) => {
+  const { addMistake } = useData();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
+  const [savedMistakeIds, setSavedMistakeIds] = useState<Record<string, boolean>>({});
   const [aiAnswers, setAiAnswers] = useState<Record<string, string>>({});
   const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [elapsedSecs, setElapsedSecs] = useState(0);
+
+  useEffect(() => {
+    if (submitted || questions.length === 0) return;
+    const id = window.setInterval(() => setElapsedSecs((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [submitted, questions.length]);
+
+  const fmtTime = (secs: number) =>
+    `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
 
   const stats = useMemo(() => {
     let correct = 0;
@@ -100,13 +124,47 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
   const handleReset = () => {
     setAnswers({});
     setCheckedIds({});
+    setSavedMistakeIds({});
     setAiAnswers({});
     setAiLoadingId(null);
+    setElapsedSecs(0);
     setSubmitted(false);
+  };
+
+  const handleLogMistake = async (q: ParsedMdQuestion, userAns: string) => {
+    if (savedMistakeIds[q.id]) return;
+    setSavedMistakeIds((prev) => ({ ...prev, [q.id]: true }));
+    const cleanPrompt = q.prompt.replace(/[#*`>\n]+/g, ' ').trim().slice(0, 140);
+    const fixNote =
+      aiAnswers[q.id] ||
+      q.explanation ||
+      `Correct Answer: ${q.correctAnswer || 'N/A'}${userAns ? ` (Answered: ${userAns})` : ''}`;
+    await addMistake({
+      title: `[Q${q.number} · ${q.type}] ${cleanPrompt}`,
+      category: 'Conceptual Gap',
+      fix_note: fixNote.slice(0, 800),
+    });
   };
 
   return (
     <div className="space-y-4">
+      {/* Live Practice Stopwatch Bar */}
+      {questions.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 text-xs">
+          <div className="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+            <Clock className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Elapsed: {fmtTime(elapsedSecs)}</span>
+            {stats.attempted > 0 && (
+              <span className="text-[11px] font-semibold text-slate-400">
+                · ~{Math.round(elapsedSecs / stats.attempted)}s / Q
+              </span>
+            )}
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+            {stats.attempted}/{stats.total} answered
+          </span>
+        </div>
+      )}
       {/* Score Summary Banner after Submit */}
       {submitted && (
         <div className="p-4 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 flex flex-wrap items-center justify-between gap-3">
@@ -344,15 +402,30 @@ export const MdQuizRunner: React.FC<MdQuizRunnerProps> = ({ questions, onComplet
             {/* Revealed Answer & Explanation after Submit */}
             {isQChecked && (
               <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-1.5 text-xs">
-                <div className="flex flex-wrap items-center gap-3 font-semibold">
-                  <span className="text-emerald-700 dark:text-emerald-300">
-                    Correct Answer: <code className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60">{q.correctAnswer || 'N/A'}</code>
-                  </span>
-                  {isAttempted && (
-                    <span className="text-slate-600 dark:text-slate-300">
-                      Your Answer: <code className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800">{userAns}</code>
+                <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-emerald-700 dark:text-emerald-300">
+                      Correct Answer: <code className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60">{q.correctAnswer || 'N/A'}</code>
                     </span>
-                  )}
+                    {isAttempted && (
+                      <span className="text-slate-600 dark:text-slate-300">
+                        Your Answer: <code className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800">{userAns}</code>
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={Boolean(savedMistakeIds[q.id])}
+                    onClick={() => handleLogMistake(q, userAns)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                      savedMistakeIds[q.id]
+                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-300'
+                        : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-500/20'
+                    }`}
+                  >
+                    <AlertTriangle className="w-3 h-3" />
+                    <span>{savedMistakeIds[q.id] ? 'Saved to Mistakes ✓' : 'Log Mistake'}</span>
+                  </button>
                 </div>
                 {q.explanation && (
                   <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-x-auto">
