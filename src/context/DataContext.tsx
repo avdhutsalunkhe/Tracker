@@ -105,6 +105,7 @@ interface DataContextType {
   addMockTest: (data: Omit<MockTest, 'id' | 'user_id' | 'created_at'>) => Promise<void>;
   deleteMockTest: (id: string) => Promise<void>;
   addMistake: (data: Omit<MistakeLog, 'id' | 'user_id' | 'is_resolved' | 'created_at'>) => Promise<void>;
+  updateMistake: (id: string, updates: Partial<MistakeLog>) => Promise<void>;
   toggleMistakeResolved: (id: string) => Promise<void>;
   deleteMistake: (id: string) => Promise<void>;
 
@@ -1449,6 +1450,26 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const updateMistake = async (id: string, updates: Partial<MistakeLog>) => {
+    const prevMistakes = [...data.mistakes];
+    setData((prev) => ({
+      ...prev,
+      mistakes: prev.mistakes.map((m) => (m.id === id ? { ...m, ...updates } : m)),
+    }));
+    showToast({ type: 'success', title: 'Mistake Updated' });
+
+    if (user?.id && isSupabaseConfigured && supabase) {
+      try {
+        const { error } = await supabase.from('mistake_logs').update(updates).eq('id', id);
+        if (error) throw error;
+      } catch (err: unknown) {
+        const error = err as Error;
+        setData((prev) => ({ ...prev, mistakes: prevMistakes }));
+        showToast({ type: 'error', title: 'Error updating mistake', message: error.message });
+      }
+    }
+  };
+
   const deleteMistake = async (id: string) => {
     const prevMistakes = [...data.mistakes];
     setData((prev) => ({ ...prev, mistakes: prev.mistakes.filter((m) => m.id !== id) }));
@@ -2140,6 +2161,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         addMockTest,
         deleteMockTest,
         addMistake,
+        updateMistake,
         toggleMistakeResolved,
         deleteMistake,
         addFlashcard,
