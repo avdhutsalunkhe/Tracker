@@ -25,7 +25,6 @@ import { Lock } from 'lucide-react';
 
 // Pages
 import { TodayPage } from './pages/TodayPage';
-import { GatePage } from './pages/GatePage';
 import { RevisionsPage } from './pages/RevisionsPage';
 import { TimerPage } from './pages/TimerPage';
 import { TestsPage } from './pages/TestsPage';
@@ -288,7 +287,7 @@ const AppContent: React.FC = () => {
             <Route path="/calendar" element={<Navigate to="/attendance" replace />} />
             <Route path="/attendance" element={<AttendancePage />} />
             <Route path="/timetable" element={<Navigate to="/attendance" replace />} />
-            <Route path="/gate" element={<GatePage />} />
+            <Route path="/gate" element={<Navigate to="/notes" replace />} />
             <Route path="/gate/subject/:subjectId" element={<SubjectDetailPage />} />
             <Route path="/gate/topic/:topicId" element={<TopicDetailPage />} />
             <Route path="/syllabus" element={<SyllabusPage />} />

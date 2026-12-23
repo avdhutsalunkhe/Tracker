@@ -15,6 +15,9 @@ import { MdQuizRunner } from '../components/tests/MdQuizRunner';
 import { RevisionHistoryModal } from '../components/revisions/RevisionHistoryModal';
 import { AddCardModal } from '../components/vault/AddCardModal';
 import { AddMistakeModal } from '../components/tests/AddMistakeModal';
+import { SubjectModal } from '../components/gate/SubjectModal';
+import { SeedSubjectsModal } from '../components/gate/SeedSubjectsModal';
+import { AddTopicModal } from '../components/gate/AddTopicModal';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { DropZone } from '../components/common/DropZone';
 import { getSavedCbtTests, SavedCbtTest } from '../lib/cbtStorage';
@@ -37,7 +40,7 @@ import {
   parseMdToCbtQuestions,
   CbtSession,
 } from './CbtSetupPage';
-import { GateTopic, TopicStatus } from '../types';
+import { GateSubject, GateTopic, TopicStatus } from '../types';
 import {
   StudyDocument,
   StudyDocCategory,
@@ -85,6 +88,7 @@ import {
   ArrowUp,
   ArrowDown,
   Target,
+  TrendingUp,
 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 
@@ -203,6 +207,11 @@ export const NotesPage: React.FC = () => {
     topics,
     flashcards,
     mistakes,
+    mockTests,
+    settings,
+    addSubject,
+    updateSubject,
+    seedPresetSubjects,
     addTopic,
     updateTopic,
     markTopicRevised,
@@ -258,6 +267,46 @@ export const NotesPage: React.FC = () => {
     Record<string, { title: string; content: string }>
   >(loadSubjectSyllabusMdMap);
   const syllabusMdInputRef = useRef<HTMLInputElement | null>(null);
+
+  // GATE Score Predictor & Exam Pace (merged from GatePage)
+  const [isSubjectModalOpen, setIsSubjectModalOpen] = useState(false);
+  const [subjectToEdit, setSubjectToEdit] = useState<GateSubject | null>(null);
+  const [isSeedModalOpen, setIsSeedModalOpen] = useState(false);
+  const [isAddTopicOpen, setIsAddTopicOpen] = useState(false);
+  const [topicToEdit, setTopicToEdit] = useState<GateTopic | null>(null);
+
+  const predictor = useMemo(() => {
+    const totalWeight = subjects.reduce((acc, s) => acc + (s.weightage_marks || 0), 0) || 100;
+    let weightedEarned = 0;
+    for (const s of subjects) {
+      const sTopics = topics.filter((t) => t.subject_id === s.id);
+      const mastery =
+        sTopics.length === 0
+          ? 0
+          : sTopics.reduce((sum, t) => {
+              const statusFactor = t.status === 'Completed' ? 1 : t.status === 'In Progress' ? 0.55 : 0.1;
+              const confFactor = (t.confidence || 2) / 5;
+              return sum + statusFactor * confFactor;
+            }, 0) / sTopics.length;
+      weightedEarned += (s.weightage_marks || 0) * mastery;
+    }
+    const avgMockPct =
+      mockTests.length > 0
+        ? mockTests.reduce((a, m) => a + (m.total_marks > 0 ? m.marks_scored / m.total_marks : 0), 0) / mockTests.length
+        : null;
+    const syllabusPct = Math.min(100, Math.round((weightedEarned / totalWeight) * 100));
+    const predictedScore =
+      avgMockPct !== null
+        ? Math.round((syllabusPct * 0.5 + avgMockPct * 100 * 0.5) * 10) / 10
+        : Math.round(weightedEarned * 10) / 10;
+    const remainingTopics = topics.filter((t) => t.status !== 'Completed').length;
+    const daysLeft = Math.max(
+      1,
+      Math.ceil((new Date(`${settings.gate_exam_date}T09:00:00`).getTime() - Date.now()) / 86400000)
+    );
+    const pacePerDay = (remainingTopics / daysLeft).toFixed(2);
+    return { predictedScore, remainingTopics, daysLeft, pacePerDay };
+  }, [subjects, topics, mockTests, settings.gate_exam_date]);
   const [draggedTopicId, setDraggedTopicId] = useState<string | null>(null);
   const [dragOverTopicId, setDragOverTopicId] = useState<string | null>(null);
 
@@ -1089,13 +1138,89 @@ export const NotesPage: React.FC = () => {
       )}
 
       {viewMode === 'subjects' ? (
-        /* LEVEL 1: Subjects Grid */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {filteredSubjects.length === 0 ? (
-            <div className="col-span-full py-16 text-center text-xs text-slate-400 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
-              No subjects found. Add subjects in GATE Study first.
+        /* LEVEL 1: GATE Score Predictor + Subjects Grid */
+        <div className="space-y-4">
+          {subjects.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <TrendingUp className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Predicted GATE Score</div>
+                  <div className="text-base font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
+                    {predictor.predictedScore} / 100
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <Target className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Burn-Down Pace Needed</div>
+                  <div className="text-base font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
+                    {predictor.pacePerDay} topics/day
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-slate-400">Remaining Syllabus</div>
+                  <div className="text-base font-extrabold text-slate-900 dark:text-slate-100 tabular-nums">
+                    {predictor.remainingTopics} topics · {predictor.daysLeft}d left
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubjectToEdit(null);
+                      setIsSubjectModalOpen(true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold"
+                  >
+                    + Subject
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsSeedModalOpen(true)}
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    Presets
+                  </button>
+                </div>
+              </div>
             </div>
-          ) : (
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {filteredSubjects.length === 0 ? (
+              <div className="col-span-full py-12 text-center text-xs text-slate-400 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-3">
+                <p>No {paperFilter} subjects added yet.</p>
+                <div className="flex justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubjectToEdit(null);
+                      setIsSubjectModalOpen(true);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold"
+                  >
+                    + Add Subject
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsSeedModalOpen(true)}
+                    className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200"
+                  >
+                    Load Preset Subjects
+                  </button>
+                </div>
+              </div>
+            ) : (
             filteredSubjects.map((s) => {
               const subjTopics = topics.filter((t) => t.subject_id === s.id);
               const completedCount = subjTopics.filter((t) => t.status === 'Completed').length;
@@ -1153,32 +1278,45 @@ export const NotesPage: React.FC = () => {
               );
             })
           )}
+          </div>
         </div>
       ) : viewMode === 'chapters' ? (
         /* LEVEL 2: Subject View with Chapters | Official Syllabus & Weightage Tabs */
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs overflow-hidden">
-          <div className="border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center gap-6 overflow-x-auto">
+          <div className="border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4 overflow-x-auto">
+            <div className="flex items-center gap-6">
+              <button
+                type="button"
+                onClick={() => setSubjectSubTab('chapters')}
+                className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
+                  subjectSubTab === 'chapters'
+                    ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                Chapters ({filteredTopics.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubjectSubTab('syllabus')}
+                className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
+                  subjectSubTab === 'syllabus'
+                    ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                Official Syllabus &amp; Weightage
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => setSubjectSubTab('chapters')}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
-                subjectSubTab === 'chapters'
-                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
-                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
+              onClick={() => {
+                setTopicToEdit(null);
+                setIsAddTopicOpen(true);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0"
             >
-              Chapters ({filteredTopics.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubjectSubTab('syllabus')}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
-                subjectSubTab === 'syllabus'
-                  ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 dark:border-indigo-400'
-                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              Official Syllabus &amp; Weightage
+              + Add Chapter
             </button>
           </div>
 
@@ -2644,6 +2782,35 @@ export const NotesPage: React.FC = () => {
         message={`Are you sure you want to delete "${docToDelete?.title || ''}"? This cannot be undone.`}
         confirmLabel="Delete"
         danger
+      />
+
+      {/* Merged Subject & Topic Modals */}
+      <SubjectModal
+        isOpen={isSubjectModalOpen}
+        onClose={() => setIsSubjectModalOpen(false)}
+        isEditing={Boolean(subjectToEdit)}
+        initialName={subjectToEdit?.name}
+        initialColor={subjectToEdit?.color}
+        onAdd={async (name, color) => {
+          await addSubject(name, color);
+          return null;
+        }}
+        onUpdate={
+          subjectToEdit
+            ? (name, color) => updateSubject(subjectToEdit.id, name, color)
+            : undefined
+        }
+      />
+      <SeedSubjectsModal
+        isOpen={isSeedModalOpen}
+        onClose={() => setIsSeedModalOpen(false)}
+        onSeed={seedPresetSubjects}
+      />
+      <AddTopicModal
+        isOpen={isAddTopicOpen}
+        onClose={() => setIsAddTopicOpen(false)}
+        topicToEdit={topicToEdit}
+        defaultSubjectId={selectedSubjectId !== 'ALL' ? selectedSubjectId : undefined}
       />
     </div>
   );

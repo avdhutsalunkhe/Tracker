@@ -74,7 +74,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
     () => [
       { id: 'p-today', title: 'Go to Today Dashboard', icon: CheckSquare, category: 'Navigation', action: () => navigate('/') },
       { id: 'p-cal', title: 'Go to Attendance, Timetable & Calendar', icon: Calendar, category: 'Navigation', action: () => navigate('/attendance') },
-      { id: 'p-gate', title: 'Go to GATE Study', icon: BookOpen, category: 'Navigation', action: () => navigate('/gate') },
+      { id: 'p-gate', title: 'Go to GATE Study Hub', icon: BookOpen, category: 'Navigation', action: () => navigate('/notes') },
       { id: 'p-syl', title: 'Go to GATE 2027 Syllabus (CS & DA)', icon: FileText, category: 'Navigation', action: () => navigate('/syllabus') },
       { id: 'p-rev', title: 'Go to Revisions Queue', icon: RotateCcw, category: 'Navigation', action: () => navigate('/revisions') },
       { id: 'p-timer', title: 'Go to Study Timer', icon: Timer, category: 'Navigation', action: () => navigate('/timer') },
@@ -119,7 +119,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
         icon: BookOpen,
         category: 'Topics',
         action: () => {
-          navigate('/gate');
+          navigate('/notes');
         },
       }));
   }, [query, topics, subjectMap, navigate]);

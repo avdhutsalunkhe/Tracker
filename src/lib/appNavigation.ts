@@ -75,20 +75,12 @@ export const APP_NAV_SECTIONS: NavSectionDef[] = [
     title: 'GATE Study & Practice',
     items: [
       {
-        to: '/gate',
-        label: 'GATE Subjects',
-        shortLabel: 'GATE Study',
-        description: 'Subjects & syllabus tracker',
+        to: '/notes',
+        label: 'GATE Study Hub',
+        shortLabel: 'Study Hub',
+        description: 'Subjects, chapter notes, DPPs & syllabus',
         icon: BookOpen,
         tone: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300',
-      },
-      {
-        to: '/notes',
-        label: 'Study Hub (Notes)',
-        shortLabel: 'Study Hub',
-        description: 'Chapter notes, DPPs & PDFs',
-        icon: FileText,
-        tone: 'bg-violet-500/15 text-violet-600 dark:text-violet-300',
       },
       {
         to: '/md-reader',

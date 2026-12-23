@@ -72,12 +72,20 @@ app.delete('/api/jobs/:id', (req, res) => {
 
 app.post('/api/collect-whatsapp', async (req, res) => {
   try {
-    const quota = consumeQuota();
+    const currentQuota = getQuotaStatus();
+    if (currentQuota.remaining <= 0) {
+      return res.status(400).json({
+        error: `Daily WhatsApp limit reached (${currentQuota.used}/${currentQuota.limit} requests used today).`,
+        quota: currentQuota,
+      });
+    }
+
     const customChannels = Array.isArray(req.body?.channels) && req.body.channels.length
       ? req.body.channels
       : getChannels();
 
     const rawBatches = await collectFromWhatsAppChannels(customChannels);
+    const quota = consumeQuota();
     const batches = rawBatches.length ? await enrichMessagesWithYouTube(rawBatches) : [];
     const resumeMd = readResume();
     const matched = batches.length ? await matchJobsWithResume(batches, resumeMd) : [];
