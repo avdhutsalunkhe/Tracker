@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MathText } from './MathText';
+import { MermaidBlock } from './MermaidBlock';
 import { getStudyDocumentUrl } from '../../lib/studyDocuments';
 import { executeCode, CodeRunResult, SupportedLanguage } from '../../lib/codeRunner';
 import { Play, Copy, Check, Loader2, Terminal, X, Info, Lightbulb, AlertTriangle } from 'lucide-react';
@@ -169,7 +170,10 @@ const RunnableCodeBlock: React.FC<{ lang: string; initialCode: string }> = ({
           className="w-full p-4 bg-[#0d1117] text-slate-100 text-[12.5px] sm:text-[13px] leading-relaxed font-mono focus:outline-none resize-y"
         />
       ) : (
-        <pre className="p-4 overflow-x-auto text-[12.5px] sm:text-[13px] leading-relaxed font-mono text-slate-100">
+        <pre
+          className="p-4 overflow-x-auto text-[12.5px] sm:text-[13px] leading-relaxed font-mono text-slate-100"
+          style={{ whiteSpace: 'pre', overflowX: 'auto' }}
+        >
           <code>{code}</code>
         </pre>
       )}
@@ -393,11 +397,43 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
         i++;
       }
       i++; // skip closing ```
+      if (lang.toLowerCase() === 'mermaid') {
+        blocks.push(
+          <MermaidBlock key={`mermaid-${i}`} code={codeLines.join('\n')} />
+        );
+      } else {
+        blocks.push(
+          <RunnableCodeBlock
+            key={`code-${i}`}
+            lang={lang}
+            initialCode={codeLines.join('\n')}
+          />
+        );
+      }
+      continue;
+    }
+
+    // Inline <svg> ... </svg> diagram support (sanitized)
+    if (line.trim().toLowerCase().startsWith('<svg')) {
+      const svgLines: string[] = [line];
+      if (!line.toLowerCase().includes('</svg>')) {
+        i++;
+        while (i < lines.length && !lines[i].toLowerCase().includes('</svg>')) {
+          svgLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) svgLines.push(lines[i]);
+      }
+      i++;
+      const cleanSvg = svgLines
+        .join('\n')
+        .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+        .replace(/\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
       blocks.push(
-        <RunnableCodeBlock
-          key={`code-${i}`}
-          lang={lang}
-          initialCode={codeLines.join('\n')}
+        <div
+          key={`svg-${i}`}
+          className="my-4 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-x-auto flex justify-center [&_svg]:max-w-full [&_svg]:h-auto"
+          dangerouslySetInnerHTML={{ __html: cleanSvg }}
         />
       );
       continue;
@@ -444,8 +480,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
       continue;
     }
 
-    // Standard Markdown Image ![alt](url or data:image/...)
-    const mdImgMatch = line.trim().match(/^!\[([^\]]*)\]\(((?:https?:\/\/|data:image\/)[^)\s]+)\)$/);
+    // Standard Markdown Image ![alt](url, relative path, or data:image/...)
+    const mdImgMatch = line.trim().match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
     if (mdImgMatch) {
       const alt = mdImgMatch[1].trim();
       const src = mdImgMatch[2].trim();
@@ -455,7 +491,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ text, classN
             src={src}
             alt={alt || 'Article image'}
             loading="lazy"
-            className="max-w-full max-h-[460px] w-auto rounded-xl border border-slate-200 dark:border-slate-700 object-contain bg-white dark:bg-slate-950"
+            className="max-w-full h-auto max-h-[460px] w-auto rounded-xl border border-slate-200 dark:border-slate-700 object-contain bg-white dark:bg-slate-950"
           />
           {alt && alt !== 'Image' && (
             <figcaption className="text-[11px] opacity-65 italic">{alt}</figcaption>
